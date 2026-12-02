@@ -165,9 +165,11 @@ def resolve_text(text, blocks, seed, forced, bans=None, ban_events=None):
     Section 38 step 4: `bans` ({banner: tokens}, the image's ban set) is active from the start, so banned
     ~b / ~b.sub / ~b*slot / %C tokens are silenced (separators cleaned) and a banned forced pick silences
     its %C token; bans of blocks reached by the text itself apply as in the main prompt. No bans at all
-    -> exactly the plain expansion. `ban_events`: as in parser.expand."""
+    -> exactly the plain expansion. `ban_events`: as in parser.expand.
+    Section 43: a %Category?NN token rolls when it is reached (no roll for a forced category), inserts its
+    pick or nothing and never occupies a slot."""
     return parser.expand(text, blocks, random.Random(seed), lora=False, forced=forced, bans=bans,
-                         ban_events=ban_events).strip()
+                         ban_events=ban_events, nested_chance=True).strip()
 
 
 def image_additions(blocks, uses, seed, errors=None, ban_events=None):

@@ -325,6 +325,52 @@ async def ban_lines(b):
     check(lines == [], "bans: no ban line when no ban changed anything", lines)
 
 
+# ---------------------------------------------------------------- design notes 43: %Category?NN
+
+CHANCE_JS = ("return [...document.querySelectorAll('#pb_preview_txt2img .pb-preview-chance')]"
+             ".map(e => e.textContent);")
+POPUP_OPEN = "return document.querySelector('.pb-popup').style.display === 'block';"
+
+
+async def chance_lines(b):
+    await harness_load(b)
+    blocks = dict(post("/harness/state")["blocks"])
+    blocks["zzMaid"] = {"category": "ZOutfit", "text": "maid dress", "slot": "Outfit"}
+    blocks["zzHero"] = {"category": "ZChar", "text": "hero", "subs": [
+        {"name": "own", "text": "armor", "mode": "include", "slot": "Outfit"}]}
+    post("/harness/set_blocks", {"blocks": blocks})
+    # Typed like a user: the popup is open after %ZOutfit and closed (not stuck) with the suffix.
+    await set_prompt(b, "")
+    await click(b, TA)
+    await key(b, "End", ctrl=True)
+    await type_text(b, "~zzHero, %ZOutfit")
+    check(await wait_for(b, POPUP_OPEN, 5), "43: popup open after %ZOutfit")
+    for typed in ("?", "10", "0"):
+        await type_text(b, typed)
+        await asyncio.sleep(0.2)
+        check(not await b.js(POPUP_OPEN), "43: popup closed after typing " + typed)
+    check(await val(b, TA) == "~zzHero, %ZOutfit?100", "43: prompt typed as is", await val(b, TA))
+    await asyncio.sleep(1.3)
+    lines = await b.js(CHANCE_JS)
+    check(lines == ["\U0001f3b2 %ZOutfit?100: zzMaid (takes slot Outfit)"], "43: preview line of a won token", lines)
+    pv = await text_of(b, "#pb_preview_txt2img")
+    check("hero, maid dress" in pv and "armor" not in pv, "43: own outfit skipped", pv)
+    check("Occupied slots: Outfit" in pv and "Unknown" not in pv, "43: occupied line, not unknown", pv)
+    await set_prompt(b, "~zzMaid, %ZOutfit?100, x")
+    await asyncio.sleep(1.3)
+    lines = await b.js(CHANCE_JS)
+    check(lines == ["\U0001f3b2 %ZOutfit?100: skipped, slot Outfit is taken"], "43: skipped line", lines)
+    # Pin: a dropped token is removed with its separator.
+    post("/harness/generate", {"tab": "txt2img", "prompt": "~zzMaid, %ZOutfit?100, x", "seed": 1})
+    await click(b, "#pb_pin_txt2img")
+    await asyncio.sleep(0.6)
+    check(await val(b, TA) == "~zzMaid, x", "43: Pin removes the dropped token", await val(b, TA))
+    await set_prompt(b, "%ZOutfit, x")
+    await asyncio.sleep(1.3)
+    lines = await b.js(CHANCE_JS)
+    check(lines == [], "43: no line without a chance token", lines)
+
+
 # ---------------------------------------------------------------- design notes 42: dice, "seed fixed" mark
 
 SEED = "#pb_block_seed_txt2img input"
@@ -437,7 +483,7 @@ async def dice_gradio(b):
 
 
 async def main(b):
-    for f in (fix1, fix2, fix3, fix4, ban_lines, dice_harness):
+    for f in (fix1, fix2, fix3, fix4, ban_lines, chance_lines, dice_harness):
         try:
             await f(b)
         except Exception as e:

@@ -166,6 +166,13 @@
             slotsLine.textContent = "Occupied slots: " + occupied.join(", ");
             box.append(slotsLine);
         }
+        // Section 43: the outcome of each %Category?NN token of this example.
+        for (const line of res.chance || []) {
+            const chanceLine = document.createElement("div");
+            chanceLine.className = "pb-preview-subs pb-preview-chance";
+            chanceLine.textContent = line;
+            box.append(chanceLine);
+        }
         // Section 31a: what the used blocks add to each ADetailer tab (only tabs with additions).
         const ad = res.adetailer || {};
         for (const t of ad.tabs || []) {

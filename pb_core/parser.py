@@ -8,6 +8,7 @@ BLOCK_SYMBOL = "~"
 CATEGORY_SYMBOL = "%"
 SUB_SEPARATOR = "."
 SLOT_DRAW_SEPARATOR = "*"
+CHANCE_SEPARATOR = "?"
 MAX_DEPTH = 5
 NAME_PATTERN = r"[A-Za-z][A-Za-z0-9_]*"
 SUB_JOINER = ", "
@@ -15,17 +16,19 @@ SUB_JOINER = ", "
 # one neighbouring "," separator. Never left in the output of expand().
 _SILENT = "\x00"
 
-# ~name, ~name.sub, ~name*slot or %Category. The ".sub" / "*slot" part only belongs to the token when a
+# ~name, ~name.sub, ~name*slot, %Category or %Category?NN. The ".sub" / "*slot" part only belongs to the token when a
 # valid name follows the separator (so "~saber." / "~saber*" is block saber + a literal "." / "*").
 # A token has at most one of the two parts: "~a.b*c" is ~a.b + literal "*c", "~a*b.c" is ~a*b + ".c".
-# %Category never takes a ".sub" or "*slot" part.
+# %Category never takes a ".sub" or "*slot" part. Its "?NN" part (design notes 43) is a whole number 1..100
+# not followed by a letter, digit, "_" or ".digit"; any other "?..." after it is literal text.
 # Groups: 1 = "~", 2 = block name, 3 = sub name (or None), 4 = slot name (or None),
-#         5 = "%", 6 = category name.
+#         5 = "%", 6 = category name, 7 = chance digits (or None).
 _TOKEN = re.compile(
     "(" + re.escape(BLOCK_SYMBOL) + ")(" + NAME_PATTERN + ")"
     "(?:" + re.escape(SUB_SEPARATOR) + "(" + NAME_PATTERN + ")"
     "|" + re.escape(SLOT_DRAW_SEPARATOR) + "(" + NAME_PATTERN + "))?"
     "|(" + re.escape(CATEGORY_SYMBOL) + ")(" + NAME_PATTERN + ")"
+    "(?:" + re.escape(CHANCE_SEPARATOR) + r"(100|[1-9][0-9]?)(?!\w|\.\d))?"
 )
 
 
@@ -40,6 +43,16 @@ def _parts(m):
 def _slot_part(m):
     # Slot name of a ~name*slot match (section 10), else None.
     return m.group(4) if m.group(1) else None
+
+
+def _chance_part(m):
+    # NN (int 1..100) of a %Category?NN match (section 43), else None.
+    return int(m.group(7)) if m.group(7) else None
+
+
+def has_chance_token(text):
+    """True if `text` itself (no block texts) contains a %Category?NN token (section 43)."""
+    return CHANCE_SEPARATOR in text and any(m.group(7) for m in _TOKEN.finditer(text))
 
 
 def slot_draw_candidates(block, slot):
@@ -214,8 +227,8 @@ def _expand_block(name, block, blocks, rng, depth, trace, occupied, added, uses=
 
 
 def expand(prompt, blocks, rng, depth=0, trace=None, occupied=None, *, lora=True, picks=None, uses=None,
-           forced=None, apply_bans=True, ban_events=None, bans=None):
-    """Expand ~name, ~name.sub, ~name*slot and %Category tokens. Unknown tokens are left untouched (as
+           forced=None, apply_bans=True, ban_events=None, bans=None, chance_events=None, nested_chance=False):
+    """Expand ~name, ~name.sub, ~name*slot, %Category and %Category?NN tokens. Unknown tokens are left untouched (as
     a whole, including a ".sub" / "*slot" part). If `trace` is a list, (parent, sub) is appended for
     every sub-block that was added automatically or drawn by ~parent*slot (not for direct ~parent.sub
     calls).
@@ -269,14 +282,33 @@ def expand(prompt, blocks, rng, depth=0, trace=None, occupied=None, *, lora=True
 
     `bans` (keyword only, section 38 step 4, ADetailer texts): {banner name: list of ban tokens} active
     from the start, e.g. the ban set of the image's positive prompt (bans.used_bans). A non-empty set
-    always takes the ban path; None / {} / only empty lists change nothing (the fast-path rule above)."""
+    always takes the ban path; None / {} / only empty lists change nothing (the fast-path rule above).
+
+    Chance tokens %Category?NN (section 43): a prompt that reaches one (bans.reaches_chance) takes the ban
+    path too. A depth-0 one rolls rng.random() < NN / 100 in the selection pass just before its draw (no
+    roll for a `forced` category or an empty pool); lost -> silenced. Won -> drawn like %Category, and a
+    pick whose block has a slot occupies it for the whole prompt as occupier (name, None); if the slot is
+    already occupied by an explicit call or a chance pick further left, the pick is dropped (silenced, its
+    bans inactive, no redraw). Checked at the draw and after the fix-up pass (_settle_chance); a pick
+    that bans silence occupies nothing. Lost / dropped: `picks` entry with "block" None, "silenced" and
+    "chance_lost" True. In deeper texts the roll happens when the token is reached: insert or nothing,
+    never a slot. `apply_bans=False`: always expands, no roll.
+    `chance_events` (keyword only): if a list, one dict per resolved depth-0 chance token is appended in
+    text order: {"token", "state": "won" | "lost" | "dropped" | "banned", "block", "slot", "takes"}
+    (see pb_core/chance.py). Recording changes nothing.
+    `nested_chance=True` (keyword only, ADetailer texts): the chance tokens of `prompt` itself behave like
+    those of deeper texts."""
     added = set() if lora else None
     if apply_bans:
         from . import bans as ban_rules  # imported here: bans.py imports this module
         initial = ban_rules.normalize_initial(bans)
-        if initial or ban_rules.reaches_bans(prompt, blocks):
-            return _expand_with_bans(prompt, blocks, rng, depth, trace, occupied, added, picks, uses, forced,
-                                     ban_rules.BanState(ban_events, initial))
+        has_chance = ban_rules.reaches_chance(prompt, blocks)
+        if initial or has_chance or ban_rules.reaches_bans(prompt, blocks):
+            ban = ban_rules.BanState(ban_events, initial)
+            ban.has_chance = has_chance
+            ban.nested_chance = bool(nested_chance) or depth > 0
+            ban.chance_events = chance_events
+            return _expand_with_bans(prompt, blocks, rng, depth, trace, occupied, added, picks, uses, forced, ban)
     return _expand(prompt, blocks, rng, depth, trace, occupied, added, picks, uses=uses, forced=forced)
 
 
@@ -310,6 +342,17 @@ def _prescan(matches, blocks, ban):
         if ban.covering(name, blocks[name]):
             ban.remove(name)
             del ban.pre_added[key]
+
+
+def _chance_wins(chance, category, blocks, rng, forced):
+    # The one roll of a %category?NN token whose pool is not empty (section 43); a forced category wins
+    # without RNG, a token without "?NN" (chance None) always "wins" without RNG.
+    if chance is None:
+        return True
+    fixed = forced.get(category) if isinstance(forced, dict) else None
+    if isinstance(fixed, str) and isinstance(blocks.get(fixed), dict):
+        return True
+    return rng.random() < chance / 100
 
 
 def _ban_draw(ban, category, pool, blocks, rng, forced):
@@ -439,11 +482,13 @@ def _fix_up(order, blocks, rng, forced, ban):
         ban.remove(name)
 
 
-def _select(matches, blocks, rng, forced, ban):
+def _select(matches, blocks, rng, forced, ban, occupied):
     # Step 2 of the ban path: every depth-0 %Category token draws its block in text order, WITHOUT
     # expanding any text; each pick's bans are added before the next draw. ban.selected[start] = the
     # picked name, or None when silenced. Tokens without a pool are left for _expand (untouched).
     # Returns [key, category, pool] of the resolved picks in text order (for _fix_up).
+    # Chance tokens (section 43): ban.chance[start] = {"token", "state", "slot"}; the roll comes first, a
+    # lost or dropped one (slot already occupied) has ban.selected[start] = None and adds no bans.
     order = []
     for m in matches:
         symbol, category, _ = _parts(m)
@@ -452,13 +497,110 @@ def _select(matches, blocks, rng, forced, ban):
         pool = category_pool(blocks, category)
         if not pool:
             continue
+        chance, info = _chance_part(m), None
+        if chance is not None:
+            if ban.nested_chance:
+                continue  # rolled when reached, like the chance tokens of deeper texts
+            info = ban.chance[m.start()] = {"token": m.group(0), "state": "won", "slot": None}
+            if not _chance_wins(chance, category, blocks, rng, forced):
+                info["state"] = "lost"
+                ban.selected[m.start()] = None
+                continue
         name = _ban_draw(ban, category, pool, blocks, rng, forced)
         ban.selected[m.start()] = name
         if name is None:
+            if info is not None:
+                info["state"] = "banned"
             continue
+        if info is not None:
+            slot = block_slot(blocks[name])
+            if slot is not None and (slot in occupied or slot in _chance_slots(ban, m.start(), blocks)):
+                info.update(state="dropped", slot=slot)
+                ban.selected[m.start()] = None
+                continue
         ban.add(name, blocks[name])
         order.append([m.start(), category, pool])
     return order
+
+
+def _chance_slots(ban, key, blocks):
+    # Slots of the chance picks (section 43) selected so far, other than the token at `key`.
+    return {block_slot(blocks[ban.selected[k]]) for k in ban.chance
+            if k != key and ban.selected.get(k) is not None}
+
+
+def _chance_walk(matches, blocks, ban, occupied):
+    # One walk over the depth-0 tokens in text order with the bans as they will be at the expansion
+    # (bans of redrawn picks join at their token; a covered call / pick is silenced), except bans met
+    # only inside texts. Returns ((key, slot) of the first chance pick whose slot is already occupied,
+    # or None, and {slot: (key, name)} of the slots the chance picks take).
+    from . import bans as ban_rules
+    sim = ban_rules.BanState()
+    sim.active = {n: list(entry) for n, entry in ban.active.items()}
+    taken = {}
+    for m in matches:
+        key = m.start()
+        symbol, name, _ = _parts(m)
+        if symbol == BLOCK_SYMBOL:
+            block = blocks.get(name)
+            if not isinstance(block, dict) or not _resolvable(m, block):
+                continue
+            if sim.covering(name, block):
+                if key in ban.pre_added:
+                    sim.remove(name)
+            elif key not in ban.pre_added:
+                sim.add(name, block)
+            continue
+        name = ban.selected.get(key)
+        if name is None:
+            continue
+        late = key in ban.late
+        if sim.covering(name, blocks[name]):
+            if not late:
+                sim.remove(name)
+            continue
+        if key in ban.chance:
+            slot = block_slot(blocks[name])
+            if slot is not None:
+                if slot in occupied or slot in taken:
+                    return (key, slot), taken
+                taken[slot] = (key, name)
+        if late:
+            sim.add(name, blocks[name])
+    return None, taken
+
+
+def _settle_chance(matches, blocks, ban, occupied):
+    # Section 43, after the fix-up pass: drops chance picks whose slot is already occupied (the first one
+    # in text order, then the walk is repeated because its bans are gone; at most one round per chance
+    # token) and returns `occupied` plus the slots the remaining chance picks occupy, as occupiers
+    # (name, None). ban.chance gets the final state / slot / "takes". No RNG.
+    while True:
+        conflict, taken = _chance_walk(matches, blocks, ban, occupied)
+        if conflict is None:
+            break
+        key, slot = conflict
+        if ban.late.pop(key, None) is None:
+            ban.remove(ban.selected[key])
+        ban.selected[key] = None
+        ban.chance[key].update(state="dropped", slot=slot)
+    for key, info in ban.chance.items():
+        name = ban.selected.get(key)
+        if info["state"] == "won":
+            if name is None:
+                info["state"] = "banned"  # the fix-up pass silenced it
+            else:
+                info["slot"] = block_slot(blocks[name])
+    if not taken:
+        return occupied
+    if isinstance(occupied, dict):
+        result = {slot: set(who) for slot, who in occupied.items()}
+    else:
+        result = {slot: {("", None)} for slot in occupied}  # a plain set counts for every block
+    for slot, (key, name) in taken.items():
+        result.setdefault(slot, set()).add((name, None))
+        ban.chance[key]["takes"] = True
+    return result
 
 
 def _ban_call(ban, name, block, token, key):
@@ -511,11 +653,54 @@ _EMPTY_GROUP = re.compile(r"\([\s,]*" + _S + r"(?:[\s,]*" + _S + r")*[\s,]*" + _
                           r"|\[[\s,]*" + _S + r"(?:[\s,]*" + _S + r")*[\s,]*" + _NUM + r"\]")
 
 
-def _clean(text):
+# Section 43 (chance prompts and Pin only): a line that holds nothing but silenced tokens (and "," after
+# them) goes with its line break, so "a,\n%C?30\nb" keeps the "," before it and leaves no blank line.
+_CLEAN_LINE = re.compile(r"^[ \t]*" + _S + r"[ \t," + _S + r"]*\n(?=[\s" + _S + r"]*[^\s," + _S + r"])", re.M)
+_CLEAN_LAST_LINE = re.compile(r"\s*,?\s*\n[ \t]*" + _S + r"[\s" + _S + r"]*\Z")
+
+
+# Section 43 (same scope): a silenced token takes a "," with it only when it stands alone between separators:
+# line / text start, "," or an opening bracket on its left; line / text end, ",", a closing bracket or a
+# ":weight)" on its right.
+_RUN = re.compile(_S + r"(?:[ \t]*" + _S + r")+")
+_ALONE_RIGHT = re.compile(r"[ \t]*(?:\Z|[\n,)\]]|" + _NUM[:-1] + r"[)\]])")
+_ALONE_LEFT = re.compile(r"(?:\A|[\n,(\[])[ \t]*\Z")
+_COMMA_LEFT = re.compile(r"\s*,\s*\Z")
+_COMMA_RIGHT = re.compile(r"\s*,\s*")
+
+
+def _drop_silent(text):
+    # Removes every silenced token: alone between separators -> with one neighbouring "," as in section
+    # 38; next to words -> only the token and one neighbouring space (never one that keeps words apart).
+    text = _RUN.sub(_SILENT, text)
+    while True:
+        before, found, after = text.partition(_SILENT)
+        if not found:
+            return text
+        if _ALONE_LEFT.search(before) and _ALONE_RIGHT.match(after):
+            comma = _COMMA_LEFT.search(before)
+            if comma:
+                before = before[:comma.start()]
+            else:
+                comma = _COMMA_RIGHT.match(after)
+                if comma:
+                    after = after[comma.end():]
+                else:
+                    before = before.rstrip(" \t")
+        else:
+            if before[-1:] in (" ", "\t") and (not after or after[0] in " \t\n,)]:|"):
+                before = before[:-1]
+            elif after[:1] in (" ", "\t") and (not before or before[-1] in " \t\n([:|"):
+                after = after[1:]
+        text = before + after
+
+
+def _clean(text, lines=False):
     # Removes every silenced token of one expanded level with one neighbouring "," separator: the one
     # before it, else the one after it, else just the token. First, a bracket group left empty by
     # silenced tokens becomes one silenced token itself (repeated, so "((x))" goes as a whole). A level
     # that is left blank only keeps _SILENT, so the level above removes its separator too.
+    # `lines` (section 43): whole silenced lines go first (_CLEAN_LINE), then _drop_silent()'s separator rule.
     if _SILENT not in text:
         return text
     t = text
@@ -524,8 +709,19 @@ def _clean(text):
         if collapsed == t:
             break
         t = collapsed
+    if lines:
+        t = _drop_silent(_CLEAN_LAST_LINE.sub("", _CLEAN_LINE.sub("", t)))
+        return t if t.strip() else _SILENT
     t = _CLEAN_ALONE.sub("", _CLEAN_AFTER.sub("", _CLEAN_BEFORE.sub("", t)))
     return t if t.strip() else _SILENT
+
+
+REMOVED = _SILENT  # replacement for replace_tokens() callbacks; see clean_removed()
+
+
+def clean_removed(text):
+    """`text` without its REMOVED marks, each with one neighbouring separator (as a lost chance token)."""
+    return _clean(text, lines=True).replace(_SILENT, "")
 
 
 def _expand_with_bans(prompt, blocks, rng, depth, trace, occupied, added, picks, uses, forced, ban):
@@ -539,7 +735,9 @@ def _expand_with_bans(prompt, blocks, rng, depth, trace, occupied, added, picks,
     ban.top = depth
     matches = list(_TOKEN.finditer(prompt))
     _prescan(matches, blocks, ban)
-    _fix_up(_select(matches, blocks, rng, forced, ban), blocks, rng, forced, ban)
+    _fix_up(_select(matches, blocks, rng, forced, ban, occupied), blocks, rng, forced, ban)
+    if ban.chance:
+        occupied = _settle_chance(matches, blocks, ban, occupied)
     out = _expand(prompt, blocks, rng, depth, trace, occupied, added, picks, uses=uses, forced=forced, ban=ban)
     return out.replace(_SILENT, "")
 
@@ -605,16 +803,21 @@ def _expand(prompt, blocks, rng, depth, trace, occupied, added, picks=None, uses
             category = name
             if ban is not None:
                 key = _top_key(ban, depth, match)
+                lost = False
                 if key is not None and key in ban.selected:
                     name = _top_pick(ban, key, category, blocks)  # chosen by the selection pass
+                    if key in ban.chance:
+                        lost = _note_chance(ban, key, name)
+                elif not _chance_wins(_chance_part(match), category, blocks, rng, forced):
+                    name, lost = None, True  # section 43, deeper texts
                 else:
                     name = _ban_draw(ban, category, pool, blocks, rng, forced)
                     if name is not None:
                         ban.add(name, blocks[name])
                 if name is None:
                     if picks is not None:
-                        picks.append({"kind": "category", "category": category, "block": None,
-                                      "silenced": True})
+                        entry = {"kind": "category", "category": category, "block": None, "silenced": True}
+                        picks.append({**entry, "chance_lost": True} if lost else entry)
                     return _SILENT
             else:
                 fixed = forced.get(category) if isinstance(forced, dict) else None
@@ -630,7 +833,18 @@ def _expand(prompt, blocks, rng, depth, trace, occupied, added, picks=None, uses
                              forced=forced, ban=ban)
 
     result = _TOKEN.sub(repl, prompt)
-    return result if ban is None else _clean(result)
+    return result if ban is None else _clean(result, lines=ban.has_chance)
+
+
+def _note_chance(ban, key, name):
+    # The depth-0 chance token at `key` is reached with its final block `name` (None = silenced): one
+    # chance event. Returns True when the token was lost or dropped (not silenced by a ban).
+    info = ban.chance[key]
+    state = "banned" if name is None and info["state"] == "won" else info["state"]
+    if ban.chance_events is not None:
+        ban.chance_events.append({"token": info["token"], "state": state, "block": name, "slot": info["slot"],
+                                  "takes": info.get("takes", False)})
+    return state in ("lost", "dropped")
 
 
 def _top_key(ban, depth, match):
@@ -638,13 +852,15 @@ def _top_key(ban, depth, match):
     return match.start() if depth == ban.top else None
 
 
-def replace_tokens(text, fn):
+def replace_tokens(text, fn, with_chance=False):
     """Call fn(symbol, name, sub, slot) for every token of `text` (only the given string, no block
     texts), tokenised exactly like expand(): `sub` is set for ~name.sub, `slot` for ~name*slot (both
-    None otherwise and for %Category). A str return value replaces the token, None keeps it."""
+    None otherwise and for %Category). A str return value replaces the token (incl. a "?NN" part), None keeps
+    it. `with_chance`: fn gets a fifth argument, NN of %Category?NN or None (section 43)."""
     def repl(m):
         symbol, name, sub = _parts(m)
-        new = fn(symbol, name, sub, _slot_part(m))
+        extra = (_chance_part(m),) if with_chance else ()
+        new = fn(symbol, name, sub, _slot_part(m), *extra)
         return m.group(0) if new is None else new
 
     return _TOKEN.sub(repl, text)
@@ -668,13 +884,16 @@ def sub_references(text, parent, sub):
 
 
 def rename_token(text, symbol, old, new):
-    # symbol+old -> symbol+new; for blocks also ~old.sub -> ~new.sub and ~old*slot -> ~new*slot.
+    # symbol+old -> symbol+new; for blocks also ~old.sub -> ~new.sub and ~old*slot -> ~new*slot;
+    # %old?NN -> %new?NN.
     def repl(m):
         sym, name, sub = _parts(m)
         if sym == symbol and name == old:
             draw = _slot_part(m)
             if draw is not None:
                 return symbol + new + SLOT_DRAW_SEPARATOR + draw
+            if m.group(7):
+                return symbol + new + CHANCE_SEPARATOR + m.group(7)
             return symbol + new + (SUB_SEPARATOR + sub if sub is not None else "")
         return m.group(0)
 
@@ -696,11 +915,13 @@ def rename_sub_tokens(text, parent, mapping):
 
 def find_unknown(expanded):
     # expand() leaves unknown names untouched, so any token still present
-    # in the expanded text is a name that was not found at any depth.
+    # in the expanded text is a name that was not found at any depth. A "?NN" part (section 43) is not
+    # part of the reported name.
     seen = []
     for m in _TOKEN.finditer(expanded):
-        if m.group(0) not in seen:
-            seen.append(m.group(0))
+        token = CATEGORY_SYMBOL + m.group(6) if m.group(7) else m.group(0)
+        if token not in seen:
+            seen.append(token)
     return seen
 
 

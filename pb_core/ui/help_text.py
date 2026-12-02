@@ -5,6 +5,8 @@ CHEAT_SHEET = f"""\
 **In the prompt**
 - `~name` inserts a block's text (plus its sub-blocks and its LoRA).
 - `%Category` inserts one random active block of that category.
+- `%Category?30` does the same with a 30% chance (1–100), otherwise nothing. A drawn block whose *Slot (block)*
+  is set takes that slot, like a `~name` call; if the slot is already taken, the drawn block is skipped.
 - `~name.sub` inserts only that sub-block's text. `~name*slot` inserts one random sub-block from that slot.
 
 **Sub-block modes** (added after the block text, in row order; up to {MAX_SUBS} sub-blocks per block)

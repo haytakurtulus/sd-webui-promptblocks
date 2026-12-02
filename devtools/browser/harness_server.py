@@ -29,7 +29,7 @@ EXT = str(devenv.EXT_ROOT)
 FORGE_STYLE = devenv.FORGE_ROOT / "style.css"
 sys.path.insert(0, EXT)
 
-from pb_core import bans, create, parser, picks, subrows, weights  # noqa: E402
+from pb_core import bans, chance, create, parser, picks, subrows, weights  # noqa: E402
 
 GRADIO_CSS = None
 try:
@@ -275,10 +275,10 @@ class Handler(BaseHTTPRequestHandler):
         seed_in = req.get("seed")
         from_field = seed_in is not None and seed_in >= 0
         seed = seed_in if from_field else random.randrange(2**32)
-        trace, ban_events = [], []
+        trace, ban_events, chance_events = [], [], []
         try:
             text = parser.expand(req.get("prompt", ""), BLOCKS, random.Random(seed), trace=trace,
-                                 ban_events=ban_events)
+                                 ban_events=ban_events, chance_events=chance_events)
         except parser.BlockCycleError as e:
             return self._json({"error": str(e)})
         unknown, all_inactive = parser.preview_warnings(text, BLOCKS)
@@ -286,7 +286,9 @@ class Handler(BaseHTTPRequestHandler):
             "text": text, "seed": seed, "from_field": from_field,
             "unknown": unknown, "all_inactive": all_inactive,
             "subs_picked": subrows.api_trace(trace),
-            "occupied_slots": sorted(parser.occupied_slots(req.get("prompt", ""), BLOCKS)),
+            "occupied_slots": chance.occupied_slots(parser.occupied_slots(req.get("prompt", ""), BLOCKS),
+                                                    chance_events),
+            "chance": chance.chance_lines(chance_events),
             "bans": bans.ban_lines(ban_events),
         })
 

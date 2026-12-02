@@ -13,7 +13,7 @@ EXT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if EXT_ROOT not in sys.path:
     sys.path.insert(0, EXT_ROOT)
 
-from pb_core import adetailer, bans, create, generate, parser, picks, state, storage, subrows, ui, weights
+from pb_core import adetailer, bans, chance, create, generate, parser, picks, state, storage, subrows, ui, weights
 
 DEBUG_OPTION = "promptblocks_debug"
 SEED_INFOTEXT_KEY = generate.SEED_INFOTEXT_KEY
@@ -168,10 +168,10 @@ def on_app_started(demo, app):
         from_field = req.seed is not None and req.seed >= 0
         seed = req.seed if from_field else random.randrange(2**32)
         blocks = storage.load_blocks()
-        trace, uses, ban_events = [], [], []
+        trace, uses, ban_events, chance_events = [], [], [], []
         try:
             text = parser.expand(req.prompt, blocks, random.Random(seed), trace=trace, uses=uses,
-                                 ban_events=ban_events)
+                                 ban_events=ban_events, chance_events=chance_events)
         except parser.BlockCycleError as e:
             return {"error": str(e)}
         unknown, all_inactive = parser.preview_warnings(text, blocks)
@@ -187,7 +187,9 @@ def on_app_started(demo, app):
             "unknown": unknown,
             "all_inactive": all_inactive,
             "subs_picked": subrows.api_trace(trace),
-            "occupied_slots": sorted(parser.occupied_slots(req.prompt, blocks)),
+            "occupied_slots": chance.occupied_slots(parser.occupied_slots(req.prompt, blocks), chance_events),
+            # Section 43: one line per depth-0 %Category?NN token of the example.
+            "chance": chance.chance_lines(chance_events),
             "adetailer": {"tabs": adetailer.preview_entries(additions), "errors": ad_errors},
             # Section 38: one line per ban effect ([] when no ban changed anything).
             "bans": bans.ban_lines(ban_events) + adetailer.preview_ban_lines(ad_ban_events),

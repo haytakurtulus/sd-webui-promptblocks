@@ -254,10 +254,48 @@ def reaches_bans(prompt, blocks):
     banning = {n for n, b in blocks.items() if block_bans(b)}
     if not banning:
         return False
+    return any(n in banning for n, _ in _reached(prompt, blocks) if n is not None)
+
+
+def reaches_chance(prompt, blocks):
+    """True when `prompt` itself or a text it can reach (same superset as reaches_bans) contains a chance
+    token %Category?NN (design notes section 43). Never raises on broken entries."""
+    if not isinstance(prompt, str) or not isinstance(blocks, dict):
+        return False
+    if parser.has_chance_token(prompt):
+        return True
+    if not _any_chance_text(blocks):
+        return False  # cheap and exact: nothing to find, no traversal
+    return any(t is not None and parser.has_chance_token(t) for _, t in _reached(prompt, blocks))
+
+
+def _any_chance_text(blocks):
+    # True when some string that could be a text (own or sub-block, usable or not) holds a chance token.
+    mark, found = parser.CHANCE_SEPARATOR, parser.has_chance_token
+    for b in blocks.values():
+        if not isinstance(b, dict):
+            continue
+        t = b.get("text")
+        if isinstance(t, str) and mark in t and found(t):
+            return True
+        raw = b.get("subs")
+        if isinstance(raw, list):
+            for s in raw:
+                t = s.get("text") if isinstance(s, dict) else None
+                if isinstance(t, str) and mark in t and found(t):
+                    return True
+    return False
+
+
+def _reached(prompt, blocks):
+    # (None, text) for `prompt` and every text it can reach (see reaches_bans), (name, None) for every
+    # reached block; each block once.
     members = None
     seen, seen_cats, stack = set(), set(), [prompt]
     while stack:
-        for symbol, name in parser.token_names(stack.pop()):
+        current = stack.pop()
+        yield None, current
+        for symbol, name in parser.token_names(current):
             if symbol == parser.BLOCK_SYMBOL:
                 names = [name]
             else:
@@ -274,13 +312,11 @@ def reaches_bans(prompt, blocks):
                 b = blocks.get(n)
                 if n in seen or not isinstance(b, dict):
                     continue
-                if n in banning:
-                    return True
                 seen.add(n)
+                yield n, None
                 if isinstance(b.get("text"), str):
                     stack.append(b["text"])
                 stack.extend(s["text"] for s in normalize_subs(b))
-    return False
 
 
 def normalize_initial(initial):
@@ -328,7 +364,10 @@ class BanState:
     keys of the depth-0 picks the fix-up pass redrew (or silenced while redrawing); `late`: {key: name}
     of the redrawn picks whose bans are added only when that token is expanded.
     `initial` (step 4, ADetailer texts): {banner name: bans} active from the start (normalised here;
-    banners whose bans are empty are skipped), one use each."""
+    banners whose bans are empty are skipped), one use each.
+    Chance tokens (section 43): `chance`: {key: {"token", "state", "slot"}} of the depth-0 ones;
+    `has_chance`: the prompt reaches a chance token; `nested_chance`: its own chance tokens behave like
+    those of deeper texts; `chance_events`: the caller's list or None (all set by parser.expand)."""
 
     def __init__(self, events=None, initial=None):
         self.active = {}
@@ -340,6 +379,10 @@ class BanState:
         self.redrawn = set()
         self.late = {}
         self.top = 0
+        self.chance = {}
+        self.has_chance = False
+        self.nested_chance = False
+        self.chance_events = None
 
     def add(self, name, block):
         found = block_bans(block)

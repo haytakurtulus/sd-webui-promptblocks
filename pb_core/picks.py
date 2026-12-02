@@ -69,11 +69,13 @@ def summary(picks, trace):
 
 
 def pin_prompt(prompt, picks, blocks):
-    """Replace the random depth-0 tokens of `prompt` with the recorded picks: %Category -> ~block,
-    ~name*slot -> ~name.sub. Picks are consumed in order per kind (FIFO per category, FIFO per
+    """Replace the random depth-0 tokens of `prompt` with the recorded picks: %Category / %Category?NN ->
+    ~block, ~name*slot -> ~name.sub. Picks are consumed in order per kind (FIFO per category, FIFO per
     (name, slot)). A token with no remaining pick is left alone; a pick whose block / sub-block no longer
     exists in `blocks`, or a silenced pick (section 38, block / sub None), is consumed but its token is
-    left alone. Returns (new_prompt, n_replaced)."""
+    left alone, except a lost / dropped chance pick (section 43, "chance_lost"): its %Category?NN token is
+    removed with its separator (counted as replaced; a plain %Category token there is left alone).
+    %Category and %Category?NN share one queue. Returns (new_prompt, n_replaced)."""
     queues = {}
     for p in picks or []:
         if p.get("kind") == CATEGORY:
@@ -84,14 +86,20 @@ def pin_prompt(prompt, picks, blocks):
             continue
         queues.setdefault(key, deque()).append(p)
     count = 0
+    removed = False
 
-    def fn(symbol, name, sub, slot):
-        nonlocal count
+    def fn(symbol, name, sub, slot, chance):
+        nonlocal count, removed
         if symbol == parser.CATEGORY_SYMBOL:
             q = queues.get((CATEGORY, name))
             if not q:
                 return None
-            block = q.popleft().get("block")
+            p = q.popleft()
+            if p.get("chance_lost") and chance is not None:
+                count += 1
+                removed = True
+                return parser.REMOVED
+            block = p.get("block")
             if (not isinstance(block, str) or not parser.is_valid_name(block)
                     or not isinstance(blocks.get(block), dict)):
                 return None
@@ -109,8 +117,8 @@ def pin_prompt(prompt, picks, blocks):
         count += 1
         return parser.BLOCK_SYMBOL + name + parser.SUB_SEPARATOR + picked
 
-    new = parser.replace_tokens(prompt, fn)
-    return new, count
+    new = parser.replace_tokens(prompt, fn, with_chance=True)
+    return (parser.clean_removed(new) if removed else new), count
 
 
 def pin_response(prompt, stored, blocks, generated):
