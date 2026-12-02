@@ -21,13 +21,14 @@ queued round trip, which only a real browser shows.
 |---|---|
 | `cdp.py` | tiny DevTools-protocol driver; starts / stops a headless Chrome or Edge |
 | `preview_tab.py` | serves the real management tab (`pb_core.ui.build_tab()`) standalone with scratch data |
+| `preview_accordion.py` | serves the real txt2img accordion (`scripts/promptblocks.py` with stand-ins for WebUI's `modules`) on a real Gradio page with scratch data, plus paste-like and Generate-like buttons (§42) |
 | `harness_server.py` | fake WebUI page for the accordion / popup JS, real `pb_core` logic, in-memory blocks |
 | `devenv.py` | paths, ports, executable lookup, process cleanup (standard library only); `extension_js_files()` = the extension's `javascript/*.js` in Forge's load order |
 | `scenario_lib.py` | shared boilerplate: server start / stop, page helpers, PASS / FAIL, exit code |
 | `scenario_autosave.py` | auto-save + Reload on block switches (§26; proves writes on the scratch data) |
 | `scenario_small_fixes.py` | gallery highlight, rename-category reload, tile cleanup (§21) |
 | `scenario_tab_fixes.py` | management tab fixes with slowed saves (§23a) |
-| `scenario_accordion.py` | accordion / popup JS, light and dark theme (§23b) |
+| `scenario_accordion.py` | accordion / popup JS, light and dark theme (§23b); dice button and "seed fixed" mark, harness + real Gradio page (§42) |
 | `scenario_second_round.py` | §24: tab at normal speed, tab with slowed handlers, harness |
 | `scenario_sub_rows.py` | §37: new rows Include, All Include / Exclude / Random of the form, row classes by mode |
 | `scenario_bans_popup.py` | §39: autocomplete popup in the Bans box (`<input>`), no sub-block list there; prompt box unchanged |

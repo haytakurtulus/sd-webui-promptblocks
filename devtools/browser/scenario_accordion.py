@@ -1,14 +1,17 @@
 """Scenario: design notes section 23b (accordion / popup JS) against the JS harness - selection read at
 click time, popup refetch on opening, Pin messages, dark / light theme styling of the accordion inputs.
 
-Starts harness_server.py and a headless browser itself (both stopped at the end). Exit code 0 = all
+Section 42 (dice button, "seed fixed" mark) also runs on a real Gradio page (preview_accordion.py).
+
+Starts harness_server.py / preview_accordion.py and a headless browser itself (all stopped at the end). Exit code 0 = all
 passed.
 """
 import asyncio
 import json
 
-from scenario_lib import (TA, check, clear_and_type, click, click_at, finish, harness_load, key, post, rect,
-                          run_part, sel_of, select_range, set_prompt, text_of, type_text, val)
+from scenario_lib import (TA, TAB_URL, check, clear_and_type, click, click_at, finish, harness_load, key, post, rect,
+                          run_part, sel_of, select_range, set_prompt, text_of, type_text, val,
+                          wait_for)
 
 # ---------------------------------------------------------------- fix 1
 
@@ -322,8 +325,119 @@ async def ban_lines(b):
     check(lines == [], "bans: no ban line when no ban changed anything", lines)
 
 
+# ---------------------------------------------------------------- design notes 42: dice, "seed fixed" mark
+
+SEED = "#pb_block_seed_txt2img input"
+DICE = "#pb_seed_dice_txt2img"
+HEADER = "#pb_accordion_txt2img .label-wrap"
+HEAD_TEXT = "document.querySelector('#pb_accordion_txt2img .label-wrap > span').textContent"
+REROLL = "return document.querySelector('#pb_reroll_txt2img').textContent;"
+PV = "(document.querySelector('#pb_preview_txt2img .pb-preview-label') || {textContent: ''}).textContent"
+FIXED_PV = "return %s.startsWith('Exact first image (seed %%d,');" % PV
+RANDOM_PV = "return %s.startsWith('Random example');" % PV
+PLAIN, MARKED = "PromptBlocks", "PromptBlocks \u00b7 seed fixed"
+ARGS = "document.querySelector('#pa_args textarea, #pa_args input').value"
+
+
+async def head(b, want, label):
+    await wait_for(b, "return %s === %s;" % (HEAD_TEXT, json.dumps(want)), 5)
+    got = await b.js("return %s;" % HEAD_TEXT)
+    check(got == want, label, got)
+
+
+async def same_line(b, tag):
+    s = await rect(b, SEED)
+    d = await b.js("const r = document.querySelector(%s).getBoundingClientRect();"
+                   "return [r.left, r.top, r.right, r.bottom];" % json.dumps(DICE))
+    check(s[2] <= d[0] <= s[2] + 40 and abs((d[1] + d[3]) - (s[1] + s[3])) <= 8,
+          tag + ": dice right next to the field, same line", [s, d])
+
+
+async def dice_harness(b):
+    await harness_load(b)
+    await set_prompt(b, "%PCharacter")
+    await head(b, PLAIN, "42 harness: no mark at -1")
+    await b.js("window.__ev = []; const e = document.querySelector('%s');"
+               "for (const t of ['input', 'change'])"
+               " e.addEventListener(t, v => window.__ev.push([v.type, v.bubbles, e.value]));"
+               "return 1;" % SEED)
+    await clear_and_type(b, SEED, "0")
+    await head(b, MARKED, "42 harness: mark on at seed 0")
+    check(await b.js(REROLL) == "Random example (not this seed)", "42 harness: button label follows (fixed)")
+    check(await wait_for(b, FIXED_PV % 0, 5), "42 harness: preview label exact at seed 0")
+    n = await b.js("return document.querySelectorAll('.pb-seed-mark').length;")
+    check(n == 1, "42 harness: exactly one mark (other tab untouched)", n)
+    await b.js("window.__ev.length = 0; return 1;")
+    await click(b, DICE)
+    # The click first blurs the typed-in field: a native "change" with the old value may come before.
+    ev = [e for e in await b.js("return window.__ev;") if e[2] == "-1"]
+    check(ev == [["input", True, "-1"], ["change", True, "-1"]], "42 harness: dice writes -1, fires input + change", ev)
+    await head(b, PLAIN, "42 harness: mark removed by the dice")
+    check(await b.js(REROLL) == "Another example", "42 harness: button label follows (-1)")
+    check(await wait_for(b, RANDOM_PV, 5), "42 harness: preview label random after the dice")
+
+
+async def generate_args(b, want, label):
+    """Press the Generate-like button: what Python receives for (block seed, two checkboxes)."""
+    want = [want, True, True]
+    before = await b.js("return %s;" % ARGS)
+    assert before != json.dumps(want), "the step must change the args"
+    await click(b, "#pa_generate")
+    await wait_for(b, "return %s !== %s;" % (ARGS, json.dumps(before)), 10)
+    got = json.loads(await b.js("return %s;" % ARGS) or "null")
+    check(got == want, label, got)
+
+
+async def dice_gradio(b):
+    """The same on a real Gradio page (preview_accordion.py): what Python receives, paste, header clicks."""
+    await b.goto(TAB_URL, wait_for=DICE)
+    assert await wait_for(b, "return !!document.querySelector('.pb-popup');", 30), "accordion JS not ready"
+    await asyncio.sleep(0.4)
+    opened = "return document.querySelector('%s').offsetParent !== null;" % DICE
+    closed = opened.replace("!==", "===")
+    check(await b.js(closed), "42 gradio: accordion starts closed")
+    await head(b, PLAIN, "42 gradio: no mark at -1")
+    # Paste while the accordion is closed.
+    await click(b, "#pa_paste_77")
+    await head(b, MARKED, "42 gradio: mark appears after a paste (closed accordion)")
+    check(await wait_for(b, FIXED_PV % 77, 5), "42 gradio: preview follows the pasted seed")
+    await generate_args(b, 77, "42 gradio: Python has the pasted seed")
+    # Header clicks: a click ON the mark opens, the mark survives open / close.
+    await click(b, HEADER + " .pb-seed-mark")
+    check(await wait_for(b, opened, 5), "42 gradio: click on the mark opens the accordion")
+    await click(b, HEADER)
+    check(await wait_for(b, closed, 5), "42 gradio: click on the header closes it")
+    await click(b, HEADER)
+    check(await wait_for(b, opened, 5), "42 gradio: header opens it again")
+    await head(b, MARKED, "42 gradio: mark kept over open / close")
+    await same_line(b, "42 gradio")
+    await b.shot("accordion_gradio_seed.png")
+    # Dice: -1 really reaches Python.
+    await click(b, DICE)
+    await head(b, PLAIN, "42 gradio: mark removed by the dice")
+    check(await wait_for(b, RANDOM_PV, 5), "42 gradio: preview random after the dice")
+    await generate_args(b, -1, "42 gradio: Python receives -1 after the dice")
+    # Seed 0, paste of -1, typing into the watched field, dice again, paste of the same value again.
+    await click(b, "#pa_paste_0")
+    await head(b, MARKED, "42 gradio: mark after pasting seed 0")
+    await generate_args(b, 0, "42 gradio: Python has 0")
+    await click(b, "#pa_paste_m1")
+    await head(b, PLAIN, "42 gradio: mark removed by pasting -1")
+    await clear_and_type(b, SEED, "123")
+    await head(b, MARKED, "42 gradio: mark after typing")
+    await generate_args(b, 123, "42 gradio: a typed value still reaches Python")
+    await click(b, DICE)
+    await generate_args(b, -1, "42 gradio: second dice press reaches Python")
+    await click(b, "#pa_paste_0")
+    await head(b, MARKED, "42 gradio: the same paste after the dice marks again")
+    await generate_args(b, 0, "42 gradio: Python has the re-pasted 0")
+    errs = await b.js("return window.__errors;")
+    # The page has no management tab; boot reports that with console messages, not errors.
+    check(not errs, "42 gradio: no page errors", errs)
+
+
 async def main(b):
-    for f in (fix1, fix2, fix3, fix4, ban_lines):
+    for f in (fix1, fix2, fix3, fix4, ban_lines, dice_harness):
         try:
             await f(b)
         except Exception as e:
@@ -334,4 +448,5 @@ async def main(b):
 
 if __name__ == "__main__":
     run_part("harness", main)
+    run_part("accordion", dice_gradio)
     finish()

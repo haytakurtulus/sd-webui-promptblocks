@@ -16,7 +16,8 @@ remove the "PromptBlocks ADetailer LoRA sync" key the hook wrote).
 Per-image infotext (design notes 34): Forge's create_infotext() is called with an index INSIDE the batch
 (PNG text of every image, `all_prompts` = the batch slice) and elsewhere with the job-wide index (`all_prompts`
 = the full list), so a plain list value would show batch 1's entries on later batches. Per-image keys are
-therefore ImageInfotext callables that map the index first (image_index()).
+therefore ImageInfotext callables that map the index first (image_index()). The stored seed is per image too
+(design notes 42): image i is expanded with base + i, so base + i is what reproduces it.
 """
 import random
 
@@ -36,16 +37,17 @@ def _noop(*_args):
     pass
 
 
-def image_index(p, index, all_prompts):
+def image_index(p, index, all_prompts, use_main_prompt=False):
     """Job-wide image index for a create_infotext() call (design notes 34 A): `index` as is when
     `all_prompts` is the full list (Processed.infotext, before-highres save, ADetailer's own save), else
     p.iteration * p.batch_size + index (the PNG text of each image: `all_prompts` = p.prompts, the batch
-    slice). Batch count 1: both are the same. None when anything is missing, broken or out of range."""
+    slice). Batch count 1: both are the same. Grid infotext (use_main_prompt, design notes 42 B): Forge passes
+    index 0 with the LAST batch slice but means the job's first image, so `index` as is. None when anything is missing, broken or out of range."""
     try:
         if isinstance(index, bool) or not isinstance(index, int):
             return None
         total = len(p.all_prompts)
-        if len(all_prompts) == total:
+        if use_main_prompt or len(all_prompts) == total:
             g = index
         else:
             it, bs = p.iteration, p.batch_size
@@ -61,8 +63,8 @@ class ImageInfotext:
     """Per-image value of an extra_generation_params key, as a callable for Forge's create_infotext()
     (called with **locals(): p, index, all_prompts, ...). `values` is a plain list (job-wide index ->
     value) or a dict (job-wide index -> raw entry, filled later, e.g. by the ADetailer hook); `fmt`
-    turns a raw entry into the text. Empty / missing / any error -> None (key omitted for that image);
-    never raises. Not a list subclass on purpose (Forge checks isinstance(value, list) first).
+    turns a raw entry into the text. None / "" / False / missing / any error -> None (key omitted for that image); 0 is
+    a value; never raises. Not a list subclass on purpose (Forge checks isinstance(value, list) first).
     Processed.js() serialises a callable as null, so the API does not break."""
 
     def __init__(self, values, fmt=None):
@@ -81,13 +83,13 @@ class ImageInfotext:
                 return None
             if self.fmt is not None and v is not None:
                 v = self.fmt(v)
-            return v or None
+            return None if v is None or v is False or v == "" else v
         except Exception:
             return None
 
-    def __call__(self, p=None, index=None, all_prompts=None, **_kwargs):
+    def __call__(self, p=None, index=None, all_prompts=None, use_main_prompt=False, **_kwargs):
         try:
-            return self.value_at(image_index(p, index, all_prompts))
+            return self.value_at(image_index(p, index, all_prompts, use_main_prompt))
         except Exception:
             return None
 
@@ -291,7 +293,8 @@ def process(p, tab, args, load_blocks, hook_ready, log=print, debug=_noop):
 
     if changed:
         p.extra_generation_params[TEMPLATE_INFOTEXT_KEY] = original
-        p.extra_generation_params[SEED_INFOTEXT_KEY] = base_seed
+        # Design notes 42 A: the seed image i was expanded with (strings: seed 0 must be written).
+        p.extra_generation_params[SEED_INFOTEXT_KEY] = ImageInfotext([str(s) for s in img_seeds])
 
     debug("changed        =", changed)
     debug("all_prompts    =", p.all_prompts)

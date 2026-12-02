@@ -33,6 +33,76 @@
         if (btn.textContent !== label) btn.textContent = label;
     }
 
+    // ---------- Block seed field: dice button and "seed fixed" header mark (design notes section 42) ----------
+
+    const SEED_MARK_TEXT = " · seed fixed";
+    const lastSeeds = {};
+
+    // A <span> of our own inside the header's label span: Gradio only ever rewrites its own text node
+    // there, and clicks bubble to the header button as before.
+    function updateSeedMark(tab) {
+        const label = gradioApp().querySelector(`#pb_accordion_${tab} .label-wrap > span`);
+        if (!label) return;
+        const mark = label.querySelector(".pb-seed-mark");
+        const fixed = readSeed(tab) !== null;
+        if (!fixed) {
+            if (mark) mark.remove();
+        } else if (!mark) {
+            const el = document.createElement("span");
+            el.className = "pb-seed-mark";
+            el.textContent = SEED_MARK_TEXT;
+            label.append(el);
+        }
+    }
+
+    // The field's value may have changed, by the user or by Gradio. Cheap and idempotent.
+    function onSeedValue(tab) {
+        try {
+            updateSeedMark(tab);
+            updateRerollLabel(tab);
+            const seed = readSeed(tab);
+            if (lastSeeds[tab] === seed) return;
+            lastSeeds[tab] = seed;
+            schedulePreview(tab);
+        } catch (err) {
+            console.error("[PromptBlocks] block seed update failed:", err);
+        }
+    }
+
+    // A paste makes Gradio assign input.value, which fires no DOM event and (show_progress=False) need not
+    // add or remove any element, so neither "input" nor onAfterUiUpdate sees it reliably. The assignment
+    // itself is watched: an own `value` property that forwards to the native one.
+    function watchSeedField(tab, input) {
+        lastSeeds[tab] = readSeed(tab);
+        for (const ev of ["input", "change"]) input.addEventListener(ev, () => onSeedValue(tab));
+        const native = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+        Object.defineProperty(input, "value", {
+            configurable: true,
+            enumerable: true,
+            get() { return native.get.call(this); },
+            set(v) {
+                native.set.call(this, v);
+                onSeedValue(tab);
+            },
+        });
+        onSeedValue(tab);
+    }
+
+    function setupDice(tab, input) {
+        const btn = gradioApp().querySelector(`#pb_seed_dice_${tab}`);
+        if (!btn) {
+            console.warn("[PromptBlocks] dice button not found:", tab);
+            return;
+        }
+        btn.addEventListener("click", () => {
+            input.value = "-1";
+            // Gradio's Number (Svelte bind:value) reads the field on "input"; the value then goes to Python
+            // with the next Generate. The "input" listener in boot also refreshes the preview.
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            input.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+    }
+
     async function updatePreview(tab, forceRandom) {
         const box = gradioApp().querySelector(`#pb_preview_${tab}`);
         const ta = gradioApp().querySelector(`#${tab}_prompt textarea`);
@@ -337,6 +407,6 @@
         }
     }
 
-    PB.accordion = { updatePreview, schedulePreview, updateRerollLabel, clearMessages, pinLastPicks, setupCreate,
-                     watchGeneration };
+    PB.accordion = { updatePreview, schedulePreview, clearMessages, pinLastPicks, setupCreate, watchGeneration,
+                     watchSeedField, setupDice };
 })();

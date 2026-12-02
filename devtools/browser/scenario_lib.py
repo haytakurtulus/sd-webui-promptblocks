@@ -104,6 +104,7 @@ def finish():
 
 SERVERS = {
     "tab": ("preview_tab.py", devenv.TAB_PORT, TAB_URL, "tab preview, PB_TAB_PORT"),
+    "accordion": ("preview_accordion.py", devenv.TAB_PORT, TAB_URL, "accordion preview, PB_TAB_PORT"),
     "harness": ("harness_server.py", devenv.HARNESS_PORT, HARNESS_URL + "/", "JS harness, PB_HARNESS_PORT"),
 }
 # Reproduction aids of preview_tab.py that change behaviour: never inherited, only set on purpose.

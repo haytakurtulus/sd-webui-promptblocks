@@ -13,8 +13,8 @@
     }
     const { pb, loadData, refetchData } = PB.core;
     const { update, hide, onKeyDown, onPopupMouseMove, setPlainTokensOnly } = PB.popup;
-    const { updatePreview, schedulePreview, updateRerollLabel, clearMessages, pinLastPicks, setupCreate,
-            watchGeneration } = PB.accordion;
+    const { updatePreview, schedulePreview, clearMessages, pinLastPicks, setupCreate, watchGeneration,
+            watchSeedField, setupDice } = PB.accordion;
     const { onSaveShortcut, setupManagementTab } = PB.tab;
 
     document.addEventListener("keydown", onSaveShortcut, true);
@@ -62,10 +62,10 @@
             watchGeneration(tab);
             const seedInput = gradioApp().querySelector(`#pb_block_seed_${tab} input`);
             if (seedInput) {
-                // Section 33 E: the button label follows the field at once (the preview waits 400 ms).
-                for (const ev of ["input", "change"]) {
-                    seedInput.addEventListener(ev, () => updateRerollLabel(tab));
-                }
+                // Sections 33 E, 42: button label and header mark follow the field at once (the preview
+                // waits 400 ms), also when Gradio changes it (paste).
+                watchSeedField(tab, seedInput);
+                setupDice(tab, seedInput);
                 seedInput.addEventListener("input", () => schedulePreview(tab));
             } else console.warn("[PromptBlocks] Block seed field not found:", tab);
             updatePreview(tab, false);

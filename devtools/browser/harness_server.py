@@ -69,6 +69,19 @@ BLOCKS = json.loads(json.dumps(INITIAL_BLOCKS))
 BLOCKS_DELAY = [0.0]  # seconds; lets a test keep a /promptblocks/blocks request in flight
 
 
+def accordion_head():
+    # Gradio 4.40's Accordion header markup (accordion/shared/Accordion.svelte).
+    return ('<button class="label-wrap open" type="button"><span>PromptBlocks</span>'
+            '<span class="icon">&#9660;</span></button>')
+
+
+def dice(tab):
+    # Same markup as the dice gr.HTML in scripts/promptblocks.py.
+    return (f'<div class="prose"><div class="pb-acc">'
+            f'<button id="pb_seed_dice_{tab}" class="pb-reroll pb-dice" type="button"'
+            f' title="Random block seed (-1)">\U0001f3b2</button></div></div>')
+
+
 def accordion(tab):
     # Same markup as PromptBlocksScript.ui() in scripts/promptblocks.py, inside gr.HTML's .prose div.
     return (
@@ -123,15 +136,23 @@ def page(dark):
 <div id="txt2img_prompt"><textarea></textarea></div>
 <!-- Forge's Interrupt button: ui.js shows it (display block) while a generation runs. -->
 <button id="txt2img_interrupt" type="button" style="display: none">Interrupt</button>
-<div class="acc">
+<div class="acc" id="pb_accordion_txt2img">
+{accordion_head()}
+<div id="pb_seed_row_txt2img" class="pb-seed-row">
 <div id="pb_block_seed_txt2img"><input type="number" value="-1"></div>
+<div id="pb_seed_dice_box_txt2img">{dice("txt2img")}</div>
+</div>
 {accordion("txt2img")}
 </div>
 <div class="spacer"></div>
 <div id="img2img_prompt"><textarea></textarea></div>
 <button id="img2img_interrupt" type="button" style="display: none">Interrupt</button>
-<div class="acc">
+<div class="acc" id="pb_accordion_img2img">
+{accordion_head()}
+<div id="pb_seed_row_img2img" class="pb-seed-row">
 <div id="pb_block_seed_img2img"><input type="number" value="-1"></div>
+<div id="pb_seed_dice_box_img2img">{dice("img2img")}</div>
+</div>
 {accordion("img2img")}
 </div>
 <div class="spacer"></div>

@@ -23,7 +23,7 @@ SCENARIOS = [
     ("scenario_autosave", "auto-save + Reload on block switches (section 26)"),
     ("scenario_small_fixes", "gallery highlight, rename-category reload, tile cleanup (section 21)"),
     ("scenario_tab_fixes", "management tab fixes, slowed saves (section 23a)"),
-    ("scenario_accordion", "accordion / popup JS against the harness (section 23b)"),
+    ("scenario_accordion", "accordion / popup JS (section 23b), dice + seed mark (section 42)"),
     ("scenario_second_round", "second round of fixes, tab + slowed tab + harness (section 24)"),
     ("scenario_sub_rows", "sub-block rows: Include default, All <mode> buttons, row classes (section 37)"),
     ("scenario_bans_popup", "autocomplete popup in the Bans box (section 39)"),

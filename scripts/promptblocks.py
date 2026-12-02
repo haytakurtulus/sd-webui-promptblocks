@@ -53,13 +53,23 @@ class PromptBlocksScript(scripts.Script):
 
     def ui(self, is_img2img):
         tab = "img2img" if is_img2img else "txt2img"
-        with gr.Accordion("PromptBlocks", open=False):
-            block_seed = gr.Number(
-                label="Block seed (-1 = random on every Generate)",
-                value=-1,
-                precision=0,
-                elem_id=f"pb_block_seed_{tab}",
-            )
+        # elem_id: the JS puts the "seed fixed" mark into this accordion's header (design notes 42 D).
+        with gr.Accordion("PromptBlocks", open=False, elem_id=f"pb_accordion_{tab}"):
+            with gr.Row(elem_id=f"pb_seed_row_{tab}", elem_classes="pb-seed-row"):
+                block_seed = gr.Number(
+                    label="Block seed (-1 = random on every Generate)",
+                    value=-1,
+                    precision=0,
+                    elem_id=f"pb_block_seed_{tab}",
+                )
+                # Section 42 C: writes -1 into the field (JS only, no Gradio event of its own).
+                gr.HTML(
+                    f'<div class="pb-acc">'
+                    f'<button id="pb_seed_dice_{tab}" class="pb-reroll pb-dice" type="button"'
+                    f' title="Random block seed (-1)">\U0001f3b2</button>'
+                    f'</div>',
+                    elem_id=f"pb_seed_dice_box_{tab}",
+                )
             gr.HTML(
                 # .pb-acc wrapper: lets style.css out-rank Gradio's own input / button / .prose rules
                 # (design notes 23b).

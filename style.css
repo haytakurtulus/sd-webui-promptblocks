@@ -141,6 +141,35 @@
 .pb-acc .pb-pin[type="button"] {
     margin-left: 6px;
 }
+/* Block seed field + dice button on one line (design notes section 42). The dice column only takes the
+   button's width and sits at the bottom, next to the input box (the field's label is above it). */
+.pb-seed-row {
+    display: flex;
+    flex-wrap: nowrap !important;
+    align-items: flex-end;
+    gap: 6px;
+}
+.pb-seed-row > :first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.pb-seed-row > [id^="pb_seed_dice_box_"] {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    min-width: 0 !important;
+    padding: 0;
+}
+.pb-acc .pb-dice[type="button"] {
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    font-size: 18px;
+}
+/* " · seed fixed" in the accordion header (added by promptblocks_20_accordion.js; same section). */
+.pb-seed-mark {
+    white-space: pre;
+    opacity: 0.75;
+}
 .pb-preview-subs {
     opacity: 0.75;
     font-size: 12px;
