@@ -300,8 +300,10 @@
             clearTimeout(dataTimer);
             dataTimer = setTimeout(() => {
                 const core = PB.core;
-                if (!core || typeof core.refetchData !== "function") return;
-                core.refetchData().then(schedule, schedule);
+                if (!core || typeof core.refetchDataFresh !== "function") return;
+                // Fresh: a request already running may have been answered before the change. The answer also
+                // redraws the open weight chart (section 44, core.onData).
+                core.refetchDataFresh().then(schedule, schedule);
             }, 400);
         };
         const onChange = () => {

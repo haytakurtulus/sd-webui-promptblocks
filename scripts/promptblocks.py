@@ -13,7 +13,7 @@ EXT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if EXT_ROOT not in sys.path:
     sys.path.insert(0, EXT_ROOT)
 
-from pb_core import adetailer, bans, chance, create, generate, parser, picks, state, storage, subrows, ui, weights
+from pb_core import adetailer, api, bans, chance, create, generate, parser, picks, state, storage, subrows, ui
 
 DEBUG_OPTION = "promptblocks_debug"
 SEED_INFOTEXT_KEY = generate.SEED_INFOTEXT_KEY
@@ -139,20 +139,7 @@ class CreateRequest(BaseModel):
 def on_app_started(demo, app):
     @app.get("/promptblocks/blocks")
     def get_blocks():
-        blocks = storage.load_blocks()
-        return {
-            "block_symbol": parser.BLOCK_SYMBOL,
-            "category_symbol": parser.CATEGORY_SYMBOL,
-            "name_pattern": parser.NAME_PATTERN,
-            "sub_separator": parser.SUB_SEPARATOR,
-            "slot_draw_separator": parser.SLOT_DRAW_SEPARATOR,
-            "blocks": {
-                n: {**b, "active": weights.is_active(b), "thumb_v": storage.thumb_mtime(n),
-                    **subrows.api_block_slots(b), **subrows.api_block_lora(b)}
-                for n, b in blocks.items()
-                if isinstance(b, dict)  # broken hand-edited entries are not offered in the popup
-            },
-        }
+        return api.blocks_response(storage.load_blocks())
 
     @app.get("/promptblocks/thumb/{name}")
     def get_thumb(name: str):

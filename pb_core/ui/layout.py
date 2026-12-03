@@ -127,6 +127,10 @@ def _browser_column(c, blocks, initial_browser):
                                                 elem_id="pb_enable_shown_btn"))
             c.add("disable_shown_btn", gr.Button("Disable shown", size="sm", min_width=0,
                                                  elem_id="pb_disable_shown_btn"))
+        # Section 44: read-only weight chart. Everything inside is drawn by promptblocks_40_weights.js while
+        # the accordion is open; no Gradio events.
+        with gr.Accordion("Weights", open=False, elem_id="pb_weights_acc"):
+            gr.HTML('<div class="pb-w-root"></div>', elem_id="pb_weights")
         # The names in the order they were rendered: a clicked index maps back through this.
         c.add("browser_names", gr.State(initial_browser["names"]))
 

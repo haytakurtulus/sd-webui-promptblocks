@@ -28,6 +28,7 @@ SCENARIOS = [
     ("scenario_sub_rows", "sub-block rows: Include default, All <mode> buttons, row classes (section 37)"),
     ("scenario_bans_popup", "autocomplete popup in the Bans box (section 39)"),
     ("scenario_browser", "block browser: dimmed tiles, tooltips, category counts, search (section 40)"),
+    ("scenario_weights", "weight chart panel and :weight filter (section 44)"),
 ]
 
 

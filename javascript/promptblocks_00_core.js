@@ -3,7 +3,7 @@
 // The extension's JS is split into plain scripts that share ONE namespace, window.PromptBlocks
 // (design notes section 29). Forge loads the files of one extension in filename order
 // (modules/extensions.py Extension.list_files: sorted(os.listdir(...))), so the number prefixes fix the
-// order: 00_core -> 10_popup -> 20_accordion -> 30_tab -> 90_boot. Each file checks that what it needs
+// order: 00_core -> 10_popup -> 20_accordion -> 30_tab -> 40_weights -> 90_boot. Each file checks that what it needs
 // is already there and logs one clear console error instead of initialising half.
 (() => {
     const PB = window.PromptBlocks = window.PromptBlocks || {};
@@ -19,6 +19,13 @@
         // popup's list was built from (design notes 23b: rebuild when a refetch brings different data).
         dataKey: null, builtKey: null,
     };
+
+    // Called after every successful loadData() (section 44: the open weight chart redraws itself).
+    const dataListeners = [];
+
+    function onData(fn) {
+        dataListeners.push(fn);
+    }
 
     async function loadData() {
         try {
@@ -40,6 +47,13 @@
         const D = pbEscape(pb.data.slot_draw_separator || "*");
         pb.slotRe = new RegExp(`(${B})(${pb.data.name_pattern})${D}(${pb.data.name_pattern})?$`);
         refreshCategoryLists();
+        for (const fn of dataListeners) {
+            try {
+                fn();
+            } catch (err) {
+                console.error("[PromptBlocks] block data listener failed:", err);
+            }
+        }
         return true;
     }
 
@@ -91,5 +105,5 @@
         return !!block && typeof block === "object" && block.category === category;
     }
 
-    PB.core = { pb, loadData, refetchData, refetchDataFresh, inCategory };
+    PB.core = { pb, loadData, refetchData, refetchDataFresh, onData, inCategory };
 })();

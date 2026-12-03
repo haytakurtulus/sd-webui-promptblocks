@@ -245,20 +245,27 @@ if __name__ == "__main__":
     demo.launch(server_name="127.0.0.1", server_port=PORT, show_api=False, inbrowser=False,
                 allowed_paths=[SCRATCH, EXT], prevent_thread_lock=True)
 
-    from pb_core import parser, subrows, weights
+    from fastapi import HTTPException
+    from fastapi.responses import FileResponse
+    from pb_core import parser
+    try:
+        from pb_core import api
+    except ImportError:  # PB_EXT = a checkout older than section 44: this checkout's route body over its modules
+        import importlib.util
+        _spec = importlib.util.spec_from_file_location("pb_core.api", str(devenv.EXT_ROOT / "pb_core" / "api.py"))
+        api = importlib.util.module_from_spec(_spec)
+        _spec.loader.exec_module(api)
 
     @demo.app.get("/promptblocks/blocks")
     def get_blocks():
-        # Same shape as scripts/promptblocks.py get_blocks.
-        blocks = storage.load_blocks()
-        return {
-            "block_symbol": parser.BLOCK_SYMBOL, "category_symbol": parser.CATEGORY_SYMBOL,
-            "name_pattern": parser.NAME_PATTERN, "sub_separator": parser.SUB_SEPARATOR,
-            "slot_draw_separator": parser.SLOT_DRAW_SEPARATOR,
-            "blocks": {n: {**b, "active": weights.is_active(b), "thumb_v": storage.thumb_mtime(n),
-                           **subrows.api_block_slots(b), **subrows.api_block_lora(b)}
-                       for n, b in blocks.items()},
-        }
+        return api.blocks_response(storage.load_blocks())
+
+    @demo.app.get("/promptblocks/thumb/{name}")
+    def get_thumb(name: str):
+        # Same as scripts/promptblocks.py get_thumb.
+        if not parser.is_valid_name(name) or not os.path.exists(storage.thumb_path(name)):
+            raise HTTPException(status_code=404)
+        return FileResponse(storage.thumb_path(name), media_type="image/webp")
 
     print("tab preview on http://127.0.0.1:%d/ (data: %s)" % (PORT, SCRATCH), flush=True)
     import time

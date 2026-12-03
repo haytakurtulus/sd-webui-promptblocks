@@ -1,0 +1,41 @@
+"""Response bodies of the extension's GET routes (pure: no gradio, no WebUI).
+
+scripts/promptblocks.py only registers the route; the browser devtools servers use the same function.
+"""
+from . import parser, storage, subrows, weights
+
+
+def category_chances(blocks):
+    """{name: fraction} of every active block in its own category (weights.chances per category): the
+    chance of a `%Category` pick before bans. Only text categories count, as in the prompt syntax;
+    everything else is missing (= 0)."""
+    cats = {b["category"] for b in blocks.values()
+            if isinstance(b, dict) and isinstance(b.get("category"), str) and b["category"]}
+    found = {}
+    for c in cats:
+        found.update(weights.chances(blocks, c))
+    return found
+
+
+def api_blocks(blocks, thumb_mtime):
+    """"blocks" of GET /promptblocks/blocks: every dict entry (broken hand-edited ones are left out) with
+    the raw fields, overlaid by the normalised ones: `active`, `thumb_v` (thumb_mtime(name)), slot / subs,
+    `lora`, and (section 44) `weight` = the effective weight, `chance` = the fraction of `%Category` picks
+    in the block's category (0 when inactive or without a category)."""
+    chances = category_chances(blocks)
+    return {n: {**b, "active": weights.is_active(b), "thumb_v": thumb_mtime(n),
+                **subrows.api_block_slots(b), **subrows.api_block_lora(b),
+                "weight": weights.block_weight(b), "chance": chances.get(n, 0)}
+            for n, b in blocks.items() if isinstance(b, dict)}
+
+
+def blocks_response(blocks, thumb_mtime=storage.thumb_mtime):
+    """Whole body of GET /promptblocks/blocks."""
+    return {
+        "block_symbol": parser.BLOCK_SYMBOL,
+        "category_symbol": parser.CATEGORY_SYMBOL,
+        "name_pattern": parser.NAME_PATTERN,
+        "sub_separator": parser.SUB_SEPARATOR,
+        "slot_draw_separator": parser.SLOT_DRAW_SEPARATOR,
+        "blocks": api_blocks(blocks, thumb_mtime),
+    }

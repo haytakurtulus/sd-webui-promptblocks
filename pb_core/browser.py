@@ -37,6 +37,7 @@ QUICK_FILTERS = {
     ":on": "on", ":active": "on",
     ":nothumb": "nothumb", ":thumb": "thumb",
     ":bans": "bans", ":subs": "subs", ":lora": "lora", ":ad": "ad",
+    ":weight": "weight",
 }
 
 
@@ -77,6 +78,8 @@ def _passes(name, block, key, has_thumb):
         return lora.block_lora(block) is not None
     if key == "ad":
         return bool(adetailer.adetailer_texts(block))
+    if key == "weight":  # section 44: the effective weight was changed (active or not)
+        return weights.block_weight(block) != weights.DEFAULT_WEIGHT
     return True
 
 

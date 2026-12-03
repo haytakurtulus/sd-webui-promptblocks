@@ -3,7 +3,7 @@
 // but log one console error if a piece is missing.
 (() => {
     const PB = window.PromptBlocks;
-    const missing = ["core", "popup", "accordion", "tab"].filter(k => !PB || !PB[k]).map(k => "PromptBlocks." + k);
+    const missing = ["core", "popup", "accordion", "tab", "weights"].filter(k => !PB || !PB[k]).map(k => "PromptBlocks." + k);
     if (typeof onUiLoaded !== "function") missing.push("onUiLoaded (WebUI script.js)");
     if (typeof gradioApp !== "function") missing.push("gradioApp (WebUI script.js)");
     if (missing.length) {
@@ -24,6 +24,11 @@
             setupManagementTab();
         } catch (err) {
             console.error("[PromptBlocks] management tab setup failed:", err);
+        }
+        try {
+            PB.weights.setup();
+        } catch (err) {
+            console.error("[PromptBlocks] weight chart setup failed:", err);
         }
 
         if (!(await loadData())) return;

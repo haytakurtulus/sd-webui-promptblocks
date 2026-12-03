@@ -29,7 +29,7 @@ EXT = str(devenv.EXT_ROOT)
 FORGE_STYLE = devenv.FORGE_ROOT / "style.css"
 sys.path.insert(0, EXT)
 
-from pb_core import bans, chance, create, parser, picks, subrows, weights  # noqa: E402
+from pb_core import api, bans, chance, create, parser, picks, subrows  # noqa: E402
 
 GRADIO_CSS = None
 try:
@@ -209,20 +209,8 @@ class Handler(BaseHTTPRequestHandler):
             if BLOCKS_DELAY[0]:
                 import time
                 time.sleep(BLOCKS_DELAY[0])
-            # Same shape as scripts/promptblocks.py get_blocks (thumb_v is None: no thumbnails here).
-            self._json({
-                "block_symbol": parser.BLOCK_SYMBOL,
-                "category_symbol": parser.CATEGORY_SYMBOL,
-                "name_pattern": parser.NAME_PATTERN,
-                "sub_separator": parser.SUB_SEPARATOR,
-                "slot_draw_separator": parser.SLOT_DRAW_SEPARATOR,
-                "blocks": {
-                    n: {**b, "active": weights.is_active(b), "thumb_v": None,
-                        **subrows.api_block_slots(b), **subrows.api_block_lora(b)}
-                    for n, b in BLOCKS.items()
-                    if isinstance(b, dict)
-                },
-            })
+            # Same body as scripts/promptblocks.py (thumb_v is None: no thumbnails here).
+            self._json(api.blocks_response(BLOCKS, lambda name: None))
         else:
             self._send("not found", "text/plain", 404)
 
