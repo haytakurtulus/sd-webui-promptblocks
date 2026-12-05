@@ -1,6 +1,8 @@
 """Scenario: design notes section 44 in the real management tab - the "Weights" chart panel (closed = nothing
 drawn; slices, list, hover card, grey grid, separate mode, equal / single-block / HTML-like categories, refresh
-after Save / Disable shown / Refresh, category choice kept) and the `:weight` quick filter.
+after Save / Disable shown / Refresh, category choice kept) and the `:weight` quick filter; section 46: the panel's
+weight filter box (shared case table tests/weight_filter_cases.json run against the JS parser, filtered pie / list,
+count line, real percents, no-match / malformed lines, kept / cleared) and `:weight>N` in the search box.
 
 Starts preview_tab.py (with extra blocks: PB_EXTRA_BLOCKS) and a headless browser itself (both stopped at the
 end). Writes screenshots weights_*.png into the scratch screenshots folder. Exit code 0 = all passed.
@@ -53,7 +55,9 @@ return {children: root.children.length, cat: sel ? sel.value : null,
   cells: [...root.querySelectorAll('.pb-w-cell')].map(c => c.textContent.trim()),
   gridShown: !!root.querySelector('.pb-w-grid') && !root.querySelector('.pb-w-grid').hidden,
   frames: root.querySelectorAll('.pb-w-frame').length,
-  card: t('.pb-w-card'), equal: t('.pb-w-equal'), foot: t('.pb-w-foot'), empty: t('.pb-w-empty')};"""
+  card: t('.pb-w-card'), equal: t('.pb-w-equal'), foot: t('.pb-w-foot'), empty: t('.pb-w-empty'),
+  filter: root.querySelector('.pb-w-filter') ? root.querySelector('.pb-w-filter').value : null,
+  hint: t('.pb-w-hint'), shown: t('.pb-w-shown')};"""
 
 # Screen point inside a slice (real pointer position): middle of its arc, 0.7 R from the centre.
 POINT = """const e = [...document.querySelectorAll('#pb_weights .pb-w-slice')].find(x => x.getAttribute('data-w') === %s);
@@ -155,6 +159,29 @@ async def shot(b, name):
 
 def slice_keys(p):
     return [s["k"] for s in p["slices"]]
+
+
+CASES_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                          "tests", "weight_filter_cases.json")
+FILTER = "#pb_weights .pb-w-filter"
+
+
+def pct(fraction, digits=None):
+    """The panel's percent() text for a fraction."""
+    p = 100 * fraction
+    text = ("%." + str(digits if digits is not None else (2 if p < 10 else 1)) + "f") % p
+    return text.rstrip("0").rstrip(".") + "%"
+
+
+async def set_filter(b, text):
+    """Type into the Weights panel's filter box (replacing its content), like a user."""
+    await b.js("const e = document.querySelector(%s); e.focus(); e.select(); return 1;" % json.dumps(FILTER))
+    if text:
+        await b.cmd("Input.insertText", text=text)
+    else:  # delete the selection
+        await b.cmd("Input.dispatchKeyEvent", type="keyDown", key="Backspace", code="Backspace",
+                    windowsVirtualKeyCode=8, commands=["deleteBackward"])
+        await b.cmd("Input.dispatchKeyEvent", type="keyUp", key="Backspace", code="Backspace", windowsVirtualKeyCode=8)
 
 
 async def main(b):
@@ -379,6 +406,148 @@ async def main(b):
     await check_page_errors(b)
 
 
+async def filtered(b):
+    """Section 46: the panel's weight filter box, the shared case table, `:weight>N` in the search box, and
+    screenshots with a filter applied."""
+    thumbs = os.path.join(os.path.dirname(DATA_FILE), "thumbs")
+    for i in range(0, 156, 2):
+        shutil.copyfile(os.path.join(thumbs, "rin.webp"), os.path.join(thumbs, "b%03d.webp" % i))
+    await load_tab(b)
+    with open(CASES_FILE, encoding="utf-8") as fh:
+        cases = json.load(fh)
+    # F1. The JS parser against the same table as pytest.
+    bad = await b.js("""const W = window.PromptBlocks.weights, c = %s, bad = [];
+const same = (got, want) => want === null || want === "empty" ? got === want
+    : Array.isArray(got) && got.length === 2 && got[0] === want[0] && got[1] === want[1];
+for (const [t, want] of c.terms) {
+  if (!same(W.parseWeightTerm(t), want)) bad.push(["term", t, W.parseWeightTerm(t)]);
+  if (t.toLowerCase().startsWith(':weight') && t === t.trim() && !same(W.parseWeightFilter(t), want))
+    bad.push(["panel-term", t, W.parseWeightFilter(t)]);
+}
+for (const [t, want] of c.panel) if (!same(W.parseWeightFilter(t), want)) bad.push(["panel", t, W.parseWeightFilter(t)]);
+for (const [op, n, w, want] of c.compare) if (W.weightMatches(w, op, n) !== want) bad.push(["compare", op, n, w]);
+return [bad, c.terms.length + c.panel.length + c.compare.length];""" % json.dumps(cases))
+    check(bad[0] == [], "F1 JS parser passes the shared case table (%d cases)" % bad[1], bad[0])
+
+    # F2. Unfiltered reference, then ">5": only matching slices / rows, real percents, count line.
+    check(await toggle_panel(b, True), "F2 panel opens")
+    p0 = await panel(b)
+    check(p0["filter"] == "" and p0["shown"] is None and p0["hint"] is None, "F2a empty filter: no lines", p0["filter"])
+    pcts0 = {r["t"][1]: r["t"][3] for r in p0["rows"]}
+    fills0 = {s["k"]: s["fill"] for s in p0["slices"]}
+    changed = dict(WEIGHTED, very_long_block_name_for_the_narrow_sidebar=9)
+    total = sum(changed.values()) + 142
+    await set_filter(b, ">5")
+    p = await wait_panel(b, lambda q: q["shown"] is not None)
+    big = ["b000", "very_long_block_name_for_the_narrow_sidebar", "b001", "b011"]
+    check(slice_keys(p) == ["b:" + n for n in big], "F2b >5: only the matching slices, no grey", slice_keys(p))
+    check([r["t"][1] for r in p["rows"]] == big + ["o000 (off)"], "F2c list: matching blocks (inactive too)",
+          [r["t"][1] for r in p["rows"]])
+    check(all(r["t"][3] == pcts0[r["t"][1]] for r in p["rows"]), "F2d list percents equal the unfiltered ones",
+          [r["t"] for r in p["rows"]])
+    check(all(fills0["b:" + n] == s["fill"] for n, s in zip(big, p["slices"])), "F2e slices keep their colours")
+    want_line = "4 of 157 blocks shown · %s of picks" % pct((12 + 9 + 8 + 6) / total)
+    check(p["shown"] == want_line, "F2f count line with the summed real percent", [p["shown"], want_line])
+    end = await b.js("const s = [...document.querySelectorAll('#pb_weights .pb-w-slice')]; return s[s.length - 1].getAttribute('d');")
+    check(end.endswith("100.0000 4.0000 Z"), "F2g the matching slices fill the circle", end)
+    focused = await b.js("return document.activeElement === document.querySelector(%s);" % json.dumps(FILTER))
+    check(focused, "F2h the filter box keeps the focus while typing")
+    await hover_slice(b, "b:b000")
+    p = await wait_panel(b, lambda q: "b000" in (q["card"] or ""))
+    want = pct(12 / total)
+    check(p["card"] == "b000weight 12, " + want, "F2i card percent = the real chance", p["card"])
+    aria = await b.js("return document.querySelector('#pb_weights [data-w=\"b:b000\"]').getAttribute('aria-label');")
+    check(aria == "b000, weight 12, " + want, "F2j aria label percent = the real chance", aria)
+    p = await panel(b)
+    check(p["foot"].startswith("3 inactive blocks."), "F2k footer unchanged", p["foot"])
+
+    # F3. "=1": the grey group alone, its card unchanged; no "all equal" line in a mixed category.
+    await set_filter(b, "=1")
+    p = await wait_panel(b, lambda q: slice_keys(q) == ["grey"])
+    tot = pct(142 / total, 1)
+    check(slice_keys(p) == ["grey"] and p["rows"] == [] and p["equal"] is None
+          and p["shown"] == "142 of 157 blocks shown · %s of picks" % tot, "F3 =1: grey only", p)
+    await hover_slice(b, "grey")
+    p = await wait_panel(b, lambda q: "142 blocks" in (q["card"] or ""))
+    check(p["card"] == "142142 blocks, weight 1,%s each, %s total" % (pct(1 / total), tot), "F3b grey card unchanged",
+          p["card"])
+    await set_filter(b, ":WEIGHT>=12")
+    p = await wait_panel(b, lambda q: slice_keys(q) == ["b:b000"])
+    tag = await b.js("return document.querySelector('#pb_weights .pb-w-slice').tagName;")
+    check(slice_keys(p) == ["b:b000"] and tag == "circle" and p["shown"] == "1 of 157 blocks shown · %s of picks" % want,
+          "F3c prefix form; one match = a full circle", [p["shown"], tag])
+
+    # F4. No match; malformed; HTML-like input.
+    await set_filter(b, ">50")
+    p = await wait_panel(b, lambda q: (q["shown"] or "").startswith("No block"))
+    check(p["shown"] == "No block matches weight >50." and p["slices"] == [] and p["rows"] == [] and p["card"] is None,
+          "F4 no match: no pie, the message", p)
+    await set_filter(b, ">abc")
+    p = await wait_panel(b, lambda q: q["hint"] is not None)
+    check(p["hint"] and p["shown"] is None and len(p["slices"]) == 16, "F4b malformed: hint, no filter", p["hint"])
+    xss = "<img src=x onerror=window.__xss2=1>"
+    await set_filter(b, xss)
+    p = await wait_panel(b, lambda q: q["hint"] is not None)
+    bad = await b.js("return [typeof window.__xss2, document.querySelectorAll('#pb_weights img[onerror]').length,"
+                     "document.querySelector('#pb_weights .pb-w-root').innerHTML.includes('__xss2')];")
+    check(p["filter"] == xss and p["hint"] and bad == ["undefined", 0, False], "F4c HTML-like input not interpreted",
+          [p["filter"], bad])
+    await set_filter(b, "")
+    p = await wait_panel(b, lambda q: q["hint"] is None)
+    check(p["hint"] is None and p["shown"] is None and len(p["slices"]) == 16, "F4d cleared box: no filter")
+
+    # F5. Kept on category change and data refresh, cleared on close.
+    await set_filter(b, ">5")
+    await choose(b, "Single")
+    p = await wait_panel(b, lambda q: q["cat"] == "Single")
+    check(p["filter"] == ">5" and p["shown"] == "No block matches weight >5." and p["slices"] == [],
+          "F5 kept on category change", p)
+    await choose(b, "Big")
+    p = await wait_panel(b, lambda q: q["cat"] == "Big" and len(q["slices"]) == 4)
+    check(p["filter"] == ">5" and len(p["slices"]) == 4, "F5b back to Big, still filtered", slice_keys(p))
+    with open(DATA_FILE, encoding="utf-8") as fh:
+        data = json.load(fh)
+    data["blocks"]["b002"]["weight"] = 20
+    with open(DATA_FILE, "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
+    await press(b, "#pb_refresh_btn")
+    p = await wait_panel(b, lambda q: "b:b002" in slice_keys(q))
+    check(p["filter"] == ">5" and slice_keys(p)[0] == "b:b002" and len(p["slices"]) == 5
+          and p["shown"].startswith("5 of 157 blocks shown"), "F5c kept on data refresh, new data drawn",
+          [slice_keys(p), p["shown"]])
+    check(await toggle_panel(b, False), "F5d closing removes everything")
+    await toggle_panel(b, True)
+    p = await panel(b)
+    check(p["filter"] == "" and p["shown"] is None and "grey" in slice_keys(p), "F5e cleared on close", p["filter"])
+
+    # F6. `:weight>N` in the browser search (server rule).
+    await set_search(b, ":weight>=20 :on")
+    caps = await b.js("return [...document.querySelectorAll('#pb_gallery img')].map(i => i.alt);")
+    check(caps == ["b002"], "F6 :weight>=20 in the search box", caps)
+    await set_search(b, ":weight>abc")
+    caps = await b.js("return [...document.querySelectorAll('#pb_gallery img')].map(i => i.alt);")
+    check(caps == [], "F6b malformed term is searched as text (no match, no error)", caps)
+    await check_page_errors(b)
+
+    # Screenshots with a filter applied: dark, then light.
+    for theme in ("dark", "light"):
+        await b.goto(TAB_URL + "?__theme=" + theme, wait_for="#pb_gallery img")
+        await wait_for(b, "return !!window.__pb && !!document.querySelector('#pb_save_btn').title;", 30)
+        await idle(b)
+        await toggle_panel(b, True)
+        await set_filter(b, ">=4")
+        await wait_panel(b, lambda q: q["shown"] is not None)
+        await hover_slice(b, "b:b000")
+        await wait_panel(b, lambda q: "b000" in (q["card"] or ""))
+        over = await b.js("const r = document.querySelector('#pb_weights .pb-w-root'); return r.scrollWidth - r.clientWidth;")
+        check(over <= 0, "F7 filtered panel fits the sidebar (%s)" % theme, over)
+        await shot(b, "weights_filter_%s.png" % theme)
+        await set_filter(b, ">abc")
+        await wait_panel(b, lambda q: q["hint"] is not None)
+        await shot(b, "weights_filter_hint_%s.png" % theme)
+    await check_page_errors(b)
+
+
 async def dark(b):
     """Form category as initial choice, page without horizontal overflow, dark screenshots."""
     await b.goto(TAB_URL + "?__theme=dark", wait_for="#pb_gallery img")
@@ -445,4 +614,5 @@ if __name__ == "__main__":
     env = {"PB_EXTRA_BLOCKS": json.dumps(_extra())}
     run_part("tab", main, env)
     run_part("tab", look, env)
+    run_part("tab", filtered, env)
     finish()

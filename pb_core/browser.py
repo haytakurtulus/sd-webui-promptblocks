@@ -3,7 +3,7 @@
 Pure Python, no gradio. ui.py only wires the result into a gr.Gallery.
 
 - filter_names: block names for a search text + category filter (section 40: name and content search,
-  quick filters like `:off`; name matches first).
+  quick filters like `:off`; name matches first; section 46: weight comparisons `:weight>N`).
 - category_filter_choices: the category filter's (label, value) choices, labels with block counts.
 - tile_color / tile_initials / placeholder_image: a deterministic placeholder tile for blocks
   without a thumbnail (Pillow is imported lazily, like storage.load_thumb).
@@ -40,16 +40,46 @@ QUICK_FILTERS = {
     ":weight": "weight",
 }
 
+# Weight comparison terms (design notes section 46): ":weight" + one of >= <= > < = + a non-negative number
+# ("5", "0.5", ".5", "5."; ASCII digits only, no sign, no exponent, no spaces). Anything else that starts with
+# ":weight" is plain search text. The Weights panel's filter box (promptblocks_40_weights.js, parseWeightFilter)
+# uses the same rule; tests/weight_filter_cases.json is run against both.
+WEIGHT_TERM = re.compile(r":weight(>=|<=|>|<|=)([0-9]+(?:\.[0-9]*)?|\.[0-9]+)", re.ASCII)
+_COMPARE = {
+    ">": lambda w, n: w > n, "<": lambda w, n: w < n, "=": lambda w, n: w == n,
+    ">=": lambda w, n: w >= n, "<=": lambda w, n: w <= n,
+}
+
+
+def parse_weight_term(term):
+    """(op, number) of a weight comparison term like ":weight>=0.5" (case-insensitive), else None (also for a
+    non-string, bare ":weight" and every malformed form such as ":weight>abc", ":weight>", ":weight>>2")."""
+    if not isinstance(term, str):
+        return None
+    m = WEIGHT_TERM.fullmatch(term.lower())
+    if not m:
+        return None
+    return m.group(1), float(m.group(2))
+
+
+def weight_matches(weight, op, number):
+    """True if `weight` (an effective weight) satisfies the comparison `op` `number`."""
+    return _COMPARE[op](weight, number)
+
 
 def split_search(search):
     """(quick filter keys, text terms) of a search text: split on whitespace, lower case. Known
-    QUICK_FILTERS terms become keys (aliases folded, duplicates dropped, order kept); everything else,
-    an unknown ":xyz" included, is a text term. A non-string search gives ([], [])."""
+    QUICK_FILTERS terms become keys (aliases folded, duplicates dropped, order kept); a weight comparison
+    (parse_weight_term, section 46) becomes the key ("weight", op, number); everything else, an unknown
+    ":xyz" or a malformed ":weight>abc" included, is a text term. A non-string search gives ([], [])."""
     if not isinstance(search, str):
         return [], []
     keys, terms = [], []
     for t in search.lower().split():
         key = QUICK_FILTERS.get(t)
+        if key is None:
+            parsed = parse_weight_term(t)
+            key = ("weight",) + parsed if parsed else None
         if key is None:
             terms.append(t)
         elif key not in keys:
@@ -80,6 +110,8 @@ def _passes(name, block, key, has_thumb):
         return bool(adetailer.adetailer_texts(block))
     if key == "weight":  # section 44: the effective weight was changed (active or not)
         return weights.block_weight(block) != weights.DEFAULT_WEIGHT
+    if isinstance(key, tuple) and key[0] == "weight":  # section 46: ("weight", op, number), active or not
+        return weight_matches(weights.block_weight(block), key[1], key[2])
     return True
 
 

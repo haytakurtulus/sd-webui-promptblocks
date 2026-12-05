@@ -557,6 +557,37 @@
     background-color: var(--background-fill-primary);
     color: var(--body-text-color);
 }
+/* Section 46: weight filter box. The id keeps it above Gradio's `[type=text]` rule (white input). */
+#pb_weights input.pb-w-filter[type="text"] {
+    box-sizing: border-box;
+    display: block;
+    width: 100%;
+    margin: 0 0 8px;
+    padding: 5px 8px;
+    border: 1px solid var(--input-border-color, var(--border-color-primary));
+    border-radius: 6px;
+    background-color: var(--input-background-fill);
+    color: var(--body-text-color);
+    font-size: var(--text-md, 14px);
+    line-height: 1.4;
+    box-shadow: none;
+}
+#pb_weights input.pb-w-filter[type="text"]::placeholder {
+    color: var(--input-placeholder-color, var(--body-text-color-subdued));
+}
+#pb_weights input.pb-w-filter[type="text"]:focus {
+    outline: none;
+    border-color: var(--color-accent, #f97316);
+}
+#pb_weights .pb-w-hint {
+    margin: -4px 0 8px;
+    color: var(--color-red-500, #ef4444);
+}
+#pb_weights .pb-w-shown {
+    margin-bottom: 6px;
+    text-align: center;
+    font-weight: 600;
+}
 #pb_weights .pb-w-svg {
     display: block;
     width: 100%;

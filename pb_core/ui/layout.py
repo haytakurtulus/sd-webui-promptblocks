@@ -110,7 +110,7 @@ def _action_bar(c, blocks):
 def _browser_column(c, blocks, initial_browser):
     with gr.Column(scale=2, min_width=240, elem_id="pb_browser"):
         # Section 40: full-content search + quick filters (browser.filter_names).
-        c.add("search", gr.Textbox(label="Search", placeholder="name or content; :off :nothumb :subs …",
+        c.add("search", gr.Textbox(label="Search", placeholder="name or content; :off :subs :weight>5 …",
                                    lines=1, max_lines=1, elem_id="pb_search"))
         c.add("cat_filter", gr.Dropdown(label="Category",
                                         choices=browser.category_filter_choices(blocks),

@@ -50,10 +50,13 @@ click a tile to open that block. **Search** looks into the name and the content 
 sub-block names / texts / slots, ADetailer texts, bans); several words must all be found; name matches
 come first. Quick filters in the search box, combinable with words: `:off` (or `:inactive`), `:on`
 (or `:active`), `:thumb`, `:nothumb`, `:bans`, `:subs`, `:lora`, `:ad` (has ADetailer text),
-`:weight` (weight is not 1).
+`:weight` (weight is not 1), `:weight>5`, `:weight<1`, `:weight=2`, `:weight>=0.5`, `:weight<=3`
+(compare the weight; no spaces inside; a malformed one is searched as plain text).
 Tiles marked *(off)* are inactive blocks (shown dimmed); hover a tile for a summary of the block.
 *Enable shown* / *Disable shown* and *Set sub-blocks of shown blocks* act on every block listed in the
 browser, i.e. on what the current search + category filter shows (content matches included).
 **Weights** (below the browser) shows the base `%Category` chances of one category as a chart (read-only):
 every block whose weight is not 1 has its own slice, all others are the grey one (click it to list them).
+Its filter box (e.g. `>5`, `<=0.5`, `=1`) shows only the matching blocks; their percents stay the real
+chances in the category, and a line says how many blocks are shown and their share of the picks.
 """

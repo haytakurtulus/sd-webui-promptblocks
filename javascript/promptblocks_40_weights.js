@@ -3,17 +3,53 @@
 // and only while the panel is visible. Numbers come from /promptblocks/blocks (effective `weight`, `chance`
 // as a fraction of the block's category); this file only adds them up. Names and categories are user data:
 // they are set through textContent / attributes, never as HTML.
+// Section 46: a filter box under the category select ("> 5" style weight comparisons). Non-matching blocks are
+// left out of the pie (the matching ones fill the circle); every percent stays the real category chance.
 (() => {
     const PB = window.PromptBlocks = window.PromptBlocks || {};
 
     const SVG_NS = "http://www.w3.org/2000/svg";
     const R = 96;  // pie radius in the 200 x 200 viewBox
     const HINT = "Hover or focus a slice to see its block.";
+    const FILTER_HINT = "Not a weight filter: use e.g. >5, <=0.5 or =1.";
+
+    // ---------- weight comparison (section 46) ----------
+    // Same rule as pb_core.browser.parse_weight_term: ":weight" + one of >= <= > < = + a non-negative number
+    // ("5", "0.5", ".5", "5."; ASCII digits, no sign / exponent / spaces), case-insensitive. Both sides run the
+    // case table tests/weight_filter_cases.json (pytest and scenario_weights.py).
+    const WEIGHT_TERM = /^:weight(>=|<=|>|<|=)([0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/;
+
+    // [op, number] of one search term like ":weight>=0.5", else null.
+    function parseWeightTerm(term) {
+        if (typeof term !== "string") return null;
+        const m = WEIGHT_TERM.exec(term.toLowerCase());
+        return m ? [m[1], Number(m[2])] : null;
+    }
+
+    // The panel's filter box: trimmed; "" -> "empty" (no filter); with or without the ":weight" prefix
+    // (">5", ":weight>5"); [op, number] or null (malformed: no filter, a hint line).
+    function parseWeightFilter(text) {
+        const t = typeof text === "string" ? text.trim() : "";
+        if (!t) return "empty";
+        return parseWeightTerm(t.toLowerCase().startsWith(":weight") ? t : ":weight" + t);
+    }
+
+    function weightMatches(weight, op, n) {
+        switch (op) {
+            case ">": return weight > n;
+            case "<": return weight < n;
+            case "=": return weight === n;
+            case ">=": return weight >= n;
+            case "<=": return weight <= n;
+            default: return false;
+        }
+    }
 
     const st = {
         root: null, visible: false, ui: null, drawnKey: null,
         category: null, chosen: false,   // chosen: the user picked the category (kept across reopening)
         separate: false, grid: false,
+        filter: "",                      // text of the filter box (section 46); cleared when the panel closes
         hot: null,                       // highlighted entry: "b:<name>", "grey" or null
         model: null, entries: new Map(), // entry key -> {paths: [...], rows: [...]}
     };
@@ -112,19 +148,25 @@
         return best ? best[0] : null;
     }
 
-    function buildModel(blocks, category) {
+    // `filter`: [op, number] or null. Colours are given before filtering, so a block keeps its colour.
+    // active / changed / grey / offChanged hold the shown (matching) blocks only; chances stay the real ones.
+    function buildModel(blocks, category, filter) {
         const byName = (x, y) => (x.name < y.name ? -1 : 1);
         const byWeight = (x, y) => y.weight - x.weight || byName(x, y);
+        const ok = b => !filter || weightMatches(b.weight, filter[0], filter[1]);
         const mine = blocks.filter(b => b.category === category);
-        const active = mine.filter(b => b.active);
-        const changed = active.filter(b => b.weight !== 1).sort(byWeight);
-        changed.forEach((b, i) => { b.color = color(i); });
-        const grey = active.filter(b => b.weight === 1).sort(byName);
+        const allActive = mine.filter(b => b.active);
+        const allChanged = allActive.filter(b => b.weight !== 1).sort(byWeight);
+        allChanged.forEach((b, i) => { b.color = color(i); });
+        const changed = allChanged.filter(ok);
+        const grey = allActive.filter(b => b.weight === 1 && ok(b)).sort(byName);
+        const greyTotal = grey.reduce((sum, b) => sum + b.chance, 0);
         return {
-            active, changed, grey,
-            greyTotal: grey.reduce((sum, b) => sum + b.chance, 0),
-            offChanged: mine.filter(b => !b.active && b.weight !== 1).sort(byWeight),
-            off: mine.length - active.length,
+            filter, active: [...changed, ...grey], changed, grey, greyTotal,
+            shownChance: changed.reduce((sum, b) => sum + b.chance, greyTotal),
+            allActive: allActive.length, allChanged: allChanged.length,
+            offChanged: mine.filter(b => !b.active && b.weight !== 1 && ok(b)).sort(byWeight),
+            off: mine.length - allActive.length,
         };
     }
 
@@ -212,7 +254,21 @@
             st.grid = false;
             draw();
         });
+        ui.filter = el("input", "pb-w-filter");
+        ui.filter.type = "text";
+        ui.filter.value = st.filter;
+        ui.filter.placeholder = "Filter weight, e.g. >5";
+        ui.filter.setAttribute("aria-label", "Filter by weight, e.g. >5");
+        ui.filter.spellcheck = false;
+        ui.filter.autocomplete = "off";
+        ui.filter.addEventListener("input", () => {
+            st.filter = ui.filter.value;
+            draw();
+        });
+        ui.filterHint = el("div", "pb-w-hint", FILTER_HINT);
+        ui.filterHint.hidden = true;
         ui.body = el("div", "pb-w-body");
+        ui.shown = el("div", "pb-w-shown");
         ui.pie = el("div", "pb-w-pie");
         ui.equal = el("div", "pb-w-equal");
         ui.card = el("div", "pb-w-card");
@@ -230,11 +286,12 @@
         ui.listTitle = el("div", "pb-w-title");
         ui.list = el("div", "pb-w-list");
         ui.foot = el("div", "pb-w-foot");
-        ui.body.append(ui.pie, ui.equal, ui.card, label, ui.grid, ui.listTitle, ui.list, ui.foot);
+        ui.checkLabel = label;
+        ui.body.append(ui.shown, ui.pie, ui.equal, ui.card, label, ui.grid, ui.listTitle, ui.list, ui.foot);
         ui.empty = el("div", "pb-w-empty", "Loading…");
         ui.body.hidden = true;
-        ui.select.hidden = true;
-        st.root.replaceChildren(ui.select, ui.empty, ui.body);
+        ui.select.hidden = ui.filter.hidden = true;
+        st.root.replaceChildren(ui.select, ui.filter, ui.filterHint, ui.empty, ui.body);
         st.ui = ui;
     }
 
@@ -247,12 +304,15 @@
     }
 
     function drawPie(m) {
-        const slices = m.changed.map(b => ({ key: "b:" + b.name, frac: b.chance, fill: b.color, block: b }));
+        // frac = share of the drawn circle (the shown blocks fill it); chance = the real one (labels).
+        const scale = m.shownChance > 0 ? 1 / m.shownChance : 0;
+        const slices = m.changed.map(b => ({ key: "b:" + b.name, frac: b.chance * scale, chance: b.chance,
+                                             fill: b.color, block: b }));
         if (st.separate) {
-            m.grey.forEach((b, i) => slices.push({ key: "b:" + b.name, frac: b.chance, block: b,
-                                                   cls: i % 2 ? "pb-w-grey2" : "pb-w-grey" }));
+            m.grey.forEach((b, i) => slices.push({ key: "b:" + b.name, frac: b.chance * scale, chance: b.chance,
+                                                   block: b, cls: i % 2 ? "pb-w-grey2" : "pb-w-grey" }));
         } else if (m.grey.length) {
-            slices.push({ key: "grey", frac: m.greyTotal, cls: "pb-w-grey pb-w-click" });
+            slices.push({ key: "grey", frac: m.greyTotal * scale, chance: m.greyTotal, cls: "pb-w-grey pb-w-click" });
         }
         const pic = svg("svg", { viewBox: "0 0 200 200", role: "group", "aria-label": "Chances in this category" });
         pic.classList.add("pb-w-svg");
@@ -272,10 +332,10 @@
             e.setAttribute("data-w", s.key);
             if (s.key === "grey") {
                 e.setAttribute("role", "button");
-                e.setAttribute("aria-label", `${plural(m.grey.length, "block")}, weight 1, ${percent(s.frac)}`);
+                e.setAttribute("aria-label", `${plural(m.grey.length, "block")}, weight 1, ${percent(s.chance)}`);
             } else {
                 e.setAttribute("role", "img");
-                e.setAttribute("aria-label", `${s.block.name}, weight ${num(s.block.weight)}, ${percent(s.frac)}`);
+                e.setAttribute("aria-label", `${s.block.name}, weight ${num(s.block.weight)}, ${percent(s.chance)}`);
             }
             entry(s.key).paths.push(e);
             pic.append(e);
@@ -367,7 +427,10 @@
             }));
         }
         st.entries = new Map();
-        ui.select.hidden = ui.body.hidden = !counts.length;
+        ui.select.hidden = ui.filter.hidden = ui.body.hidden = !counts.length;
+        const parsed = parseWeightFilter(st.filter);
+        ui.filterHint.hidden = !counts.length || parsed !== null;
+        const filter = Array.isArray(parsed) ? parsed : null;
         ui.empty.hidden = !!counts.length;
         if (!counts.length) {
             ui.empty.textContent = "No active blocks in any category.";
@@ -378,11 +441,28 @@
             return;
         }
         ui.select.value = st.category;
-        const m = st.model = buildModel(blocks, st.category);
-        drawPie(m);
-        rove(ui.pie);
-        ui.equal.textContent = m.changed.length ? "" : `All blocks equal: 1 in ${m.grey.length}`;
-        ui.equal.hidden = !!m.changed.length;
+        const m = st.model = buildModel(blocks, st.category, filter);
+        const anyPie = m.active.length > 0;
+        if (anyPie) {
+            drawPie(m);
+            rove(ui.pie);
+        } else {
+            ui.pie.replaceChildren();
+            ui.outline = null;
+        }
+        ui.pie.hidden = ui.card.hidden = ui.checkLabel.hidden = !anyPie;
+        // What the filter shows: count of shown active blocks and the sum of their real chances.
+        ui.shown.hidden = !filter;
+        if (filter && !anyPie && !m.offChanged.length) {
+            ui.shown.textContent = `No block matches weight ${filter[0]}${num(filter[1])}.`;
+        } else if (filter) {
+            ui.shown.textContent = `${m.active.length} of ${plural(m.allActive, "block")} shown · ` +
+                `${m.shownChance > 0 ? percent(m.shownChance) : "0%"} of picks`;
+        }
+        // "All equal" only when the whole category is equal (a filter "=1" in a mixed category is not).
+        const equal = anyPie && !m.allChanged;
+        ui.equal.textContent = equal ? `All blocks equal: 1 in ${m.grey.length}` : "";
+        ui.equal.hidden = !equal;
         drawGrid();
         drawList(m);
         ui.foot.textContent = `${plural(m.off, "inactive block")}. Base chance from weights; bans can change it.`;
@@ -443,6 +523,7 @@
 
     function closed() {
         st.root.replaceChildren();
+        st.filter = "";
         st.ui = null;
         st.hot = null;
         st.model = null;
@@ -489,5 +570,5 @@
         }).observe(st.root);
     }
 
-    PB.weights = { setup };
+    PB.weights = { setup, parseWeightTerm, parseWeightFilter, weightMatches };
 })();
