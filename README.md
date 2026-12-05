@@ -32,6 +32,7 @@ hand-edited wildcard `.txt` files.
 - **Prompt syntax**
   - `~name` – insert a block.
   - `%Category` – insert one random active block of a category (weighted).
+  - `%Category?30` – the same, but only with a 30% chance (otherwise nothing is inserted).
   - `~name.sub` – insert only one sub-block; `~name*slot` – one random sub-block from a slot.
   - Blocks can reference other blocks (nesting depth limit 5).
 - **Sub-blocks** (up to 6 per block) with modes *Include* / *Exclude* / *Random* (with a % chance) and
@@ -39,14 +40,15 @@ hand-edited wildcard `.txt` files.
 - **Autocomplete popup** in the txt2img / img2img prompt boxes: opens on `~` / `%`, shows thumbnails and
   the highlighted block's content, keyboard and mouse.
 - **Preview** of one example expansion, with warnings for unknown names, all-inactive categories and bans.
-- **Reproducible randomness**: a separate *Block seed*; the template, seed and per-image picks are written
-  to the image infotext, and *Pin last picks* turns the random picks of the last image into fixed `~name` calls.
+- **Reproducible randomness**: a separate *Block seed* (🎲 for a new random one); the template, each image's
+  own seed and its picks are written to the image infotext, and *Pin last picks* turns the random picks of the
+  last image into fixed `~name` calls.
 - **Bans**: a block can forbid other blocks or whole categories in the same prompt
   (banned picks are redrawn).
 - **LoRA per block**, added once per prompt; optional **ADetailer** text per block and tab, and
   *Keep main LoRAs in ADetailer* to avoid a second LoRA merge.
 - **Management tab**: block browser with content search and quick filters (`:off`, `:nothumb`, `:bans`, …),
-  thumbnails, form with auto-save, duplicate / rename (updates references) / delete with warnings,
+  thumbnails, a *Weights* chart of each category's pick chances, form with auto-save, duplicate / rename (updates references) / delete with warnings,
   bulk tools, health check, automatic backups with restore.
 
 ## Requirements
