@@ -29,6 +29,7 @@ SCENARIOS = [
     ("scenario_bans_popup", "popup in the Bans box (section 39), negative + tab Text boxes (section 45)"),
     ("scenario_browser", "block browser: dimmed tiles, tooltips, category counts, search (section 40)"),
     ("scenario_weights", "weight chart panel and :weight filter (section 44)"),
+    ("scenario_lora_links", "Civitai buttons for the form's LoRAs (section 48)"),
 ]
 
 

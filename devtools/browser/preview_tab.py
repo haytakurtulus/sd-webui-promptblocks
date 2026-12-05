@@ -93,6 +93,50 @@ if os.environ.get("PB_SLOW_SAVE"):
 
 from pb_core import ui  # noqa: E402
 
+LORA_DIR = os.path.join(SCRATCH, "loras")
+# Fake LoRA files for the Civitai buttons (section 48): stem -> (ss_output_name alias or None, civitai.info
+# content: a dict, raw bytes, or None = no file). Names used by the scenario_lora_links blocks.
+FAKE_LORAS = {
+    "saber_v2": (None, {"modelId": 111, "id": 222, "model": {"name": "Saber"}}),
+    "style_ink": ("InkAlias", {"modelId": 333, "id": 444}),
+    "plain lora & co #1": (None, None),
+    "broken_info": (None, b"{not json"),
+    "zero_ids": (None, {"modelId": 0, "id": 5}),
+}
+
+
+def _fake_loras():
+    """Write the fake LoRA folder (always fresh) and index it like Forge's networks.process_network_files:
+    (available {stem: path}, aliases {stem and alias: path}, forbidden {lower-case alias: 1})."""
+    import struct
+    from pb_core import lora_info
+    devenv.wipe_scratch_dir(LORA_DIR)
+    for stem, (alias, info) in FAKE_LORAS.items():
+        header = {"w": {"dtype": "F16", "shape": [1], "data_offsets": [0, 2]}}
+        if alias:
+            header["__metadata__"] = {"ss_output_name": alias}
+        data = json.dumps(header).encode("utf-8")
+        with open(os.path.join(LORA_DIR, stem + ".safetensors"), "wb") as f:
+            f.write(struct.pack("<Q", len(data)) + data + b"\x00\x00")
+        if info is not None:
+            with open(os.path.join(LORA_DIR, stem + ".civitai.info"), "wb") as f:
+                f.write(info if isinstance(info, bytes) else json.dumps(info).encode("utf-8"))
+    available, aliases, forbidden = {}, {}, {"none": 1, "Addams": 1}
+    for fn in sorted(os.listdir(LORA_DIR)):
+        stem, ext = os.path.splitext(fn)
+        if ext.lower() not in (".pt", ".ckpt", ".safetensors"):
+            continue
+        path = os.path.join(LORA_DIR, fn)
+        meta, _ = lora_info.read_header(path)
+        alias = (meta or {}).get("ss_output_name") or stem
+        available[stem] = path
+        if alias in aliases:
+            forbidden[alias.lower()] = 1
+        aliases[stem] = path
+        aliases[alias] = path
+    return available, aliases, forbidden
+
+
 _assert_scratch()
 
 with open(os.path.join(EXT, "style.css"), encoding="utf-8") as f:
@@ -259,6 +303,21 @@ if __name__ == "__main__":
     @demo.app.get("/promptblocks/blocks")
     def get_blocks():
         return api.blocks_response(storage.load_blocks())
+
+    # Section 48: no Forge here, so no networks.available_networks: a fake LoRA folder in the scratch data
+    # (see _fake_loras) indexed the way Forge's process_network_files does, resolved by the real pure code.
+    from pydantic import BaseModel
+    from pb_core import lora_info
+
+    class LoraLinksRequest(BaseModel):
+        names: list = []
+
+    _LORA_TABLES = _fake_loras()
+
+    @demo.app.post("/promptblocks/lora_links")
+    def lora_links(req: LoraLinksRequest):
+        # Same body as scripts/promptblocks.py lora_links.
+        return lora_info.lora_links(req.names, lora_info.forge_resolver(*_LORA_TABLES))
 
     @demo.app.get("/promptblocks/thumb/{name}")
     def get_thumb(name: str):

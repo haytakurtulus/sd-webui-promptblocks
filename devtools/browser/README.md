@@ -34,6 +34,7 @@ queued round trip, which only a real browser shows.
 | `scenario_bans_popup.py` | §39: autocomplete popup in the Bans box (`<input>`), no sub-block list there; prompt box unchanged |
 | `scenario_browser.py` | §40: dimmed inactive tiles, tile hover summaries, block counts in the category filter labels, content search / quick filters, after Enable / Disable shown and Save |
 | `scenario_weights.py` | §44: weight chart panel (slices, list, hover card, grey grid, separate mode, refresh after Save / Disable shown), `:weight` filter; 156 blocks; screenshots dark / light |
+| `scenario_lora_links.py` | §48: Civitai buttons under the LoRA field (page / search / missing), order across fields, tile / dropdown / New / typing, HTML-like names; `preview_tab.py` serves `/promptblocks/lora_links` over a fake LoRA folder in the scratch data; screenshots dark / light |
 | `run_all.py` | runs every scenario, one line per scenario, summary, exit code |
 
 ## Requirements

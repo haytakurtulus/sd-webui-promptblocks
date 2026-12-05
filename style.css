@@ -742,3 +742,79 @@
 #pb_weights .pb-w-foot {
     margin-top: 8px;
 }
+
+/* Civitai buttons for the form's LoRAs (design notes section 48), drawn by promptblocks_30_tab.js.
+   The ID selectors out-rank Gradio's .prose link / button rules. Three kinds: page = filled (accent
+   border), search = dashed outline, missing = greyed, disabled. The row takes no room while empty. */
+#pb_lora_links_box:has(#pb_lora_links:empty) {
+    display: none;
+}
+#pb_lora_links_box {
+    background: var(--block-background-fill);
+    padding: 0 var(--block-padding, 12px) 8px;
+}
+#pb_lora_links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+#pb_lora_links .pb-lora-link {
+    -webkit-appearance: none;
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    margin: 0;
+    padding: 3px 9px;
+    border: 1px solid var(--button-secondary-border-color, var(--border-color-primary, #4b5563));
+    border-radius: var(--button-small-radius, 6px);
+    background: var(--button-secondary-background-fill, #4b5563);
+    color: var(--button-secondary-text-color, #f3f4f6);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.4;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+}
+#pb_lora_links .pb-lora-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#pb_lora_links .pb-lora-mark {
+    flex: none;
+    font-size: 11px;
+}
+#pb_lora_links a.pb-lora-page {
+    border-color: var(--color-accent, #f97316);
+}
+#pb_lora_links a.pb-lora-page .pb-lora-mark {
+    color: var(--color-accent, #f97316);
+}
+#pb_lora_links a.pb-lora-search {
+    border-style: dashed;
+    background: transparent;
+    color: var(--body-text-color, #f3f4f6);
+}
+#pb_lora_links a.pb-lora-link:hover {
+    background: var(--button-secondary-background-fill-hover, var(--button-secondary-background-fill, #6b7280));
+    color: var(--button-secondary-text-color-hover, var(--button-secondary-text-color, #fff));
+}
+#pb_lora_links a.pb-lora-link:focus-visible {
+    outline: 2px solid var(--color-accent, #f97316);
+    outline-offset: 1px;
+}
+#pb_lora_links button.pb-lora-missing,
+#pb_lora_links button.pb-lora-missing:hover {
+    border-style: dotted;
+    background: transparent;
+    color: var(--body-text-color-subdued, #9ca3af);
+    text-decoration: line-through;
+    opacity: 0.75;
+    cursor: not-allowed;
+}
+#pb_lora_links button.pb-lora-missing .pb-lora-mark {
+    text-decoration: none;
+}

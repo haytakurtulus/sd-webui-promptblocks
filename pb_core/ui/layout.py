@@ -149,6 +149,10 @@ def _form_column(c, blocks):
                                          info="Added once whenever this block or one of its sub-blocks "
                                               "is used",
                                          elem_id="pb_lora"))
+            # Section 48: one Civitai button per LoRA of the form, drawn by promptblocks_30_tab.js
+            # (POST /promptblocks/lora_links); no Gradio events, empty while the form has no LoRA.
+            gr.HTML('<div id="pb_lora_links" class="pb-lora-links" aria-label="Civitai pages of the LoRAs">'
+                    '</div>', elem_id="pb_lora_links_box")
 
         _adetailer_tabs(c)
 

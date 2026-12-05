@@ -1,7 +1,7 @@
 // PromptBlocks management tab helpers: Ctrl+S / Ctrl+Enter, tooltips, toast, "modified" marker, loaded-tile
 // highlight (design notes section 29), sub-block row classes by mode (section 37 C), dimmed inactive tiles and
 // tile hover summaries (section 40; the summaries use PB.core's block data when it is there, nothing else
-// needs the other files); promptblocks_90_boot.js
+// needs the other files), Civitai buttons under the LoRA field (section 48); promptblocks_90_boot.js
 // registers the shortcut and calls setupManagementTab().
 (() => {
     const PB = window.PromptBlocks = window.PromptBlocks || {};
@@ -328,6 +328,155 @@
         scheduleData();
     }
 
+    // ---------- Management tab: Civitai buttons for the form's LoRAs (design notes section 48) ----------
+    // One button per distinct <lora:NAME:...> / <lyco:NAME:...> in the form's CURRENT LoRA field, Text,
+    // sub-block texts and ADetailer texts (in that order). POST /promptblocks/lora_links resolves each name
+    // like Forge and answers kind "page" (Civitai page), "search" (file found, no usable Civitai info) or
+    // "missing" (no such file: disabled button). Gradio sets field values from the server without DOM
+    // events, so besides typing (debounced 400 ms) this follows the form signal (#pb_form_epoch: block
+    // loaded / switched / New / Reload / Restore / Duplicate), status changes and a slow poll; a request is
+    // only sent when the list of names changed (or a block was (re)loaded). Names are user data: text and
+    // attributes only, never HTML. Only https://civitai.com/ links are ever put into the page.
+    const LORA_NAME_RE = /<(?:lora|lyco):([^:<>\r\n]+)/gi;  // = pb_core.lora_info._LORA_NAME (pytest checks)
+    const LORA_LINKS_MAX = 50;  // = pb_core.lora_info.MAX_LINK_NAMES (pytest checks)
+    const LORA_LINKS_DEBOUNCE_MS = 400;
+    const LORA_LABEL_CHARS = 32;
+    const CIVITAI_PREFIX = "https://civitai.com/";
+    const LORA_KIND_MARK = { page: "↗", search: "🔍", missing: "⚠" };
+
+    function fieldValue(wrap) {
+        const f = wrap ? wrap.querySelector("textarea, input") : null;
+        return f && typeof f.value === "string" ? f.value : "";
+    }
+
+    function formLoraNames() {
+        const app = gradioApp();
+        const texts = [fieldValue(app.querySelector("#pb_lora")), fieldValue(app.querySelector("#pb_text"))];
+        for (const wrap of app.querySelectorAll('[id^="pb_sub_text_"]')) texts.push(fieldValue(wrap));
+        for (const wrap of app.querySelectorAll('[id^="pb_ad_text_"]')) texts.push(fieldValue(wrap));
+        const names = [];
+        const seen = new Set();
+        for (const text of texts) {
+            for (const m of text.matchAll(LORA_NAME_RE)) {
+                if (seen.has(m[1])) continue;
+                seen.add(m[1]);
+                names.push(m[1]);
+                if (names.length >= LORA_LINKS_MAX) return names;
+            }
+        }
+        return names;
+    }
+
+    function loraLabel(name) {
+        const chars = [...name];
+        return chars.length > LORA_LABEL_CHARS ? chars.slice(0, LORA_LABEL_CHARS - 1).join("") + "…" : name;
+    }
+
+    function loraLinkElement(item) {
+        const name = typeof item.name === "string" ? item.name : "";
+        const kind = item.kind === "page" || item.kind === "search" ? item.kind : "missing";
+        const url = typeof item.url === "string" && item.url.startsWith(CIVITAI_PREFIX) ? item.url : "";
+        let el;
+        if (kind !== "missing" && url) {
+            el = document.createElement("a");
+            el.href = url;
+            el.target = "_blank";
+            el.rel = "noopener noreferrer";
+        } else {
+            el = document.createElement("button");
+            el.type = "button";
+            el.disabled = true;
+        }
+        el.className = "pb-lora-link pb-lora-" + (url ? kind : "missing");
+        el.dataset.name = name;
+        el.title = typeof item.title === "string" && item.title ? item.title : name;
+        const mark = document.createElement("span");
+        mark.className = "pb-lora-mark";
+        mark.setAttribute("aria-hidden", "true");
+        mark.textContent = LORA_KIND_MARK[url ? kind : "missing"];
+        const label = document.createElement("span");
+        label.className = "pb-lora-name";
+        label.textContent = loraLabel(name);
+        el.append(mark, label);
+        return el;
+    }
+
+    function setupLoraLinks() {
+        const box = gradioApp().querySelector("#pb_lora_links");
+        const left = gradioApp().querySelector("#pb_left");
+        if (!box || !left) {
+            console.warn("[PromptBlocks] LoRA link row / form not found; no Civitai buttons");
+            return;
+        }
+        let lastKey = null;
+        let seq = 0;
+        let typingTimer = null;
+
+        const render = items => {
+            box.replaceChildren(...items.filter(x => x && typeof x === "object").map(loraLinkElement));
+        };
+
+        const refresh = async force => {
+            const names = formLoraNames();
+            const key = JSON.stringify(names);
+            if (!force && key === lastKey) return;
+            lastKey = key;
+            const mine = ++seq;
+            if (!names.length) {
+                render([]);
+                return;
+            }
+            let items;
+            try {
+                const res = await fetch("/promptblocks/lora_links", {
+                    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ names }),
+                });
+                if (!res.ok) throw new Error("HTTP " + res.status);
+                items = await res.json();
+            } catch (err) {
+                console.error("[PromptBlocks] could not load the LoRA links:", err);
+                if (mine === seq) lastKey = null;  // try again on the next trigger
+                return;
+            }
+            if (mine !== seq) return;  // an older answer arriving after a newer request
+            render(Array.isArray(items) ? items : []);
+        };
+
+        const typed = () => {
+            clearTimeout(typingTimer);
+            typingTimer = setTimeout(() => {
+                typingTimer = null;
+                refresh(false);
+            }, LORA_LINKS_DEBOUNCE_MS);
+        };
+        left.addEventListener("input", typed, true);
+        left.addEventListener("change", typed, true);
+
+        // Server-set values: the form signal (a block (re)loaded -> ask again even for the same names, a LoRA
+        // file may have got its Civitai info) and status changes; the values are rendered together with them,
+        // the short delay lets Gradio finish that render.
+        const signal = gradioApp().querySelector("#pb_form_epoch");
+        let signalTimer = null;
+        const onSignal = force => () => {
+            // While the user types, the debounce decides (a status change must not cut it short).
+            if (!force && typingTimer !== null) return;
+            clearTimeout(signalTimer);
+            signalTimer = setTimeout(() => refresh(force), 120);
+        };
+        if (signal) new MutationObserver(onSignal(true)).observe(signal, {
+            childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["data-pb-form"],
+        });
+        const status = gradioApp().querySelector("#pb_status");
+        if (status) new MutationObserver(onSignal(false)).observe(status, {
+            childList: true, subtree: true, characterData: true,
+        });
+        // Safety net for other programmatic changes (e.g. Move LoRA tags): only while nobody is typing.
+        setInterval(() => {
+            if (typingTimer === null && left.offsetParent !== null) refresh(false);
+        }, 1000);
+        refresh(true);
+    }
+
     function setupManagementTab() {
         const tips = {
             pb_save_btn: "Save (Ctrl+S or Ctrl+Enter inside this tab)",
@@ -349,6 +498,7 @@
         setupDirtyMarker();
         setupSubRowClasses();
         setupLoadedHighlight();
+        setupLoraLinks();
     }
 
     PB.tab = { onSaveShortcut, setupManagementTab };

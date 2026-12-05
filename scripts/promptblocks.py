@@ -13,7 +13,8 @@ EXT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if EXT_ROOT not in sys.path:
     sys.path.insert(0, EXT_ROOT)
 
-from pb_core import adetailer, api, bans, chance, create, generate, parser, picks, state, storage, subrows, ui
+from pb_core import (adetailer, api, bans, chance, create, generate, lora_info, parser, picks, state, storage,
+                     subrows, ui)
 
 DEBUG_OPTION = "promptblocks_debug"
 SEED_INFOTEXT_KEY = generate.SEED_INFOTEXT_KEY
@@ -136,6 +137,24 @@ class CreateRequest(BaseModel):
     text: str = ""
 
 
+class LoraLinksRequest(BaseModel):
+    # Any list: non-string entries are skipped by lora_info.lora_links (section 48), not refused.
+    names: list = []
+
+
+def lora_resolver():
+    # Section 48: LoRA name -> file the way Forge resolves a prompt name, from the built-in Lora extension's
+    # in-memory tables (sd_forge_lora/networks.py). WebUI imported that file as the module "networks" when
+    # it loaded the Lora extension; its folder is not on sys.path later, so it is taken from sys.modules.
+    # Without it (Lora extension disabled) every name counts as missing.
+    net = sys.modules.get("networks")
+    available = getattr(net, "available_networks", None)
+    aliases = getattr(net, "available_network_aliases", None)
+    if not isinstance(available, dict) or not isinstance(aliases, dict):
+        return lambda name: None
+    return lora_info.forge_resolver(available, aliases, getattr(net, "forbidden_network_aliases", {}))
+
+
 def on_app_started(demo, app):
     @app.get("/promptblocks/blocks")
     def get_blocks():
@@ -200,6 +219,11 @@ def on_app_started(demo, app):
         name = req.name.strip()
         debug("created block  =", name)
         return {"ok": True, "name": name, "token": parser.BLOCK_SYMBOL + name}
+
+    @app.post("/promptblocks/lora_links")
+    def lora_links(req: LoraLinksRequest):
+        # Section 48: Civitai page / search / missing per LoRA name of the block form. Nothing is fetched.
+        return lora_info.lora_links(req.names, lora_resolver())
 
 
 def on_ui_settings():

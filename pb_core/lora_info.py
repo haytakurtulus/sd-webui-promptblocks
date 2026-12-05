@@ -18,6 +18,9 @@ the stem resolves (`available_networks[stem]`). The stem therefore resolves in e
 plus the collision case, and does not depend on the `lora_preferred_name` setting (that setting only
 decides what the Extra Networks cards insert). "Already used" detection is case-sensitive like Forge and
 accepts the stem and, reported separately, the alias.
+
+Section 48 (end of the file): Civitai page / search links for the LoRAs of a block form (lora_links),
+resolved like Forge (forge_resolver); .civitai.info reads cached by (path, mtime, size).
 """
 
 import json
@@ -25,7 +28,9 @@ import math
 import os
 import re
 import struct
+import threading
 import unicodedata
+import urllib.parse
 
 from . import lora as lora_mod
 from . import parser, suggest
@@ -785,3 +790,158 @@ def list_loras(root, blocks=None, aliases=None):
                        "used_via_alias": sorted(by_alias, key=str), "duplicate_stem": stem_count[stem] > 1})
     result.sort(key=lambda e: (e["path"].lower(), e["path"]))
     return result
+
+
+# ---------------------------------------------------------------- Civitai page buttons (section 48)
+# One button per LoRA of the block form. Only URLs below https://civitai.com are produced and nothing is
+# fetched: the user's browser opens the link when the button is clicked.
+
+CIVITAI_ROOT = "https://civitai.com"
+CIVITAI_INFO_SUFFIX = ".civitai.info"
+MAX_LINK_NAMES = 50                # names per /promptblocks/lora_links request
+MAX_CIVITAI_ID = 2 ** 53 - 1       # larger "ids" are not real Civitai ids (and not exact in JS numbers)
+LINK_KINDS = ("page", "search", "missing")
+_CACHE_LIMIT = 4096
+
+
+def civitai_id(value):
+    """A Civitai id: a JSON integer 1..MAX_CIVITAI_ID, else None (bools, floats, strings, 0, negatives,
+    huge numbers are no ids)."""
+    if type(value) is not int or not 0 < value <= MAX_CIVITAI_ID:
+        return None
+    return value
+
+
+def civitai_page_url(model_id, version_id):
+    """https://civitai.com/models/<modelId>?modelVersionId=<id>, or "" unless both are ids (civitai_id)."""
+    model_id, version_id = civitai_id(model_id), civitai_id(version_id)
+    if model_id is None or version_id is None:
+        return ""
+    return f"{CIVITAI_ROOT}/models/{model_id}?modelVersionId={version_id}"
+
+
+def civitai_search_url(query):
+    """https://civitai.com/search/models?query=<query>, the query fully percent-encoded (UTF-8)."""
+    return f"{CIVITAI_ROOT}/search/models?query=" + urllib.parse.quote(query if isinstance(query, str) else "",
+                                                                       safe="")
+
+
+def civitai_info_url(data):
+    """(page url or "", reason) from a parsed .civitai.info object: top-level "modelId" and "id" (the
+    model version)."""
+    if not isinstance(data, dict):
+        return "", "not a JSON object"
+    url = civitai_page_url(data.get("modelId"), data.get("id"))
+    return (url, "") if url else ("", "no valid model / version id")
+
+
+class CivitaiCache:
+    """Page URLs read from .civitai.info files, cached by (path, mtime, size): an edited file is read
+    again. Thread-safe; bounded (cleared when it grows past _CACHE_LIMIT entries)."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._data = {}
+        self.reads = 0  # number of files actually read (for tests)
+
+    def url(self, info_path):
+        """(page url or "", reason). Never raises."""
+        try:
+            st = os.stat(info_path)
+        except (OSError, ValueError, TypeError):
+            return "", "no .civitai.info file"
+        key = (st.st_mtime_ns, st.st_size)
+        with self._lock:
+            hit = self._data.get(info_path)
+        if hit is not None and hit[0] == key:
+            return hit[1]
+        data, reason = _read_sidecar_json(info_path)
+        result = civitai_info_url(data) if data is not None else ("", ".civitai.info " + reason)
+        with self._lock:
+            self.reads += 1
+            if len(self._data) >= _CACHE_LIMIT:
+                self._data.clear()
+            self._data[info_path] = (key, result)
+        return result
+
+
+_DEFAULT_CACHE = CivitaiCache()
+
+
+def names_in_texts(texts):
+    """Distinct LoRA names (<lora:NAME:...> / <lyco:NAME:...>, exactly as written) of `texts` in order
+    (the block form's LoRA field, Text, sub-block texts, ADetailer texts), at most MAX_LINK_NAMES.
+    Mirrors the JS in promptblocks_30_tab.js (formLoraNames)."""
+    out, seen = [], set()
+    for text in texts if isinstance(texts, (list, tuple)) else ():
+        for m in _LORA_NAME.finditer(text if isinstance(text, str) else ""):
+            name = m.group(1)
+            if name not in seen:
+                seen.add(name)
+                out.append(name)
+                if len(out) >= MAX_LINK_NAMES:
+                    return out
+    return out
+
+
+def _entry_path(entry):
+    # Forge's NetworkOnDisk has .filename; plain strings are accepted too (tests, the devtools fake map).
+    path = entry if isinstance(entry, str) else getattr(entry, "filename", None)
+    return path if isinstance(path, str) and path else None
+
+
+def forge_resolver(available, aliases, forbidden=()):
+    """name -> LoRA file path or None, the way Forge's networks.load_networks() looks a prompt name up:
+    a name whose lower-case form is a forbidden alias (an alias shared by two files) resolves only as a
+    file stem (`available`), any other name in `aliases` (stems and aliases). Case-sensitive. The dicts
+    are Forge's in-memory `available_networks`, `available_network_aliases`, `forbidden_network_aliases`
+    (values NetworkOnDisk or path strings); they are read at call time, never copied."""
+    available = available if isinstance(available, dict) else {}
+    aliases = aliases if isinstance(aliases, dict) else {}
+    forbidden = forbidden if isinstance(forbidden, (dict, set, frozenset, list, tuple)) else ()
+
+    def resolve(name):
+        if not isinstance(name, str) or not name:
+            return None
+        table = available if name.lower() in forbidden else aliases
+        return _entry_path(table.get(name))
+    return resolve
+
+
+def lora_link(name, resolve, cache=None):
+    """{name, kind, url, title} for one LoRA name. kind "page" (Civitai page from <stem>.civitai.info),
+    "search" (file found, no usable Civitai info: Civitai search for the file stem) or "missing" (no such
+    LoRA file; url ""). Never raises."""
+    cache = cache if isinstance(cache, CivitaiCache) else _DEFAULT_CACHE
+    try:
+        path = resolve(name) if callable(resolve) else None
+    except Exception:  # a broken lookup must not break the form
+        path = None
+    path = path if isinstance(path, str) and path else None
+    try:
+        found = path is not None and os.path.isfile(path)
+    except (OSError, ValueError, TypeError):
+        found = False
+    if not found:
+        return {"name": name, "kind": "missing", "url": "", "title": f"{name}\nLoRA file not found"}
+    base, _ = os.path.splitext(path)
+    stem = os.path.basename(base)
+    url, reason = cache.url(base + CIVITAI_INFO_SUFFIX)
+    if url:
+        return {"name": name, "kind": "page", "url": url, "title": f"{name}\nOpen the Civitai page"}
+    return {"name": name, "kind": "search", "url": civitai_search_url(stem),
+            "title": f"{name}\nNo Civitai page known ({reason}): search Civitai for “{stem}”"}
+
+
+def lora_links(names, resolve, cache=None):
+    """Body of POST /promptblocks/lora_links: [lora_link(...)] for the distinct string names of `names`
+    in order, at most MAX_LINK_NAMES (other entries ignored). Never raises."""
+    out, seen = [], set()
+    for name in names if isinstance(names, (list, tuple)) else ():
+        if not isinstance(name, str) or not name or name in seen:
+            continue
+        seen.add(name)
+        out.append(lora_link(name, resolve, cache))
+        if len(out) >= MAX_LINK_NAMES:
+            break
+    return out
