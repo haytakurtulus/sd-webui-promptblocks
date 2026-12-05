@@ -127,7 +127,8 @@ def page(dark):
 <style>
  body {{ background: var(--body-background-fill, #111); color: var(--body-text-color, #ddd);
         font-family: sans-serif; margin: 20px; }}
- #txt2img_prompt textarea, #img2img_prompt textarea {{ width: 600px; height: 90px; font-size: 14px;
+ #txt2img_prompt textarea, #img2img_prompt textarea,
+ #txt2img_neg_prompt textarea, #img2img_neg_prompt textarea {{ width: 600px; height: 90px; font-size: 14px;
         line-height: 1.4; padding: 8px; }}
  .acc {{ width: 640px; padding: 8px; background: var(--block-background-fill, #222); }}
  .spacer {{ height: 500px; }}
@@ -156,14 +157,21 @@ def page(dark):
 {accordion("img2img")}
 </div>
 <div class="spacer"></div>
+<!-- Section 45: Forge's negative prompt boxes (ui_toprow.py elem_id "<tab>_neg_prompt"); at the end of the
+     page so the positions of everything above stay as they were. -->
+<div id="txt2img_neg_prompt"><textarea></textarea></div>
+<div id="img2img_neg_prompt"><textarea></textarea></div>
+<div class="spacer"></div>
 </div>
 <script>
  window.__errors = [];
  window.addEventListener("error", e => window.__errors.push(String(e.message)));
  window.addEventListener("unhandledrejection", e => window.__errors.push("rejection: " + e.reason));
  window.__blockFetches = 0;
+ window.__previewFetches = 0;
  const _fetch = window.fetch;
- window.fetch = (u, o) => {{ if (String(u).startsWith("/promptblocks/blocks")) window.__blockFetches++; return _fetch(u, o); }};
+ window.fetch = (u, o) => {{ if (String(u).startsWith("/promptblocks/blocks")) window.__blockFetches++;
+   if (String(u).startsWith("/promptblocks/preview")) window.__previewFetches++; return _fetch(u, o); }};
  function gradioApp() {{ return document; }}
  function onUiLoaded(fn) {{ window.addEventListener("load", () => fn()); }}
 </script>

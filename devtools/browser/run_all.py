@@ -26,7 +26,7 @@ SCENARIOS = [
     ("scenario_accordion", "accordion / popup JS (section 23b), dice + seed mark (section 42)"),
     ("scenario_second_round", "second round of fixes, tab + slowed tab + harness (section 24)"),
     ("scenario_sub_rows", "sub-block rows: Include default, All <mode> buttons, row classes (section 37)"),
-    ("scenario_bans_popup", "autocomplete popup in the Bans box (section 39)"),
+    ("scenario_bans_popup", "popup in the Bans box (section 39), negative + tab Text boxes (section 45)"),
     ("scenario_browser", "block browser: dimmed tiles, tooltips, category counts, search (section 40)"),
     ("scenario_weights", "weight chart panel and :weight filter (section 44)"),
 ]

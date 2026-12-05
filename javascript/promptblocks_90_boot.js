@@ -39,12 +39,18 @@
         pb.popup.addEventListener("mousemove", onPopupMouseMove);
         document.body.appendChild(pb.popup);
 
-        // The popup's own listeners on one field (prompt boxes and the Bans box, section 39).
+        // The popup's own listeners on one field (prompt boxes, the Bans box (section 39), the negative
+        // prompt boxes and the tab's Text boxes (section 45)). Each field only once (WeakSet guard), so a
+        // late attach (focusin below) can never double the listeners. Returns true when it attached now.
+        const attached = new WeakSet();
         function attachPopup(el) {
+            if (attached.has(el)) return false;
+            attached.add(el);
             el.addEventListener("focus", refetchData);
             el.addEventListener("input", () => update(el));
             el.addEventListener("keydown", onKeyDown, true);
             el.addEventListener("blur", hide);
+            return true;
         }
 
         for (const id of ["txt2img_prompt", "img2img_prompt"]) {
@@ -84,6 +90,44 @@
             setPlainTokensOnly(bans);
             attachPopup(bans);
         } else console.warn("[PromptBlocks] Bans box not found: #pb_bans (management tab not built?)");
+
+        // Section 45: the negative prompt boxes (Forge's ui_toprow.py: elem_id "<tab>_neg_prompt"). Popup
+        // only: negative prompts are expanded server-side already; no preview / message hooks here, so
+        // typing in them never touches the positive box's preview.
+        for (const id of ["txt2img_neg_prompt", "img2img_neg_prompt"]) {
+            const ta = gradioApp().querySelector(`#${id} textarea`);
+            if (ta) attachPopup(ta);
+            else console.warn("[PromptBlocks] textarea not found:", id);
+        }
+
+        // Section 45: the management tab's Text box (#pb_text) and the sub-block Text boxes
+        // (#pb_sub_text_<i>). Full popup (sub-block / slot lists too). Accepting an item dispatches
+        // `input`, which the Save marker's listener on #pb_left sees. All rows are rendered at boot (the
+        // Sub-blocks accordion only hides them); should one be rendered (or replaced) later, it is attached
+        // when it first gets focus.
+        const TAB_TEXT_SEL = '#pb_text, [id^="pb_sub_text_"]';
+        const tabTextField = wrap => wrap.querySelector("textarea, input");
+        const wraps = [...gradioApp().querySelectorAll(TAB_TEXT_SEL)];
+        for (const wrap of wraps) {
+            const el = tabTextField(wrap);
+            if (el) attachPopup(el);
+        }
+        const found = wraps.filter(tabTextField).map(w => w.id);
+        const notFound = [];
+        if (!found.includes("pb_text")) notFound.push("#pb_text");
+        if (!found.some(id => id.startsWith("pb_sub_text_"))) notFound.push("#pb_sub_text_*");
+        if (notFound.length) {
+            console.warn("[PromptBlocks] tab Text box(es) not found at boot: " + notFound.join(", ") +
+                " (management tab not built?)");
+        }
+        document.addEventListener("focusin", e => {
+            const el = e.target;
+            if (!(el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) || attached.has(el)) return;
+            const wrap = el.closest(TAB_TEXT_SEL);
+            if (!wrap || tabTextField(wrap) !== el) return;
+            // The field's own focus listener missed this focus event: fetch the data now.
+            if (attachPopup(el)) refetchData();
+        }, true);
         console.log("[PromptBlocks] autocomplete ready");
     });
 })();
