@@ -92,14 +92,14 @@ def load(path=None):
 
 
 def save(store, path=None):
-    """Write the store atomically (.tmp + fsync + os.replace); a broken existing file is kept first as
+    """Write the store atomically (storage.atomic_write_bytes); a broken existing file is kept first as
     lora_drafts.broken-<time>.json. Returns None, or a short English error. Never raises."""
     path = inbox_file() if path is None else path
     try:
         data = normalize(store)
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         storage.keep_broken_copy(path, _valid_file, BROKEN_PREFIX, "LoRA draft data")
-        storage._atomic_write_bytes(path, json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
+        storage.atomic_write_bytes(path, json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
         return None
     except Exception as e:
         return "Could not write %s (%s)." % (FILE_NAME, type(e).__name__)
@@ -382,9 +382,7 @@ def _preview_tile(source, folder):
     os.makedirs(folder, exist_ok=True)
     img = img.convert("RGB")
     img.thumbnail((TILE_SIZE, TILE_SIZE))
-    tmp = path + ".tmp"
-    img.save(tmp, format="WEBP", quality=85)
-    os.replace(tmp, path)
+    storage.atomic_write_bytes(path, storage.image_bytes(img, "WEBP", quality=85))
     return path
 
 

@@ -8,7 +8,7 @@ def test_save_then_load(tmp_path, monkeypatch):
     blocks = {"saber": {"category": "PCharacter", "text": "1girl, şeker"}}
     storage.save_blocks(blocks)
     assert storage.load_blocks() == blocks
-    assert not (tmp_path / "data" / "blocks.json.tmp").exists()
+    assert not list((tmp_path / "data").glob("*.tmp"))
 
 
 def test_load_missing_file(tmp_path, monkeypatch):

@@ -18,7 +18,7 @@ import hashlib
 import os
 import re
 
-from . import adetailer, bans, lora, subs, weights
+from . import adetailer, bans, lora, storage, subs, weights
 
 MAX_TILES = 200
 TILE_SIZE = 128
@@ -271,13 +271,11 @@ def placeholder_image(name, size=TILE_SIZE):
 
 def placeholder_file(name, folder, size=TILE_SIZE):
     """Path of `name`'s placeholder tile in `folder` (PNG). Written only when missing (atomic:
-    .tmp + os.replace). `name` must be a valid block name (it becomes the file name)."""
+    storage.atomic_write_bytes). `name` must be a valid block name (it becomes the file name)."""
     path = os.path.join(folder, f"{name}_{size}.png")
     if not os.path.exists(path):
         os.makedirs(folder, exist_ok=True)
-        tmp = path + ".tmp"
-        placeholder_image(name, size).save(tmp, format="PNG")
-        os.replace(tmp, path)
+        storage.atomic_write_bytes(path, storage.image_bytes(placeholder_image(name, size), "PNG"))
     return path
 
 

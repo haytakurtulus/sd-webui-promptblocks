@@ -157,7 +157,7 @@ def test_missing_data_file_is_written_from_starter(paths, capsys):
     with open(REAL_STARTER, "rb") as f:
         assert paths.read_bytes() == f.read()
     assert storage.load_blocks() == starter_blocks()
-    assert not (paths.parent / "blocks.json.tmp").exists()
+    assert not list(paths.parent.glob("*.tmp"))
     assert not (paths.parent / "backups").exists()
     out = capsys.readouterr().out
     assert out.strip() == FIRST_START_LINE + " (3 thumbnails)"
@@ -266,14 +266,14 @@ def test_thumb_whose_name_is_not_a_starter_block_is_ignored(paths, tmp_path, mon
 
 
 def test_thumb_copy_failure_keeps_blocks_file(paths, monkeypatch, capsys):
-    real = storage._atomic_write_bytes
+    real = storage.atomic_write_bytes
 
     def write(path, data):
         if path.endswith(".webp"):
             raise OSError("disk full")
         return real(path, data)
 
-    monkeypatch.setattr(storage, "_atomic_write_bytes", write)
+    monkeypatch.setattr(storage, "atomic_write_bytes", write)
     assert storage.seed_starter_blocks() is True
     assert storage.load_blocks() == starter_blocks()
     lines = capsys.readouterr().out.strip().splitlines()

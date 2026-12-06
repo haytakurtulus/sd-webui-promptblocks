@@ -36,14 +36,16 @@ def build_new_block(blocks, name, category, text):
 
 
 def create_response(name, category, text):
-    """Body of POST /promptblocks/create: load blocks.json, build_new_block, save (backup first, section 12).
+    """Body of POST /promptblocks/create: load blocks.json, build_new_block, save (backup first, section 12),
+    all under storage.lock() (section 49 C).
     {"ok": True, "name", "token"} or {"ok": False, "error"}. An unreadable blocks.json (storage.BlocksFileError,
     section 49 A) is an error answer and nothing is written."""
     try:
-        new_blocks, err = build_new_block(storage.load_blocks(), name, category, text)
-        if err:
-            return {"ok": False, "error": err}
-        storage.save_blocks(new_blocks)
+        with storage.lock():  # load -> build -> save as one step (section 49 C)
+            new_blocks, err = build_new_block(storage.load_blocks(), name, category, text)
+            if err:
+                return {"ok": False, "error": err}
+            storage.save_blocks(new_blocks)
     except storage.BlocksFileError as e:
         return {"ok": False, "error": str(e)}
     n = name.strip()

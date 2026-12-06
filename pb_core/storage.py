@@ -1,7 +1,11 @@
+import contextlib
 import datetime
+import io
 import json
 import os
 import re
+import tempfile
+import threading
 
 EXT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_FILE = os.path.join(EXT_ROOT, "data", "blocks.json")
@@ -15,6 +19,19 @@ MAX_BACKUPS = 20
 
 # Clock used for backup file names; tests replace it (monkeypatch storage._now).
 _now = datetime.datetime.now
+
+# One process-wide lock for blocks.json writes (design notes section 49 C). save_blocks, backup_current and
+# restore_backup hold it internally; callers that load -> change -> save (POST /promptblocks/create) hold it
+# around the whole step with `with storage.lock():`. Re-entrant, so the nested save inside such a block works.
+_LOCK = threading.RLock()
+
+
+@contextlib.contextmanager
+def lock():
+    """Hold the blocks.json lock (re-entrant) for a read-modify-write step."""
+    with _LOCK:
+        yield
+
 
 _BACKUP_RE = re.compile(r"^blocks-(\d{8})-(\d{6})(?:-(\d+))?\.json$")
 
@@ -127,7 +144,7 @@ def seed_starter_blocks():
             print(f"[PromptBlocks] starter blocks not added: {label} is not valid block data")
             return False
         os.makedirs(os.path.dirname(DATA_FILE), exist_ok=True)
-        _atomic_write_bytes(DATA_FILE, raw)
+        atomic_write_bytes(DATA_FILE, raw)
         n = len(blocks)
         t = _seed_starter_thumbs(blocks)
         extra = f" ({t} thumbnail{'' if t == 1 else 's'})" if t else ""
@@ -157,20 +174,40 @@ def _seed_starter_thumbs(blocks):
             with open(src, "rb") as f:
                 raw = f.read()
             os.makedirs(THUMB_DIR, exist_ok=True)
-            _atomic_write_bytes(thumb_path(name), raw)
+            atomic_write_bytes(thumb_path(name), raw)
             copied += 1
     except Exception as e:
         print(f"[PromptBlocks] starter thumbnails not (all) copied: {type(e).__name__}")
     return copied
 
 
-def _atomic_write_bytes(path, data):
-    tmp = path + ".tmp"
-    with open(tmp, "wb") as f:
-        f.write(data)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
+def atomic_write_bytes(path, data):
+    """Write `data` (bytes) to `path` atomically: a unique temp file in the same folder
+    (<basename>.<random>.tmp), flush + fsync, then os.replace. Two writers never share a temp file, and
+    the temp file is removed when anything fails before the replace (section 49 C). Errors are raised."""
+    folder = os.path.dirname(os.path.abspath(path))
+    f = tempfile.NamedTemporaryFile(dir=folder, prefix=os.path.basename(path) + ".", suffix=".tmp", delete=False)
+    tmp = f.name
+    try:
+        with f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+        tmp = None
+    finally:
+        if tmp is not None:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+
+
+def image_bytes(img, fmt, **params):
+    # Encoded bytes of a PIL image (for atomic_write_bytes).
+    buf = io.BytesIO()
+    img.save(buf, format=fmt, **params)
+    return buf.getvalue()
 
 
 def keep_broken_copy(path, is_valid, prefix, what):
@@ -189,7 +226,7 @@ def keep_broken_copy(path, is_valid, prefix, what):
         if ok:
             return None
         copy = os.path.join(os.path.dirname(path), prefix + ".broken-" + _now().strftime("%Y%m%d-%H%M%S") + ".json")
-        _atomic_write_bytes(copy, raw)
+        atomic_write_bytes(copy, raw)
         print("[PromptBlocks] %s was not valid %s; kept a copy as %s"
               % (os.path.basename(path), what, os.path.basename(copy)))
         return copy
@@ -208,25 +245,21 @@ def _keep_broken_copy():
 def save_blocks(blocks):
     # Section 49 A: never replace a blocks.json that cannot be read (raises BlocksFileError). Every save
     # path loads first and fails there already; this is the last line of defence. Restore (restore_backup)
-    # does not go through here.
-    try:
-        _read_data()
-    except FileNotFoundError:
-        pass
-    os.makedirs(os.path.dirname(DATA_FILE), exist_ok=True)
-    _keep_broken_copy()
-    try:
-        backup_current()
-    except Exception as e:  # a failing backup must never block the save
-        msg = f"[PromptBlocks] backup of blocks.json failed, saving anyway: {type(e).__name__}: {e}"
-        print(msg.encode("ascii", "backslashreplace").decode("ascii"))
-    payload = {"version": 1, "blocks": blocks}
-    tmp = DATA_FILE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, indent=2)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, DATA_FILE)
+    # does not go through here. Holds the write lock (section 49 C).
+    with _LOCK:
+        try:
+            _read_data()
+        except FileNotFoundError:
+            pass
+        os.makedirs(os.path.dirname(DATA_FILE), exist_ok=True)
+        _keep_broken_copy()
+        try:
+            backup_current()
+        except Exception as e:  # a failing backup must never block the save
+            msg = f"[PromptBlocks] backup of blocks.json failed, saving anyway: {type(e).__name__}: {e}"
+            print(msg.encode("ascii", "backslashreplace").decode("ascii"))
+        payload = {"version": 1, "blocks": blocks}
+        atomic_write_bytes(DATA_FILE, json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8"))
 
 
 # ---- Backups (design notes section 12) ----
@@ -259,27 +292,28 @@ def backup_current():
 
     Returns the new backup's path, or None when there is no current file or it is byte-identical to the
     newest backup. Keeps the newest MAX_BACKUPS backups. Errors are raised (save_blocks catches them)."""
-    if not os.path.exists(DATA_FILE):
-        return None
-    with open(DATA_FILE, "rb") as f:
-        data = f.read()
-    folder = backup_dir()
-    existing = _backup_files()
-    if existing:
-        with open(os.path.join(folder, existing[0]), "rb") as f:
-            if f.read() == data:
-                return None
-    os.makedirs(folder, exist_ok=True)
-    stamp = _now().strftime("%Y%m%d-%H%M%S")
-    file_name, n = f"blocks-{stamp}.json", 1
-    while os.path.exists(os.path.join(folder, file_name)):
-        n += 1
-        file_name = f"blocks-{stamp}-{n}.json"
-    path = os.path.join(folder, file_name)
-    _atomic_write_bytes(path, data)
-    for old in _backup_files()[MAX_BACKUPS:]:
-        os.remove(os.path.join(folder, old))
-    return path
+    with _LOCK:
+        if not os.path.exists(DATA_FILE):
+            return None
+        with open(DATA_FILE, "rb") as f:
+            data = f.read()
+        folder = backup_dir()
+        existing = _backup_files()
+        if existing:
+            with open(os.path.join(folder, existing[0]), "rb") as f:
+                if f.read() == data:
+                    return None
+        os.makedirs(folder, exist_ok=True)
+        stamp = _now().strftime("%Y%m%d-%H%M%S")
+        file_name, n = f"blocks-{stamp}.json", 1
+        while os.path.exists(os.path.join(folder, file_name)):
+            n += 1
+            file_name = f"blocks-{stamp}-{n}.json"
+        path = os.path.join(folder, file_name)
+        atomic_write_bytes(path, data)
+        for old in _backup_files()[MAX_BACKUPS:]:
+            os.remove(os.path.join(folder, old))
+        return path
 
 
 def _read_backup_blocks(file_name):
@@ -328,22 +362,23 @@ def restore_backup(file_name):
     failure here aborts the restore). Then the backup's bytes replace blocks.json atomically. Works on an
     unreadable blocks.json (it is never parsed here). Returns the restored blocks dict. Raises ValueError for unknown names
     and unreadable backups."""
-    if file_name not in _backup_files():
-        raise ValueError(f"Unknown backup: {file_name!r}")
-    try:
-        blocks = _read_backup_blocks(file_name)
-        with open(os.path.join(backup_dir(), file_name), "rb") as f:
-            data = f.read()
-    except Exception as e:
-        raise ValueError(f"Backup {file_name} cannot be read: {e}") from e
-    if _keep_broken_copy() is None:
+    with _LOCK:
+        if file_name not in _backup_files():
+            raise ValueError(f"Unknown backup: {file_name!r}")
         try:
-            backup_current()
+            blocks = _read_backup_blocks(file_name)
+            with open(os.path.join(backup_dir(), file_name), "rb") as f:
+                data = f.read()
         except Exception as e:
-            raise ValueError(f"Could not back up the current blocks.json, nothing restored: {e}") from e
-    os.makedirs(os.path.dirname(DATA_FILE), exist_ok=True)
-    _atomic_write_bytes(DATA_FILE, data)
-    return blocks
+            raise ValueError(f"Backup {file_name} cannot be read: {e}") from e
+        if _keep_broken_copy() is None:
+            try:
+                backup_current()
+            except Exception as e:
+                raise ValueError(f"Could not back up the current blocks.json, nothing restored: {e}") from e
+        os.makedirs(os.path.dirname(DATA_FILE), exist_ok=True)
+        atomic_write_bytes(DATA_FILE, data)
+        return blocks
 
 
 def thumb_path(name):
@@ -365,9 +400,7 @@ def save_thumb(name, image):
     os.makedirs(THUMB_DIR, exist_ok=True)
     img = image.convert("RGB")
     img.thumbnail((THUMB_SIZE, THUMB_SIZE))
-    tmp = thumb_path(name) + ".tmp"
-    img.save(tmp, format="WEBP", quality=85)
-    os.replace(tmp, thumb_path(name))
+    atomic_write_bytes(thumb_path(name), image_bytes(img, "WEBP", quality=85))
 
 
 def load_thumb(name):

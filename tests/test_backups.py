@@ -56,7 +56,7 @@ def test_second_save_backs_up_first_content(data):
     assert files == ["blocks-20261115-142830.json"]
     assert (data / "backups" / files[0]).read_bytes() == first
     assert storage.load_blocks() == _blocks(2)
-    assert not (data / "backups" / (files[0] + ".tmp")).exists()
+    assert not list((data / "backups").glob("*.tmp"))
 
 
 def test_identical_content_not_backed_up_twice(data):
@@ -130,7 +130,7 @@ def test_restore_brings_old_content_back_and_backs_up_replaced(data):
     assert restored == _blocks(1)
     assert storage.load_blocks() == _blocks(1)
     assert (data / "blocks.json").read_bytes() == old_bytes
-    assert not (data / "blocks.json.tmp").exists()
+    assert not list(data.glob("*.tmp")) and not list((data / "backups").glob("*.tmp"))
     newest = storage.list_backups()[0]
     assert newest["count"] == 2
     assert (data / "backups" / newest["file"]).read_bytes() == replaced
