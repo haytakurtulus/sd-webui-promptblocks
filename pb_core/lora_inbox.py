@@ -314,21 +314,38 @@ def _stat_key(path):
     return (_stat(path),) + tuple(_stat(base + s) for s in sidecars)
 
 
-def read_kind(path):
-    """(info, kind) of the LoRA at `path`, cached in memory until one of its files changes. Never raises."""
+def _tile_info(info, kind):
+    # The few fields a tile needs, as plain strings (no tag lists, no sidecar texts): read_lora's full dict is
+    # ~40 KB per LoRA (tag frequencies), so it is never kept.
+    info = lora_info._clean_info(info)
+    return {"kind": kind if kind in lora_info.KINDS else "unknown", "stem": info["stem"],
+            "title": info["civitai"]["name"], "preview": info["preview"]["path"]}
+
+
+def read_tile_info(path):
+    """{"kind", "stem", "title" (Civitai model name or ""), "preview" (image path or None)} of the LoRA at `path`:
+    what an inbox tile needs. Cached in memory (only these small values) until one of the LoRA's files changes;
+    the preview panel and Put into form read the LoRA fresh (lora_draft.read_draft). Never raises."""
     try:
         key = _stat_key(path)
         hit = _INFO_CACHE.get(path)
         if hit and hit[0] == key:
-            return hit[1], hit[2]
+            return dict(hit[1])
         info = lora_info.read_lora(path)
         kind, _ = lora_info.classify(info)
+        small = _tile_info(info, kind)
         if len(_INFO_CACHE) >= _CACHE_LIMIT:
             _INFO_CACHE.clear()
-        _INFO_CACHE[path] = (key, info, kind)
-        return info, kind
+        _INFO_CACHE[path] = (key, small)
+        return dict(small)
     except Exception:
-        return None, "unknown"
+        return {"kind": "unknown", "stem": "", "title": "", "preview": None}
+
+
+def tile_name(tile_info, blocks):
+    """The drafted block name of a tile (lora_info.block_name: Civitai name or stem, unique against `blocks`)."""
+    t = tile_info if isinstance(tile_info, dict) else {}
+    return lora_info.block_name({"stem": t.get("stem"), "civitai": {"name": t.get("title")}}, blocks)
 
 
 def _preview_tile(source, folder):
@@ -370,10 +387,9 @@ def build_tiles(groups, root, blocks, folder=None, limit=MAX_TILES):
                 path = lora_file(root, rel)
                 if not path:
                     continue
-                info, kind = read_kind(path)
-                draft = lora_info.draft_block(info, kind, blocks)
-                name = draft["name"]
-                image = _preview_tile(draft["thumb_source"], folder) if draft.get("thumb_source") else None
+                t = read_tile_info(path)
+                kind, name = t["kind"], tile_name(t, blocks)
+                image = _preview_tile(t["preview"], folder) if t["preview"] else None
                 if image:
                     keep.add(os.path.basename(image))
                 else:

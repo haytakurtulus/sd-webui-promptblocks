@@ -462,3 +462,38 @@ def test_current_broken_blocks_json(root, scratch):
 def test_gitignore_covers_inbox_file():
     lines = (EXT_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
     assert "data/lora_drafts.json" in lines and "data/lora_drafts.broken-*.json" in lines
+
+
+# ---------------------------------------------------------------- slim tile cache
+
+def test_tile_cache_keeps_only_small_values(root):
+    big = root / "big.safetensors"
+    tags = {"tag_%d" % i: 3 for i in range(3000)}
+    write_lora(big, {"ss_tag_frequency": json.dumps({"10_x": tags}), "ss_num_train_images": "10"})
+    write_info(big, {"model": {"name": "Big One", "tags": ["style"]}, "trainedWords": ["w%d" % i for i in range(500)]})
+    t = li.read_tile_info(str(big))
+    assert t == {"kind": "style", "stem": "big", "title": "Big One", "preview": None}
+    key, cached = li._INFO_CACHE[str(big)]
+    assert set(cached) == {"kind", "stem", "title", "preview"}
+    assert all(v is None or isinstance(v, str) for v in cached.values())
+    assert len(json.dumps(cached)) < 300
+    # The caller's copy can be changed without touching the cache.
+    t["kind"] = "x"
+    assert li.read_tile_info(str(big))["kind"] == "style"
+
+
+def test_tile_info_cache_follows_file_changes(root):
+    p = root / "chars" / "hero.safetensors"
+    first = li.read_tile_info(str(p))
+    assert first["title"] == "Hero" and first["kind"] == "character" and first["preview"].endswith("hero.preview.png")
+    write_info(p, {"model": {"name": "Hero Renamed Longer", "tags": ["style"]}})
+    second = li.read_tile_info(str(p))
+    assert second["title"] == "Hero Renamed Longer" and second["kind"] == "style"
+
+
+def test_tile_info_never_raises():
+    for bad in (None, 5, "", "\0", "/no/such/file.safetensors"):
+        t = li.read_tile_info(bad)
+        assert set(t) == {"kind", "stem", "title", "preview"}
+    assert li.tile_name(None, None) == "LoraBlock"
+    assert li.tile_name({"stem": "hero", "title": ""}, {"Hero": {}}) == "Hero_2"
