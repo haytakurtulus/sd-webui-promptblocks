@@ -349,6 +349,13 @@ if __name__ == "__main__":
         # Same body as scripts/promptblocks.py lora_links.
         return lora_info.lora_links(req.names, lora_info.forge_resolver(*_LORA_TABLES))
 
+    from pb_core import lora_inbox
+
+    @demo.app.get("/promptblocks/lora_inbox")
+    def lora_inbox_count():
+        # Same body as scripts/promptblocks.py lora_inbox_count (section 47 step 3), over the fake folder.
+        return lora_inbox.count_now(LORA_DIR, _LORA_ALIASES)
+
     @demo.app.get("/promptblocks/thumb/{name}")
     def get_thumb(name: str):
         # Same as scripts/promptblocks.py get_thumb.

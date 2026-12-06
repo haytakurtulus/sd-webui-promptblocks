@@ -6,18 +6,20 @@ concurrency group (common.QUEUE, section 23a fix 6); background refreshes and th
 the progress overlay (common.BACKGROUND). The ORDER of the listeners below is part of the behaviour
 (Gradio numbers them in this order); keep it.
 """
-from .. import subs
-from . import fields, form, fromlora, refresh, sidebar, tools
+from .. import lora_inbox, subs
+from . import fields, form, fromlora, inbox, refresh, sidebar, tools
 from .common import BACKGROUND, QUEUE, chance_preview
 from .groups import (BANS_HINT_INPUTS, BROWSER_INPUTS, BROWSER_OUTPUTS, BULK_ACTIVE_INPUTS, BULK_ACTIVE_OUTPUTS,
                      CAT_RENAME_INPUTS, CAT_RENAME_OUTPUTS, CATEGORIES_OUTPUTS, CATEGORY_CHANGED_INPUTS,
                      CATEGORY_CHANGED_OUTPUTS, CHANCE_INPUTS, DELETE_INPUTS, DOWN_BTNS, DUPLICATE_OUTPUTS,
-                     FORM_OUTPUTS, HEALTH_OUTPUTS, HINT_INPUTS, HINT_OUTPUTS, LORA_ALL_INPUTS, LORA_ALL_OUTPUTS, LORA_FORM_INPUTS, LORA_FORM_OUTPUTS,
-                     LORA_LIST_OUTPUTS, LORA_PUT_INPUTS, LORA_PUT_OUTPUTS, REFRESH_BTN_OUTPUTS,
+                     DISMISS_ALL_INPUTS, DISMISS_INPUTS, FORM_OUTPUTS, HEALTH_OUTPUTS, HINT_INPUTS, HINT_OUTPUTS,
+                     INBOX_ACTION_OUTPUTS, INBOX_GALLERIES, INBOX_OUTPUTS, LORA_ALL_INPUTS, LORA_ALL_OUTPUTS,
+                     LORA_FORM_INPUTS, LORA_FORM_OUTPUTS, LORA_PUT_INPUTS, LORA_PUT_OUTPUTS, LORA_SCAN_INPUTS,
+                     LORA_SCAN_OUTPUTS, OPEN_NEXT_OUTPUTS, TAB_REFRESH_OUTPUTS,
                      PICK_INPUTS, RENAME_INPUTS, RENAME_OUTPUTS, RESTORE_INPUTS, RESTORE_OUTPUTS, SAVE_INPUTS,
                      SAVE_OUTPUTS, SLOT_DROPDOWNS, SUB_ALL_BTNS, SUB_ALL_INPUTS, SUB_ALL_OUTPUTS, SUB_COMPONENTS,
                      SUB_MODES_INPUTS, SUB_MODES_OUTPUTS, SUB_SLOTS, SWITCH_INPUTS, SWITCH_OUTPUTS,
-                     THUMB_TOUCHED_OUTPUTS, TILE_INPUTS, UP_BTNS, USE_LAST_OUTPUTS)
+                     THUMB_TOUCHED_OUTPUTS, TILE_INPUTS, UP_BTNS, USE_LAST_OUTPUTS, inbox_tile_outputs)
 
 
 def _then(dep, fn, inputs=None, outputs=None):
@@ -62,20 +64,26 @@ def wire(c):
     c.use_last_btn.click(fields.on_use_last, outputs=p(USE_LAST_OUTPUTS), **QUEUE)
     c.thumb.upload(fields.on_thumb_touched, outputs=p(THUMB_TOUCHED_OUTPUTS), **QUEUE)
     c.thumb.clear(fields.on_thumb_touched, outputs=p(THUMB_TOUCHED_OUTPUTS), **QUEUE)
+    # Chains whose end also refreshes the LoRA draft inbox (section 47 step 3: a saved draft leaves it, a deleted /
+    # restored block may bring a LoRA back); that step is attached at the end of wire(), so every listener
+    # registered here keeps its number.
+    inbox_after = []
     for btn in (c.save_btn, c.save_fab):
         # Both Save buttons: same handler, same inputs/outputs, same follow-up chain.
-        _after_data_change(c, btn.click(form.on_save, inputs=p(SAVE_INPUTS), outputs=p(SAVE_OUTPUTS), **QUEUE))
+        inbox_after.append(_after_data_change(c, btn.click(form.on_save, inputs=p(SAVE_INPUTS),
+                                                           outputs=p(SAVE_OUTPUTS), **QUEUE)))
     # Delete and Restore blank the form (hint lines included).
-    _after_data_change(c, c.delete_btn.click(tools.on_delete, inputs=p(DELETE_INPUTS), outputs=p(FORM_OUTPUTS),
-                                             **QUEUE))
+    inbox_after.append(_after_data_change(c, c.delete_btn.click(tools.on_delete, inputs=p(DELETE_INPUTS),
+                                                                outputs=p(FORM_OUTPUTS), **QUEUE)))
     # A rename changes no category or slot, so no choices refresh.
     _after_data_change(c, c.rename_btn.click(tools.on_rename, inputs=p(RENAME_INPUTS), outputs=p(RENAME_OUTPUTS),
                                              **QUEUE),
                        choices=False)
-    _after_data_change(c, c.refresh_btn.click(refresh.on_refresh, inputs=c.lora_pick, outputs=p(REFRESH_BTN_OUTPUTS),
-                                              **QUEUE), hints=True)
-    _after_data_change(c, c.restore_btn.click(tools.on_restore, inputs=p(RESTORE_INPUTS),
-                                              outputs=p(RESTORE_OUTPUTS), **QUEUE))
+    # The tab's Refresh also scans the LoRA folder for the draft inbox (section 47 step 3).
+    _after_data_change(c, c.refresh_btn.click(refresh.on_refresh, inputs=p(LORA_SCAN_INPUTS),
+                                              outputs=p(TAB_REFRESH_OUTPUTS), **QUEUE), hints=True)
+    inbox_after.append(_after_data_change(c, c.restore_btn.click(tools.on_restore, inputs=p(RESTORE_INPUTS),
+                                                                 outputs=p(RESTORE_OUTPUTS), **QUEUE)))
     c.lora_form_btn.click(tools.on_lora_form, inputs=p(LORA_FORM_INPUTS), outputs=p(LORA_FORM_OUTPUTS), **QUEUE)
     _after_data_change(c, c.lora_all_btn.click(tools.on_lora_all, inputs=p(LORA_ALL_INPUTS),
                                                outputs=p(LORA_ALL_OUTPUTS), **QUEUE))
@@ -112,5 +120,31 @@ def wire(c):
     # switch like New (same switch core, no progress overlay, no follow-up chain: an auto-save brings its
     # refreshes in the same response).
     c.lora_pick.input(fromlora.on_select, inputs=c.lora_pick, outputs=c.lora_preview, **QUEUE)
-    c.lora_refresh_btn.click(fromlora.on_list_refresh, inputs=c.lora_pick, outputs=p(LORA_LIST_OUTPUTS), **QUEUE)
+    # The ↻ next to the LoRA dropdown is also the inbox's scan (section 47 step 3; the JS presses it when the tab
+    # is opened).
+    c.lora_refresh_btn.click(fromlora.on_list_refresh, inputs=p(LORA_SCAN_INPUTS), outputs=p(LORA_SCAN_OUTPUTS), **QUEUE)
     c.lora_put_btn.click(fromlora.on_put, inputs=p(LORA_PUT_INPUTS), outputs=p(LORA_PUT_OUTPUTS), **BACKGROUND)
+    _wire_inbox(c, inbox_after)
+
+
+def _wire_inbox(c, inbox_after):
+    # LoRA draft inbox (section 47 step 3), added last so the listeners above keep their numbers. A tile click
+    # selects the LoRA in the dropdown + shows its preview (no overlay: like the block browser's tiles). "Open next"
+    # is a block switch like Put into form (no overlay, no follow-up chain). Dismiss / Restore act on the LoRA
+    # selected in the dropdown; Dismiss all shown on the rendered tiles of the two waiting galleries.
+    p = c.pick
+    for add_all, btn in ((True, c.lora_inbox_add_all_btn), (False, c.lora_inbox_only_new_btn)):
+        btn.click(inbox.make_baseline(add_all), inputs=c.lora_show_dismissed, outputs=p(INBOX_ACTION_OUTPUTS),
+                  **QUEUE)
+    for group, key in zip(lora_inbox.GROUPS, INBOX_GALLERIES):
+        getattr(c, key).select(inbox.make_tile(group), inputs=c.lora_inbox_names,
+                               outputs=p(inbox_tile_outputs(key)), **BACKGROUND)
+    c.lora_open_next_btn.click(inbox.on_open_next, inputs=p(SWITCH_INPUTS), outputs=p(OPEN_NEXT_OUTPUTS),
+                               **BACKGROUND)
+    c.lora_dismiss_btn.click(inbox.on_dismiss, inputs=p(DISMISS_INPUTS), outputs=p(INBOX_ACTION_OUTPUTS), **QUEUE)
+    c.lora_dismiss_all_btn.click(inbox.on_dismiss_all, inputs=p(DISMISS_ALL_INPUTS), outputs=p(INBOX_ACTION_OUTPUTS),
+                                 **QUEUE)
+    c.lora_restore_btn.click(inbox.on_restore, inputs=p(DISMISS_INPUTS), outputs=p(INBOX_ACTION_OUTPUTS), **QUEUE)
+    c.lora_show_dismissed.input(inbox.on_view, inputs=c.lora_show_dismissed, outputs=p(INBOX_OUTPUTS), **BACKGROUND)
+    for dep in inbox_after:
+        _then(dep, inbox.on_view, c.lora_show_dismissed, p(INBOX_OUTPUTS))

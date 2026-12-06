@@ -13,8 +13,8 @@ EXT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if EXT_ROOT not in sys.path:
     sys.path.insert(0, EXT_ROOT)
 
-from pb_core import (adetailer, api, bans, chance, create, generate, lora_info, parser, picks, state, storage,
-                     subrows, ui)
+from pb_core import (adetailer, api, bans, chance, create, generate, lora_inbox, lora_info, parser, picks, state,
+                     storage, subrows, ui)
 
 DEBUG_OPTION = "promptblocks_debug"
 SEED_INFOTEXT_KEY = generate.SEED_INFOTEXT_KEY
@@ -238,6 +238,11 @@ def on_app_started(demo, app):
         name = req.name.strip()
         debug("created block  =", name)
         return {"ok": True, "name": name, "token": parser.BLOCK_SYMBOL + name}
+
+    @app.get("/promptblocks/lora_inbox")
+    def lora_inbox_count():
+        # Section 47 step 3: the tab button's " (n)" notice. Cheap: no folder walk, no LoRA file opened, no scan.
+        return lora_inbox.count_now(lora_root(), lora_aliases())
 
     @app.post("/promptblocks/lora_links")
     def lora_links(req: LoraLinksRequest):

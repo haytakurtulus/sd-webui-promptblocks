@@ -115,28 +115,36 @@ def _atomic_write_bytes(path, data):
     os.replace(tmp, path)
 
 
-def _keep_broken_copy():
-    # load_blocks() treats a blocks.json whose top level / "blocks" value is not an object as empty, so
-    # the next save would replace the user's (hand-edited, broken) file. Keep a copy that is never
-    # pruned, next to it: blocks.broken-YYYYmmdd-HHMMSS.json. Never raises.
+def keep_broken_copy(path, is_valid, prefix, what):
+    """Before a JSON data file at `path` is overwritten: if it exists and is not valid (not UTF-8 JSON, or
+    is_valid(parsed) is false), keep a copy that is never pruned next to it, <prefix>.broken-YYYYmmdd-HHMMSS.json,
+    and print one console line ("<file> was not valid <what>; ..."). Returns the copy's path or None. Never raises."""
     try:
-        if not os.path.exists(DATA_FILE):
+        if not os.path.exists(path):
             return None
-        with open(DATA_FILE, "rb") as f:
+        with open(path, "rb") as f:
             raw = f.read()
         try:
-            data = json.loads(raw.decode("utf-8"))
-            ok = isinstance(data, dict) and isinstance(data.get("blocks", {}), dict)
+            ok = bool(is_valid(json.loads(raw.decode("utf-8"))))
         except Exception:
             ok = False
         if ok:
             return None
-        path = os.path.join(os.path.dirname(DATA_FILE), "blocks.broken-" + _now().strftime("%Y%m%d-%H%M%S") + ".json")
-        _atomic_write_bytes(path, raw)
-        print("[PromptBlocks] blocks.json was not valid block data; kept a copy as " + os.path.basename(path))
-        return path
+        copy = os.path.join(os.path.dirname(path), prefix + ".broken-" + _now().strftime("%Y%m%d-%H%M%S") + ".json")
+        _atomic_write_bytes(copy, raw)
+        print("[PromptBlocks] %s was not valid %s; kept a copy as %s"
+              % (os.path.basename(path), what, os.path.basename(copy)))
+        return copy
     except Exception:
         return None
+
+
+def _keep_broken_copy():
+    # load_blocks() treats a blocks.json whose top level / "blocks" value is not an object as empty, so
+    # the next save would replace the user's (hand-edited, broken) file. Keep a copy that is never
+    # pruned, next to it: blocks.broken-YYYYmmdd-HHMMSS.json. Never raises.
+    return keep_broken_copy(DATA_FILE, lambda d: isinstance(d, dict) and isinstance(d.get("blocks", {}), dict),
+                            "blocks", "block data")
 
 
 def save_blocks(blocks):

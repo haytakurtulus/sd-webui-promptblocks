@@ -5,9 +5,9 @@ on_* handlers are the chained steps of wiring.after_data_change and the ↻ butt
 """
 import gradio as gr
 
-from .. import bans, guard, lora_draft, storage, suggest
+from .. import bans, guard, lora_draft, lora_inbox, storage, suggest
 from .common import block_names, browser_values, category_names, keep_or_clear, slot_choices
-from .groups import SLOT_DROPDOWNS
+from .groups import INBOX_OUTPUTS, SLOT_DROPDOWNS
 
 
 def data_refresh(blocks, search_text, cat, cur_from, cur_backup):
@@ -19,10 +19,33 @@ def data_refresh(blocks, search_text, cat, cur_from, cur_backup):
             keep_or_clear(category_names(blocks), cur_from), on_backups_changed(cur_backup))
 
 
-def on_refresh(lora_current):
-    # ↻ button, outputs REFRESH_BTN_OUTPUTS (input: the Create from LoRA dropdown's value): fresh block names
-    # (hand-edited data) and fresh LoRA choices (section 47: new files, used marks); the rest is chained.
-    return (gr.update(choices=block_names(storage.load_blocks())), *lora_list_values(lora_current))
+def on_refresh(lora_current, show_dismissed=False):
+    # ↻ button, outputs TAB_REFRESH_OUTPUTS (inputs LORA_SCAN_INPUTS: the Create from LoRA dropdown's value, the
+    # inbox's Show dismissed box): fresh block names (hand-edited data), fresh LoRA choices (section 47: new files,
+    # used marks) and a scan of the LoRA draft inbox (section 47 step 3); the rest is chained.
+    return ((gr.update(choices=block_names(storage.load_blocks())), *lora_list_values(lora_current))
+            + inbox_values(show_dismissed, scan=True)[0])
+
+
+def inbox_values(show_dismissed, scan=False):
+    # (values for INBOX_OUTPUTS, error or None) of the LoRA draft inbox (section 47 step 3; pure part:
+    # lora_inbox.current). `scan`: look for new LoRA files first (Forge start, Refresh, the accordion's ↻).
+    # Galleries are sent as component instances (selected index cleared, see common.gallery_unselect); an empty
+    # gallery is hidden, the dismissed one also while Show dismissed is off.
+    show = show_dismissed is True
+    data = lora_inbox.current(show, scan)
+    v, tiles = data["view"], data["tiles"]
+    galleries = []
+    for g in lora_inbox.GROUPS:
+        items = [(t["image"], t["name"]) for t in tiles[g]]
+        galleries.append(gr.Gallery(value=items, label=lora_inbox.gallery_label(g, len(v[g])),
+                                    visible=bool(items) and (g != "dismissed" or show), selected_index=None))
+    values = (gr.update(visible=data["baseline_needed"]), lora_inbox.question_html(data["unclaimed"]),
+              gr.update(visible=bool(data["root"]) and not data["baseline_needed"]),
+              lora_inbox.note_html(v, tiles, len(v["drafts"])), galleries[0], galleries[1],
+              gr.update(visible=show), galleries[2], {g: [t["rel"] for t in tiles[g]] for g in lora_inbox.GROUPS})
+    assert len(values) == len(INBOX_OUTPUTS)
+    return values, data["error"]
 
 
 def lora_list_values(current):

@@ -118,3 +118,23 @@ LORA_LIST_OUTPUTS = ["lora_pick", "lora_preview"]
 REFRESH_BTN_OUTPUTS = ["picker"] + LORA_LIST_OUTPUTS
 LORA_PUT_INPUTS = ["lora_pick"] + SWITCH_INPUTS
 LORA_PUT_OUTPUTS = SWITCH_OUTPUTS + ["draft_banner"]
+
+# LoRA draft inbox (section 47 step 3), inside "Create from LoRA": the first-scan question, the three galleries
+# (in lora_inbox.GROUPS order: drafts, waiting for info, dismissed), the note above them and the rendered paths.
+INBOX_GALLERIES = ["lora_inbox_gallery", "lora_noinfo_gallery", "lora_dismissed_gallery"]
+INBOX_OUTPUTS = (["lora_inbox_ask", "lora_inbox_ask_md", "lora_inbox_box", "lora_inbox_note"] + INBOX_GALLERIES[:2]
+                 + ["lora_dismissed_box", INBOX_GALLERIES[2], "lora_inbox_names"])
+INBOX_ACTION_OUTPUTS = ["status"] + INBOX_OUTPUTS
+# A scan: the accordion's ↻ and the tab's Refresh (inputs: the LoRA dropdown's value, the Show dismissed box).
+LORA_SCAN_INPUTS = ["lora_pick", "lora_show_dismissed"]
+LORA_SCAN_OUTPUTS = LORA_LIST_OUTPUTS + INBOX_OUTPUTS
+TAB_REFRESH_OUTPUTS = REFRESH_BTN_OUTPUTS + INBOX_OUTPUTS
+DISMISS_INPUTS = ["lora_pick", "lora_show_dismissed"]
+DISMISS_ALL_INPUTS = ["lora_inbox_names", "lora_show_dismissed"]
+# "Open next" = Put into form of the first waiting draft; on success the LoRA dropdown and preview show it.
+OPEN_NEXT_OUTPUTS = LORA_PUT_OUTPUTS + LORA_LIST_OUTPUTS
+
+
+def inbox_tile_outputs(gallery):
+    # A tile click in one inbox gallery: the LoRA dropdown, its preview, that gallery (selection cleared).
+    return LORA_LIST_OUTPUTS + [gallery]

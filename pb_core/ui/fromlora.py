@@ -14,16 +14,18 @@ from .. import lora_draft, storage, subrows
 from .common import form_values_for, out, signal
 from .form import form_load, switch
 from .groups import FORM_INPUTS, FORM_OUTPUTS, HINT_OUTPUTS, LORA_PUT_OUTPUTS
-from .refresh import lora_list_values
+from .refresh import inbox_values, lora_list_values
 
 # Serial of the draft banner: every Put gives a new element (the JS hides an element once the form is
 # saved or replaced).
 _BANNER = itertools.count(1)
 
 
-def on_list_refresh(current):
-    # The accordion's ↻ button, outputs LORA_LIST_OUTPUTS (same as the tab's Refresh does for this list).
-    return lora_list_values(current)
+def on_list_refresh(current, show_dismissed=False):
+    # The accordion's ↻ button, outputs LORA_SCAN_OUTPUTS (inputs LORA_SCAN_INPUTS): the LoRA list (same as the
+    # tab's Refresh does for it) and a scan of the LoRA draft inbox (section 47 step 3; the JS presses this
+    # button when the tab is opened).
+    return lora_list_values(current) + inbox_values(show_dismissed, scan=True)[0]
 
 
 def on_select(rel):
@@ -57,13 +59,14 @@ def _draft_load(result, blocks, msg):
     return tuple(loaded)
 
 
-def on_put(rel, draft, loaded, touched, seen_gen, cur_gen, img, search_text, cat, cur_from, cur_backup, *vals):
-    # "Put into form" (inputs LORA_PUT_INPUTS, outputs LORA_PUT_OUTPUTS). The LoRA is read first: a missing
-    # one changes nothing (no auto-save). Then the block switch of New (form.switch: a modified valid form is
-    # auto-saved, an invalid one refuses and nothing changes), with the draft instead of the blank form.
+def put(rel, draft, loaded, touched, seen_gen, cur_gen, img, search_text, cat, cur_from, cur_backup, vals):
+    # The one "Put into form" path (the button, and "Open next" of the draft inbox, section 47 step 3):
+    # (LORA_PUT_OUTPUTS values, filled?). The LoRA is read first: a missing one changes nothing (no auto-save).
+    # Then the block switch of New (form.switch: a modified valid form is auto-saved, an invalid one or an open
+    # draft refuses and nothing changes), with the draft instead of the blank form.
     result = lora_draft.read_draft(rel, storage.load_blocks())
     if not result["ok"]:
-        return out(LORA_PUT_OUTPUTS, ("status", "⚠ " + result["error"]))
+        return out(LORA_PUT_OUTPUTS, ("status", "⚠ " + result["error"])), False
     filled = []
 
     def fill(blocks, prefix):
@@ -73,5 +76,10 @@ def on_put(rel, draft, loaded, touched, seen_gen, cur_gen, img, search_text, cat
     response = switch(None, False, draft, loaded, touched, seen_gen, cur_gen, img, search_text, cat, cur_from,
                       cur_backup, vals, fill=fill)
     banner = lora_draft.banner_html(result["rel"], next(_BANNER)) if filled else gr.update()
-    return response + (banner,)
+    return response + (banner,), bool(filled)
+
+
+def on_put(rel, draft, loaded, touched, seen_gen, cur_gen, img, search_text, cat, cur_from, cur_backup, *vals):
+    # "Put into form" (inputs LORA_PUT_INPUTS, outputs LORA_PUT_OUTPUTS): see put().
+    return put(rel, draft, loaded, touched, seen_gen, cur_gen, img, search_text, cat, cur_from, cur_backup, vals)[0]
 

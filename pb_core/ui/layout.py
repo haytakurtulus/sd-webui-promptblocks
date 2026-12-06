@@ -6,7 +6,7 @@ groups.py; no event listener is attached here (see wiring.py).
 """
 import gradio as gr
 
-from .. import adetailer, browser, bulk, lora_draft, storage, subrows, subs
+from .. import adetailer, browser, bulk, lora_draft, lora_inbox, storage, subrows, subs
 from .common import (MODE_CHOICES, N_SUBS, block_names, browser_gallery, category_names, rows_to_values,
                      slot_choices)
 from .groups import AD_TEXTS
@@ -314,6 +314,7 @@ def _from_lora(c, blocks):
     root = lora_draft.source_root()
     choices = lora_draft.current_choices(blocks) if root else []
     with gr.Accordion("Create from LoRA", open=False, elem_id="pb_from_lora"):
+        _lora_inbox(c)
         with gr.Row(elem_id="pb_lora_pick_row", equal_height=True):
             c.add("lora_pick", gr.Dropdown(label="LoRA", choices=choices, value=None, interactive=True,
                                            filterable=True, scale=4, elem_id="pb_lora_pick"))
@@ -323,6 +324,55 @@ def _from_lora(c, blocks):
         c.add("lora_put_btn", gr.Button("Put into form", elem_id="pb_lora_put_btn"))
         gr.Markdown("Fills the form with a NEW block drafted from the LoRA (a changed form is saved first, as with "
                     "New). Nothing is saved until you press Save.", elem_classes=["pb-hintline"])
+
+
+def _inbox_gallery(group, data, visible, elem_id):
+    tiles = data["tiles"][group]
+    return gr.Gallery(value=[(t["image"], t["name"]) for t in tiles],
+                      label=lora_inbox.gallery_label(group, len(data["view"][group])), show_label=True, columns=3,
+                      height="auto", allow_preview=False, object_fit="cover", show_download_button=False,
+                      show_share_button=False, interactive=False, visible=visible and bool(tiles), elem_id=elem_id)
+
+
+def _lora_inbox(c):
+    # Section 47 step 3: the LoRA draft inbox, above the LoRA dropdown. Building the tab is the "Forge start"
+    # scan (lora_inbox.current(scan_now=True)); later scans: the tab's Refresh, the ↻ next to the dropdown (the JS
+    # presses it when the tab is opened). Either the first-scan question or the inbox is visible.
+    data = lora_inbox.current(scan_now=True)
+    if data["error"]:
+        print(("[PromptBlocks] " + data["error"]).encode("ascii", "backslashreplace").decode("ascii"))
+    view = data["view"]
+    with gr.Column(visible=data["baseline_needed"], elem_id="pb_lora_inbox_ask") as ask:
+        c.add("lora_inbox_ask", ask)
+        c.add("lora_inbox_ask_md", gr.HTML(lora_inbox.question_html(data["unclaimed"]),
+                                           elem_id="pb_lora_inbox_question"))
+        with gr.Row(elem_id="pb_lora_inbox_ask_row"):
+            c.add("lora_inbox_add_all_btn", gr.Button(lora_inbox.ADD_ALL_LABEL, size="sm", min_width=0,
+                                                      elem_id="pb_lora_inbox_add_all_btn"))
+            c.add("lora_inbox_only_new_btn", gr.Button(lora_inbox.ONLY_NEW_LABEL, size="sm", min_width=0,
+                                                       elem_id="pb_lora_inbox_only_new_btn"))
+    with gr.Column(visible=bool(data["root"]) and not data["baseline_needed"], elem_id="pb_lora_inbox") as box:
+        c.add("lora_inbox_box", box)
+        c.add("lora_inbox_note", gr.HTML(lora_inbox.note_html(view, data["tiles"], len(view["drafts"])),
+                                         elem_id="pb_lora_inbox_note"))
+        c.add("lora_inbox_gallery", _inbox_gallery("drafts", data, True,
+                                                   "pb_lora_inbox_gallery"))
+        c.add("lora_noinfo_gallery", _inbox_gallery("noinfo", data, True,
+                                                    "pb_lora_noinfo_gallery"))
+        with gr.Row(elem_id="pb_lora_inbox_actions"):
+            c.add("lora_open_next_btn", gr.Button("Open next", size="sm", min_width=0, elem_id="pb_lora_open_next_btn"))
+            c.add("lora_dismiss_btn", gr.Button("Dismiss", size="sm", min_width=0, elem_id="pb_lora_dismiss_btn"))
+            c.add("lora_dismiss_all_btn", gr.Button("Dismiss all shown", size="sm", min_width=0,
+                                                    elem_id="pb_lora_dismiss_all_btn"))
+        c.add("lora_show_dismissed", gr.Checkbox(label="Show dismissed", value=False,
+                                                 elem_id="pb_lora_show_dismissed"))
+        with gr.Column(visible=False, elem_id="pb_lora_dismissed_box") as dismissed_box:
+            c.add("lora_dismissed_box", dismissed_box)
+            c.add("lora_dismissed_gallery", _inbox_gallery("dismissed", data, False,
+                                                           "pb_lora_dismissed_gallery"))
+            c.add("lora_restore_btn", gr.Button("Restore", size="sm", min_width=0, elem_id="pb_lora_restore_btn"))
+    # The rendered paths per group: a clicked tile index maps back through this.
+    c.add("lora_inbox_names", gr.State({g: [t["rel"] for t in data["tiles"][g]] for g in lora_inbox.GROUPS}))
 
 
 def _footer(c):

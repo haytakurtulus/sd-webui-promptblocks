@@ -884,3 +884,71 @@
 #pb_lora_preview ul.pb-lp-notes li {
     margin: 2px 0;
 }
+
+/* Section 47 step 3: the LoRA draft inbox inside "Create from LoRA" and the count on the tab button. */
+#pb_lora_inbox_question .pb-inbox-question,
+#pb_lora_inbox_note .pb-inbox-note {
+    font-size: var(--text-sm, 12px);
+    overflow-wrap: anywhere;
+}
+#pb_lora_inbox_question .pb-inbox-question {
+    padding: 6px 10px;
+    border: 1px solid var(--color-accent, #f97316);
+    border-left-width: 4px;
+    border-radius: var(--radius-md, 6px);
+    background: var(--color-accent-soft, rgba(249, 115, 22, 0.12));
+    color: var(--body-text-color, inherit);
+}
+#pb_lora_inbox_note .pb-inbox-note {
+    opacity: 0.8;
+}
+#pb_lora_inbox_ask_row button,
+#pb_lora_inbox_actions button {
+    flex: 1 1 auto;
+}
+.pb-inbox-count {
+    font-weight: 700;
+    color: var(--color-accent, #f97316);
+}
+/* The inbox galleries: compact tiles like the block browser (#pb_gallery), height follows the tiles (no fixed
+   450 px box), at most ~2.5 rows before scrolling; the label sits above the tiles instead of over them. */
+#pb_lora_inbox .gallery-container,
+#pb_lora_dismissed_box .gallery-container {
+    height: auto !important;
+}
+#pb_lora_inbox_gallery,
+#pb_lora_noinfo_gallery,
+#pb_lora_dismissed_gallery {
+    height: auto !important;
+    min-height: 0;
+    padding-top: 28px;
+}
+#pb_lora_inbox_gallery .grid-wrap,
+#pb_lora_noinfo_gallery .grid-wrap,
+#pb_lora_dismissed_gallery .grid-wrap {
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: 250px;
+    overflow-x: hidden;
+}
+#pb_lora_inbox_gallery .grid-container,
+#pb_lora_noinfo_gallery .grid-container,
+#pb_lora_dismissed_gallery .grid-container {
+    grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)) !important;
+    grid-template-rows: none !important;
+    gap: 6px;
+    padding: 6px;
+}
+#pb_lora_inbox_gallery .thumbnail-item,
+#pb_lora_noinfo_gallery .thumbnail-item,
+#pb_lora_dismissed_gallery .thumbnail-item {
+    width: 100% !important;
+    height: auto !important;
+    aspect-ratio: 1 / 1;
+}
+#pb_lora_inbox_gallery .caption-label,
+#pb_lora_noinfo_gallery .caption-label,
+#pb_lora_dismissed_gallery .caption-label {
+    font-size: 11px;
+    max-width: calc(100% - 4px);
+}

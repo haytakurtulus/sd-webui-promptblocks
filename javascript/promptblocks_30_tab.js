@@ -2,7 +2,8 @@
 // highlight (design notes section 29), sub-block row classes by mode (section 37 C), dimmed inactive tiles and
 // tile hover summaries (section 40; the summaries use PB.core's block data when it is there, nothing else
 // needs the other files), Civitai buttons under the LoRA field (section 48), the "Draft from LoRA" banner
-// (section 47); promptblocks_90_boot.js registers the shortcut and calls setupManagementTab().
+// (section 47), the LoRA draft inbox's tab-button count, tab-open scan and tile tooltips (section 47 step 3);
+// promptblocks_90_boot.js registers the shortcut and calls setupManagementTab().
 (() => {
     const PB = window.PromptBlocks = window.PromptBlocks || {};
 
@@ -507,6 +508,151 @@
         });
     }
 
+    // ---------- Management tab: LoRA draft inbox (design notes section 47 step 3) ----------
+    // 1. Count notice: the PromptBlocks tab button gets " (n)" (a span of its own, class pb-inbox-count) while n
+    //    drafts are waiting (GET /promptblocks/lora_inbox -> {count, baseline_needed}; cheap, no scan). Asked on
+    //    page load, when the tab is opened and whenever the inbox's note line changes (every scan / dismiss /
+    //    restore / save refreshes it). At 0 the span is removed: the plain label is back. Gradio replaces the
+    //    tab button when the selected tab changes, so the span is put back on tab-nav changes (and a slow poll).
+    // 2. Tab open = a scan: when #tab_promptblocks_tab becomes visible, the ↻ next to the LoRA dropdown is pressed
+    //    (its handler scans the LoRA folder). No other trigger, no polling of the folder.
+    // 3. Tile tooltips: path + kind of each inbox tile, from the note's data-pb-inbox-tips (title text only).
+    const INBOX_TAB_ID = "tab_promptblocks_tab";
+    const INBOX_TAB_LABEL = "PromptBlocks";
+    const INBOX_GALLERIES = { drafts: "pb_lora_inbox_gallery", noinfo: "pb_lora_noinfo_gallery",
+                              dismissed: "pb_lora_dismissed_gallery" };
+    const inbox = { count: 0, seq: 0 };
+
+    function ownLabel(btn) {
+        // The button's text without our count span.
+        let text = "";
+        for (const node of btn.childNodes) {
+            if (!(node instanceof Element && node.classList.contains("pb-inbox-count"))) text += node.textContent || "";
+        }
+        return text.trim();
+    }
+
+    function inboxTabButton() {
+        const app = gradioApp();
+        const byId = app.querySelector(`#${INBOX_TAB_ID}-button`) ||
+            app.querySelector(`button[aria-controls="${INBOX_TAB_ID}"]`);
+        if (byId) return byId;
+        for (const b of app.querySelectorAll(".tab-nav button, [role='tab']")) {
+            if (ownLabel(b) === INBOX_TAB_LABEL) return b;
+        }
+        return null;
+    }
+
+    function applyInboxCount() {
+        const btn = inboxTabButton();
+        if (!btn) return;
+        let span = btn.querySelector(".pb-inbox-count");
+        if (inbox.count > 0) {
+            if (!span) {
+                span = document.createElement("span");
+                span.className = "pb-inbox-count";
+                btn.appendChild(span);
+            }
+            const text = ` (${inbox.count})`;
+            if (span.textContent !== text) span.textContent = text;
+            const tip = inbox.count === 1 ? "1 new LoRA draft waiting (Create from LoRA)"
+                : `${inbox.count} new LoRA drafts waiting (Create from LoRA)`;
+            if (btn.title !== tip) btn.title = tip;
+            btn.dataset.pbInboxTip = "1";
+        } else {
+            if (span) span.remove();
+            if (btn.dataset.pbInboxTip) {
+                btn.removeAttribute("title");
+                delete btn.dataset.pbInboxTip;
+            }
+        }
+    }
+
+    async function refreshInboxCount() {
+        const mine = ++inbox.seq;
+        let data;
+        try {
+            const res = await fetch("/promptblocks/lora_inbox");
+            if (!res.ok) throw new Error("HTTP " + res.status);
+            data = await res.json();
+        } catch (err) {
+            console.error("[PromptBlocks] could not load the LoRA draft count:", err);
+            return;
+        }
+        if (mine !== inbox.seq) return;  // an older answer arriving after a newer request
+        const n = data && Number.isInteger(data.count) && data.count > 0 ? data.count : 0;
+        inbox.count = n;
+        applyInboxCount();
+    }
+
+    function applyInboxTips() {
+        const note = gradioApp().querySelector("#pb_lora_inbox_note [data-pb-inbox-tips]");
+        let tips = {};
+        try {
+            tips = note ? JSON.parse(note.getAttribute("data-pb-inbox-tips") || "{}") : {};
+        } catch (err) {
+            tips = {};
+        }
+        for (const [group, id] of Object.entries(INBOX_GALLERIES)) {
+            const list = Array.isArray(tips[group]) ? tips[group] : [];
+            const buttons = gradioApp().querySelectorAll(`#${id} button.thumbnail-item`);
+            buttons.forEach((btn, i) => {
+                const tip = typeof list[i] === "string" ? list[i] : "";
+                if (btn.title !== tip) btn.title = tip;
+            });
+        }
+    }
+
+    function setupLoraInbox() {
+        const tab = pbTab();
+        const scanBtn = () => gradioApp().querySelector("#pb_lora_refresh_btn");
+        if (!tab) {
+            console.warn("[PromptBlocks] management tab not found; no LoRA draft count");
+            return;
+        }
+        // Tab open -> scan (the ↻ of the LoRA dropdown) and ask for the count.
+        let wasVisible = tabVisible();
+        new MutationObserver(() => {
+            const now = tabVisible();
+            if (now && !wasVisible) {
+                const btn = scanBtn();
+                if (btn) btn.click();
+                refreshInboxCount();
+            }
+            wasVisible = now;
+        }).observe(tab, { attributes: true, attributeFilter: ["style", "class", "hidden"] });
+
+        // The note line changes after every inbox refresh: count + tooltips.
+        const box = gradioApp().querySelector("#pb_lora_inbox_note");
+        let noteTimer = null;
+        if (box) {
+            new MutationObserver(() => {
+                clearTimeout(noteTimer);
+                noteTimer = setTimeout(() => {
+                    applyInboxTips();
+                    refreshInboxCount();
+                }, 120);
+            }).observe(box, { childList: true, subtree: true, characterData: true, attributes: true });
+        } else console.warn("[PromptBlocks] LoRA inbox note not found; the count follows only page load / tab open");
+        for (const id of Object.values(INBOX_GALLERIES)) {
+            const g = gradioApp().querySelector(`#${id}`);
+            if (g) new MutationObserver(() => applyInboxTips()).observe(g, {
+                childList: true, subtree: true, attributes: true, attributeFilter: ["src", "alt"],
+            });
+        }
+        // Gradio replaces the tab button when another tab is selected: put the count back.
+        const btn = inboxTabButton();
+        const nav = btn ? btn.parentElement : null;
+        if (nav) new MutationObserver(() => applyInboxCount()).observe(nav, { childList: true, subtree: true });
+        else console.warn("[PromptBlocks] PromptBlocks tab button not found; the count is not shown yet");
+        setInterval(() => {
+            applyInboxCount();
+            if (tabVisible()) applyInboxTips();
+        }, 1500);
+        applyInboxTips();
+        refreshInboxCount();
+    }
+
     function setupManagementTab() {
         const tips = {
             pb_save_btn: "Save (Ctrl+S or Ctrl+Enter inside this tab)",
@@ -519,6 +665,10 @@
             pb_subs_all_random: "Set every filled sub-block row of this form to Random (press Save to keep it)",
             pb_lora_refresh_btn: "Refresh the LoRA list (new files, used marks)",
             pb_lora_put_btn: "Fill the form with a new block drafted from this LoRA (a changed form is saved first, like New)",
+            pb_lora_open_next_btn: "Put the newest waiting draft into the form (like Put into form)",
+            pb_lora_dismiss_btn: "Remove the selected draft from the inbox (Show dismissed → Restore brings it back)",
+            pb_lora_dismiss_all_btn: "Remove every draft shown above from the inbox (Restore brings one back)",
+            pb_lora_restore_btn: "Put the selected dismissed draft back into the inbox",
         };
         for (const [id, tip] of Object.entries(tips)) {
             const el = gradioApp().querySelector(`#${id}`);
@@ -532,6 +682,7 @@
         setupLoadedHighlight();
         setupLoraLinks();
         setupDraftBanner();
+        setupLoraInbox();
     }
 
     PB.tab = { onSaveShortcut, setupManagementTab };

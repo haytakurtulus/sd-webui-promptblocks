@@ -8,3 +8,5 @@ data/tile_cache/
 data/backups/
 data/blocks.broken-*.json
 data/diagnostics/
+data/lora_drafts.json
+data/lora_drafts.broken-*.json

@@ -31,6 +31,7 @@ SCENARIOS = [
     ("scenario_weights", "weight chart panel and :weight filter (section 44)"),
     ("scenario_lora_links", "Civitai buttons for the form's LoRAs (section 48)"),
     ("scenario_from_lora", "Create from LoRA: preview, Put into form, draft banner (section 47)"),
+    ("scenario_lora_inbox", "LoRA draft inbox: first scan, tiles, Open next, dismiss / restore, tab count (47 step 3)"),
 ]
 
 

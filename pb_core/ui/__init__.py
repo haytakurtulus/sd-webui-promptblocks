@@ -9,6 +9,8 @@ Where things are:
   sidebar.py    block browser: search / filter, Enable shown / Disable shown
   tools.py      "More actions": Duplicate, Rename, Delete, Rename category, Restore, LoRA moves, Health
   fromlora.py   "Create from LoRA" (section 47): LoRA preview, "Put into form" (via form.switch)
+  inbox.py      LoRA draft inbox inside "Create from LoRA" (section 47 step 3): first-scan question, tiles,
+                Open next (via fromlora.put), Dismiss / Dismiss all shown / Restore
   refresh.py    list / choices refreshes after saved data changed
   common.py     queue settings, form signal / generation counters, out(), small shared helpers
   help_text.py  the "How it works" text
