@@ -108,7 +108,8 @@ SERVERS = {
     "harness": ("harness_server.py", devenv.HARNESS_PORT, HARNESS_URL + "/", "JS harness, PB_HARNESS_PORT"),
 }
 # Reproduction aids of preview_tab.py that change behaviour: never inherited, only set on purpose.
-_AIDS = ("PB_SLOW_SAVE", "PB_SLOW_ALL", "PB_NO_STALE", "PB_FULL_PROGRESS", "PB_NO_GROUP", "PB_EXTRA_BLOCKS")
+_AIDS = ("PB_SLOW_SAVE", "PB_SLOW_ALL", "PB_NO_STALE", "PB_FULL_PROGRESS", "PB_NO_GROUP", "PB_EXTRA_BLOCKS",
+         "PB_BROKEN_BLOCKS")
 
 
 def start_server(kind, env=None):

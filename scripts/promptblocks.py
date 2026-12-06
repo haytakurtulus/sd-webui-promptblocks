@@ -177,7 +177,8 @@ ui.set_lora_source(lora_root, lora_aliases)
 def on_app_started(demo, app):
     @app.get("/promptblocks/blocks")
     def get_blocks():
-        return api.blocks_response(storage.load_blocks())
+        # Section 49 A: an unreadable blocks.json gives no blocks + "error" (never a 500).
+        return api.blocks_body()
 
     @app.get("/promptblocks/thumb/{name}")
     def get_thumb(name: str):
@@ -192,7 +193,10 @@ def on_app_started(demo, app):
     def preview(req: PreviewRequest):
         from_field = req.seed is not None and req.seed >= 0
         seed = req.seed if from_field else random.randrange(2**32)
-        blocks = storage.load_blocks()
+        try:
+            blocks = storage.load_blocks()
+        except storage.BlocksFileError as e:  # section 49 A: shown in the preview box
+            return {"error": str(e)}
         trace, uses, ban_events, chance_events = [], [], [], []
         try:
             text = parser.expand(req.prompt, blocks, random.Random(seed), trace=trace, uses=uses,
@@ -226,18 +230,20 @@ def on_app_started(demo, app):
         # image of the last generation in that tab.
         stored = state.last_picks.get(req.tab, []) if req.tab in TABS else []
         generated = state.last_generated.get(req.tab, False) if req.tab in TABS else False
-        return picks.pin_response(req.prompt, stored, storage.load_blocks(), generated)
+        try:
+            blocks = storage.load_blocks()
+        except storage.BlocksFileError as e:  # section 49 A: shown in the Pin message line
+            return {"error": str(e)}
+        return picks.pin_response(req.prompt, stored, blocks, generated)
 
     @app.post("/promptblocks/create")
     def create_block(req: CreateRequest):
         # Section 16: new block from the selected prompt text; existing names are refused.
-        new_blocks, err = create.build_new_block(storage.load_blocks(), req.name, req.category, req.text)
-        if err:
-            return {"ok": False, "error": err}
-        storage.save_blocks(new_blocks)  # backs up the previous file (section 12)
-        name = req.name.strip()
-        debug("created block  =", name)
-        return {"ok": True, "name": name, "token": parser.BLOCK_SYMBOL + name}
+        # Section 49 A: an unreadable blocks.json is an {ok: false, error} answer; nothing is written.
+        result = create.create_response(req.name, req.category, req.text)
+        if result["ok"]:
+            debug("created block  =", result["name"])
+        return result
 
     @app.get("/promptblocks/lora_inbox")
     def lora_inbox_count():

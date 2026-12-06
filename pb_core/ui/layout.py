@@ -8,8 +8,7 @@ import gradio as gr
 
 from .. import adetailer, browser, bulk, lora_draft, lora_inbox, storage, subrows, subs
 from . import refresh as ui_refresh
-from .common import (MODE_CHOICES, N_SUBS, block_names, browser_gallery, category_names, rows_to_values,
-                     slot_choices)
+from .common import MODE_CHOICES, N_SUBS, block_names, browser_gallery, category_names, rows_to_values
 from .groups import AD_TEXTS
 from .help_text import CHEAT_SHEET
 
@@ -43,11 +42,16 @@ class Components:
 def build():
     c = Components()
     _states(c)
-    initial_blocks = storage.load_blocks()
+    # Section 49 A: an unreadable blocks.json must not stop the tab from being built (Forge would drop it and
+    # Backups / Restore would be out of reach): build it with no blocks and the error in the status line.
+    try:
+        initial_blocks, initial_status = storage.load_blocks(), ""
+    except storage.BlocksFileError as e:
+        initial_blocks, initial_status = {}, "⚠ " + str(e)
     initial_browser = browser_gallery(initial_blocks, "", browser.ALL_CATEGORIES)
 
     # 1. Action bar (top, not sticky) + status line. The floating Save button is at the end.
-    _action_bar(c, initial_blocks)
+    _action_bar(c, initial_blocks, initial_status)
 
     # 2. Cheat sheet.
     with gr.Accordion("How it works", open=False, elem_id="pb_help"):
@@ -95,7 +99,7 @@ def _states(c):
     c.add("lora_draft", gr.State(None))
 
 
-def _action_bar(c, blocks):
+def _action_bar(c, blocks, status=""):
     with gr.Column(elem_id="pb_actionbar"):
         with gr.Row(elem_id="pb_actionbar_row"):
             c.add("picker", gr.Dropdown(label="Block", choices=block_names(blocks),
@@ -109,7 +113,7 @@ def _action_bar(c, blocks):
                                           elem_classes=["pb-bar-btn"]))
             c.add("refresh_btn", gr.Button("↻", scale=0, min_width=44, elem_id="pb_refresh_btn",
                                            elem_classes=["pb-bar-btn", "pb-icon-btn"]))
-        c.add("status", gr.Markdown("", elem_id="pb_status"))
+        c.add("status", gr.Markdown(status, elem_id="pb_status"))
 
 
 def _browser_column(c, blocks, initial_browser):
@@ -166,14 +170,14 @@ def _form_column(c, blocks):
 
         with gr.Accordion("Sub-blocks", open=True, elem_id="pb_subs"):
             _sub_mode_buttons(c)
-            _sub_rows(c)
+            _sub_rows(c, blocks)
             c.add("sub_slot_hint", gr.Markdown("", elem_classes=["pb-hintline"]))
 
         with gr.Accordion("Random pick settings", open=False, elem_id="pb_pick_settings"):
             with gr.Row():
                 c.add("weight", gr.Number(label="Weight", value=1, info="0 < weight ≤ 100, 1 = normal",
                                           elem_id="pb_weight"))
-                c.add("block_slot", gr.Dropdown(label="Slot (block)", choices=slot_choices(),
+                c.add("block_slot", gr.Dropdown(label="Slot (block)", choices=subrows.slot_choices(blocks),
                                                 value=None, allow_custom_value=True, interactive=True,
                                                 info="optional, e.g. outfit", elem_id="pb_block_slot"))
                 c.add("active", gr.Checkbox(label="Active", value=True,
@@ -210,7 +214,7 @@ def _sub_mode_buttons(c):
                                                elem_id=f"pb_subs_all_{mode}", elem_classes=["pb-subs-all-btn"]))
 
 
-def _sub_rows(c):
+def _sub_rows(c, blocks):
     # Header line + N_SUBS rows: name, text, mode, chance, slot, move up / down (keys as in groups.py).
     with gr.Row(elem_classes=["pb-subhead"]):
         for key, title in (("name", "Name"), ("text", "Text"), ("mode", "Mode"),
@@ -248,7 +252,7 @@ def _sub_rows(c):
             sc, mw = _SUB_COLS["slot"]
             c.add(f"sub_slot_{i}", gr.Dropdown(
                 label=f"Sub-block {i + 1} slot", show_label=False, container=False,
-                choices=slot_choices(), value=None, allow_custom_value=True,
+                choices=subrows.slot_choices(blocks), value=None, allow_custom_value=True,
                 interactive=True, scale=sc, min_width=mw, elem_id=f"pb_sub_slot_{i}"))
             c.add(f"up_btn_{i}", gr.Button("↑", size="sm", scale=0, min_width=_MOVE_BTN_WIDTH,
                                            elem_classes=["pb-move-btn"]))

@@ -312,6 +312,10 @@
             showPinMessage(tab, "⚠ Pin failed", true);
             return;
         }
+        if (res.error) { // section 49 A: blocks.json cannot be read
+            showPinMessage(tab, "⚠ " + res.error, true);
+            return;
+        }
         if (res.replaced > 0 && typeof res.prompt === "string") {
             ta.value = res.prompt;
             pb.suppress = true; // no autocomplete popup for this programmatic change

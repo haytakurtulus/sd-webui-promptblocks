@@ -172,21 +172,22 @@ def on_restore(file_name, pending):
                     backups_update=gr.update(choices=storage.backup_choices(), value=None))
     if entry["count"] is None:
         return keep(f"Backup from {entry['time']} cannot be read; nothing restored.")
-    current = storage.load_blocks()
-    key = repr((file_name, guard.data_key(current)))
+    # Section 49 A: an unreadable blocks.json gets a key from its size + mtime (guard.restore_key).
+    key, now = guard.restore_key(file_name)
     if pending != key:
-        now = len(current)
+        what = (f"replaces all current blocks ({now} now); the current state is backed up first" if now is not None
+                else "replaces the unreadable blocks.json; a copy of it is kept as blocks.broken-….json next to it")
         return keep(f"⚠ Restore the backup from {entry['time']} ({entry['count']} "
-                    f"block{'' if entry['count'] == 1 else 's'})? This "
-                    f"replaces all current blocks ({now} now); the current state is backed up "
-                    f"first. **Press Restore backup again to confirm.**", key)
+                    f"block{'' if entry['count'] == 1 else 's'})? This {what}. "
+                    f"**Press Restore backup again to confirm.**", key)
     try:
         blocks = storage.restore_backup(file_name)
     except ValueError as e:
         return keep(f"Restore failed: {e}")
+    previous = ("The previous state was backed up first (see *Backups*)." if now is not None
+                else "The unreadable file was kept as blocks.broken-….json in the data folder.")
     msg = (f"Restored the backup from {entry['time']} "
-           f"({len(blocks)} block{'' if len(blocks) == 1 else 's'}). "
-           f"The previous state was backed up first (see *Backups*).")
+           f"({len(blocks)} block{'' if len(blocks) == 1 else 's'}). {previous}")
     return (*form_load(blocks, None, msg), None, gr.update(choices=storage.backup_choices(), value=None))
 
 
@@ -306,6 +307,9 @@ def on_health():
     # folder); the report accordion is opened when it is filled.
     try:
         blocks = storage.load_blocks()
+    except storage.BlocksFileError as e:  # section 49 A: the message already names the file and the way back
+        msg = f"⚠ Health check failed: {e}"
+        return msg, msg, gr.update(open=True)
     except Exception as e:
         msg = f"Health check failed: blocks.json cannot be read ({type(e).__name__}: {e})."
         return msg, msg, gr.update(open=True)

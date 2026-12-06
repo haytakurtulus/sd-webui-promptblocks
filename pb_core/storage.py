@@ -19,11 +19,65 @@ _now = datetime.datetime.now
 _BACKUP_RE = re.compile(r"^blocks-(\d{8})-(\d{6})(?:-(\d+))?\.json$")
 
 
+class BlocksFileError(Exception):
+    """blocks.json exists but cannot be read as JSON (syntax error, not UTF-8, an OS read error). The
+    message is English and ASCII-only (safe for the Windows console): the file, the line / column of a JSON
+    error, and how to recover (design notes section 49 A). A missing file is no error (no blocks yet), and
+    a top level / "blocks" value that is not an object keeps its old behaviour (load_blocks: {})."""
+
+
+RECOVER_HINT = "Restore a backup under More actions -> Backups in the PromptBlocks tab, or fix the file by hand."
+
+
+def _ascii(text):
+    return text.encode("ascii", "backslashreplace").decode("ascii")
+
+
+def _file_label(path):
+    # "data/blocks.json" for a file inside the extension folder, else the bare file name (ASCII-safe).
+    try:
+        rel = os.path.relpath(path, EXT_ROOT)
+    except ValueError:  # another drive on Windows
+        rel = ".."
+    if rel.startswith(".."):
+        rel = os.path.basename(path)
+    return _ascii(rel.replace(os.sep, "/"))
+
+
+def _read_data():
+    """Parsed JSON of DATA_FILE. Raises FileNotFoundError when it is missing and BlocksFileError when it
+    cannot be read or parsed."""
+    label = _file_label(DATA_FILE)
+    try:
+        with open(DATA_FILE, "rb") as f:
+            raw = f.read()
+    except FileNotFoundError:
+        raise
+    except OSError as e:
+        reason = type(e).__name__ + (f" ({e.strerror})" if e.strerror else "")
+        raise BlocksFileError(_ascii(f"{label} cannot be read: {reason}. {RECOVER_HINT}")) from e
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as e:
+        raise BlocksFileError(_ascii(f"{label} cannot be read: it is not UTF-8 text (bad byte at position "
+                                     f"{e.start}). {RECOVER_HINT}")) from e
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as e:
+        raise BlocksFileError(_ascii(f"{label} cannot be read: invalid JSON at line {e.lineno}, column {e.colno} "
+                                     f"({e.msg}). {RECOVER_HINT}")) from e
+    except (ValueError, RecursionError) as e:  # e.g. nesting too deep
+        raise BlocksFileError(_ascii(f"{label} cannot be read: {type(e).__name__}. {RECOVER_HINT}")) from e
+
+
 def load_blocks():
-    if not os.path.exists(DATA_FILE):
+    """The "blocks" dict of DATA_FILE ({} when the file is missing). Raises BlocksFileError when the file
+    cannot be read as JSON (section 49 A): callers must not treat that as "no blocks" (a save would replace
+    the user's file)."""
+    try:
+        data = _read_data()
+    except FileNotFoundError:
         return {}
-    with open(DATA_FILE, "r", encoding="utf-8") as f:
-        data = json.load(f)
     # Hand-edited data: a top level or "blocks" value that is not an object counts as "no blocks"
     # (one console line) instead of crashing every caller. Broken single entries are skipped by the
     # callers themselves. A missing "blocks" key is the old empty shape and stays silent.
@@ -35,15 +89,19 @@ def load_blocks():
     return blocks
 
 
+def file_stamp():
+    """(size, mtime_ns) of DATA_FILE, or None when it does not exist / cannot be stat'ed. Changes whenever
+    the file is rewritten; used as the Restore confirm key of an unreadable file (section 49 A)."""
+    try:
+        st = os.stat(DATA_FILE)
+    except OSError:
+        return None
+    return st.st_size, st.st_mtime_ns
+
+
 def _starter_label():
     # "examples/starter_blocks.json" for the real file, else the bare file name (ASCII-safe).
-    try:
-        rel = os.path.relpath(STARTER_FILE, EXT_ROOT)
-    except ValueError:  # another drive on Windows
-        rel = ".."
-    if rel.startswith(".."):
-        rel = os.path.basename(STARTER_FILE)
-    return rel.replace(os.sep, "/").encode("ascii", "backslashreplace").decode("ascii")
+    return _file_label(STARTER_FILE)
 
 
 def seed_starter_blocks():
@@ -148,6 +206,13 @@ def _keep_broken_copy():
 
 
 def save_blocks(blocks):
+    # Section 49 A: never replace a blocks.json that cannot be read (raises BlocksFileError). Every save
+    # path loads first and fails there already; this is the last line of defence. Restore (restore_backup)
+    # does not go through here.
+    try:
+        _read_data()
+    except FileNotFoundError:
+        pass
     os.makedirs(os.path.dirname(DATA_FILE), exist_ok=True)
     _keep_broken_copy()
     try:
@@ -258,8 +323,10 @@ def backup_choices():
 def restore_backup(file_name):
     """Replace blocks.json with the backup `file_name` (a name from list_backups(), not a path).
 
-    The current file is backed up first (a failure here aborts the restore); then the backup's bytes
-    replace blocks.json atomically. Returns the restored blocks dict. Raises ValueError for unknown names
+    The current file is kept first: an invalid one (not JSON, or not block data) as a never-pruned
+    blocks.broken-*.json copy (section 49 A; then no backup is made of it), a valid one as a normal backup (a
+    failure here aborts the restore). Then the backup's bytes replace blocks.json atomically. Works on an
+    unreadable blocks.json (it is never parsed here). Returns the restored blocks dict. Raises ValueError for unknown names
     and unreadable backups."""
     if file_name not in _backup_files():
         raise ValueError(f"Unknown backup: {file_name!r}")
@@ -269,10 +336,11 @@ def restore_backup(file_name):
             data = f.read()
     except Exception as e:
         raise ValueError(f"Backup {file_name} cannot be read: {e}") from e
-    try:
-        backup_current()
-    except Exception as e:
-        raise ValueError(f"Could not back up the current blocks.json, nothing restored: {e}") from e
+    if _keep_broken_copy() is None:
+        try:
+            backup_current()
+        except Exception as e:
+            raise ValueError(f"Could not back up the current blocks.json, nothing restored: {e}") from e
     os.makedirs(os.path.dirname(DATA_FILE), exist_ok=True)
     _atomic_write_bytes(DATA_FILE, data)
     return blocks

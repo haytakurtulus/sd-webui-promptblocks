@@ -4,6 +4,7 @@ Everything here is used by more than one module of the package: the queue settin
 the form signal / form generation counters, `out()` for "update only these outputs" responses, and
 thin wrappers around the pure `pb_core` modules.
 """
+import functools
 import itertools
 
 import gradio as gr
@@ -73,6 +74,43 @@ def out(keys, *pairs):
     for key, value in pairs:
         values[keys.index(key)] = value
     return tuple(values)
+
+
+def guarded(fn, outputs, status):
+    """Section 49 A: `fn` as a tab handler that answers a storage.BlocksFileError (blocks.json cannot be read)
+    with "⚠ <message>" in the status line (when `status` is one of `outputs`) and no change to every other
+    output, instead of an exception (a traceback in the console and Gradio's bare "Error" toast). Nothing is
+    written then: every handler that saves loads blocks.json first. functools.wraps keeps the signature, which
+    Gradio reads for gr.SelectData parameters."""
+    outputs = list(outputs or [])
+
+    @functools.wraps(fn)
+    def handler(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except storage.BlocksFileError as e:
+            values = ["⚠ " + str(e) if o is status else gr.update() for o in outputs]
+            if len(values) == 1:
+                return values[0]
+            return tuple(values)
+    return handler
+
+
+def guard_all(tab, status):
+    """Wrap every handler registered in the Blocks `tab` with guarded() (one place instead of every listener in
+    wiring.py; listener order and numbers are unchanged). Reads Gradio 4.40's Blocks.fns (BlockFunction .fn /
+    .outputs); with another layout it prints one console line and leaves the handlers as they are."""
+    fns = getattr(tab, "fns", None)
+    block_fns = list(fns.values()) if isinstance(fns, dict) else list(fns or [])
+    if not block_fns or not all(hasattr(f, "fn") and hasattr(f, "outputs") for f in block_fns):
+        print("[PromptBlocks] could not install the blocks.json error guard on the tab handlers")
+        return 0
+    count = 0
+    for f in block_fns:
+        if callable(f.fn):
+            f.fn = guarded(f.fn, f.outputs, status)
+            count += 1
+    return count
 
 
 def chance_preview(n, c, w, active):

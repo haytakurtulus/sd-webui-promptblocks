@@ -22,12 +22,15 @@ by key); wiring.wire() connects the two via Components.pick(keys).
 import gradio as gr
 
 from . import layout, wiring
+from .common import guard_all
 
 
 def build_tab():
     with gr.Blocks(analytics_enabled=False) as tab:
         c = layout.build()
         wiring.wire(c)
+    # Section 49 A: an unreadable blocks.json gives "⚠ <message>" in the status line, not a traceback.
+    guard_all(tab, c.status)
     return tab
 
 

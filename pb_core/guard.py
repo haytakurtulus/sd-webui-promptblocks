@@ -16,7 +16,7 @@ import hashlib
 import json
 import math
 
-from . import adetailer, bans, subrows, subs
+from . import adetailer, bans, storage, subrows, subs
 
 
 def data_key(blocks):
@@ -29,6 +29,18 @@ def data_key(blocks):
     except (TypeError, ValueError):
         s = repr(blocks)
     return hashlib.sha1(s.encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def restore_key(file_name):
+    """(key, count) of the two-step Restore backup confirm for backup `file_name` (section 23a fix 1): the key
+    names the backup and the current data, so a save in between asks again. count = blocks now. When
+    blocks.json cannot be read (storage.BlocksFileError, section 49 A) the key holds the file's size and
+    mtime_ns instead and count is None, so Restore still works on a broken file."""
+    try:
+        current = storage.load_blocks()
+    except storage.BlocksFileError:
+        return repr((file_name, ("broken",) + (storage.file_stamp() or ()))), None
+    return repr((file_name, data_key(current))), len(current)
 
 
 def is_stale(seen, current):

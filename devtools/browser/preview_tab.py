@@ -16,6 +16,7 @@ Opt-in environment variables (investigation / reproduction aids):
   PB_FULL_PROGRESS=1    undo show_progress="hidden" of the background refreshes
   PB_NO_GROUP=1         undo the shared concurrency group (one group per function, Gradio's default)
   PB_EXTRA_BLOCKS=<json> extra blocks merged into the fixed scratch block set (a JSON object name -> block)
+  PB_BROKEN_BLOCKS=1    start with an unreadable blocks.json (section 49 A); the valid fixed set is a backup
 """
 import json
 import os
@@ -79,6 +80,13 @@ else:
     d.ellipse((48, 40, 208, 200), fill=(230, 190, 160))
     d.rectangle((40, 30, 216, 90), fill=(30, 20, 20))
     storage.save_thumb("rin", img)
+
+if os.environ.get("PB_BROKEN_BLOCKS") and not KEEP:
+    # Section 49 A (scenario_broken_file): the fixed block set becomes the newest backup, then blocks.json is
+    # replaced by a truncated (invalid) JSON text.
+    storage.backup_current()
+    with open(storage.DATA_FILE, "wb") as f:
+        f.write(b'{"version": 1, "blocks": {\n  "saber": {"category": "PCharacter",\n')
 
 if os.environ.get("PB_SLOW_SAVE"):
     # Reproduction aid (design notes 23a fix 6): make every save slow, like a busy Forge / slow disk.
@@ -334,6 +342,9 @@ if __name__ == "__main__":
 
     @demo.app.get("/promptblocks/blocks")
     def get_blocks():
+        # Same body as scripts/promptblocks.py get_blocks (section 49 A: an unreadable blocks.json -> "error").
+        if hasattr(api, "blocks_body"):
+            return api.blocks_body()
         return api.blocks_response(storage.load_blocks())
 
     # Section 48: no Forge here, so no networks.available_networks: a fake LoRA folder in the scratch data

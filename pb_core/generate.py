@@ -9,9 +9,10 @@ and whose prompt lists are still exactly the ones we produced is left alone: no 
 state.last_picks / state.last_generated, infotext or the ADetailer table. A new Generate has a new `p`
 (no marker). A script that runs process_images() again on the SAME `p` (Loopback, SD upscale,
 Outpainting) gets fresh template prompts from p.setup_prompts(), which differ from the marker, so it is
-expanded normally. The marker is also set when no blocks are loaded or a BlockCycleError left the
-prompts unchanged (design notes 35: the copy shares extra_generation_params, and its re-run must not
-remove the "PromptBlocks ADetailer LoRA sync" key the hook wrote).
+expanded normally. The marker is also set when no blocks are loaded, blocks.json cannot be read
+(storage.BlocksFileError, section 49 A) or a BlockCycleError left the prompts unchanged (design
+notes 35: the copy shares extra_generation_params, and its re-run must not remove the
+"PromptBlocks ADetailer LoRA sync" key the hook wrote).
 
 Per-image infotext (design notes 34): Forge's create_infotext() is called with an index INSIDE the batch
 (PNG text of every image, `all_prompts` = the batch slice) and elsewhere with the job-wide index (`all_prompts`
@@ -21,7 +22,7 @@ therefore ImageInfotext callables that map the index first (image_index()). The 
 """
 import random
 
-from . import adetailer, bans, parser, picks, seeds, state
+from . import adetailer, bans, parser, picks, seeds, state, storage
 
 SEED_INFOTEXT_KEY = "PromptBlocks seed"
 PICKS_INFOTEXT_KEY = "PromptBlocks picks"
@@ -234,7 +235,15 @@ def process(p, tab, args, load_blocks, hook_ready, log=print, debug=_noop):
     # Design notes 35: the LoRA sync is a general guard, set up before (and independent of) the blocks.
     setup_lora_sync(p, keep_loras, hook_ready, log, debug)
 
-    blocks = load_blocks()
+    try:
+        blocks = load_blocks()
+    except storage.BlocksFileError as e:
+        # Section 49 A (G1 = a): like a BlockCycleError, the prompts stay as written and generation goes on;
+        # one ASCII console line says why (the message names the file, line / column and the way back).
+        state.last_generated[tab] = False
+        log(f"[PromptBlocks] ERROR: {e} Prompts left unchanged (blocks not expanded).")
+        mark_processed(p)  # see the "not blocks" case below
+        return
     # A Generate with blocks loaded counts even if it picks nothing random (design notes 23b).
     state.last_generated[tab] = bool(blocks)
     if not blocks:

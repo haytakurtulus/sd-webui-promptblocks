@@ -39,3 +39,14 @@ def blocks_response(blocks, thumb_mtime=storage.thumb_mtime):
         "slot_draw_separator": parser.SLOT_DRAW_SEPARATOR,
         "blocks": api_blocks(blocks, thumb_mtime),
     }
+
+
+def blocks_body(load=None, thumb_mtime=storage.thumb_mtime):
+    """GET /promptblocks/blocks with the blocks of `load()` (default storage.load_blocks). When blocks.json
+    cannot be read (storage.BlocksFileError, section 49 A) the body has the normal shape with no blocks plus
+    `error` (the message), so the page's JS keeps working (empty popup) instead of getting a 500."""
+    try:
+        blocks = (load or storage.load_blocks)()
+    except storage.BlocksFileError as e:
+        return {**blocks_response({}, thumb_mtime), "error": str(e)}
+    return blocks_response(blocks, thumb_mtime)

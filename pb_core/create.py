@@ -2,7 +2,7 @@
 
 import random
 
-from . import parser
+from . import parser, storage
 
 
 def build_new_block(blocks, name, category, text):
@@ -33,3 +33,18 @@ def build_new_block(blocks, name, category, text):
     except parser.BlockCycleError as e:
         return None, f"Not saved: {e}"
     return candidate, None
+
+
+def create_response(name, category, text):
+    """Body of POST /promptblocks/create: load blocks.json, build_new_block, save (backup first, section 12).
+    {"ok": True, "name", "token"} or {"ok": False, "error"}. An unreadable blocks.json (storage.BlocksFileError,
+    section 49 A) is an error answer and nothing is written."""
+    try:
+        new_blocks, err = build_new_block(storage.load_blocks(), name, category, text)
+        if err:
+            return {"ok": False, "error": err}
+        storage.save_blocks(new_blocks)
+    except storage.BlocksFileError as e:
+        return {"ok": False, "error": str(e)}
+    n = name.strip()
+    return {"ok": True, "name": n, "token": parser.BLOCK_SYMBOL + n}

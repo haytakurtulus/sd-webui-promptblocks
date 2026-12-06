@@ -27,6 +27,9 @@
         dataListeners.push(fn);
     }
 
+    // Section 49 A: the last "error" of /promptblocks/blocks (an unreadable blocks.json), logged once per change.
+    let lastDataError = null;
+
     async function loadData() {
         try {
             const res = await fetch("/promptblocks/blocks");
@@ -37,6 +40,10 @@
             console.error("[PromptBlocks] could not load blocks:", err);
             return false;
         }
+        // An unreadable blocks.json still gives the normal shape with no blocks (empty popup) plus "error".
+        const dataError = (pb.data && pb.data.error) || null;
+        if (dataError && dataError !== lastDataError) console.warn("[PromptBlocks] " + dataError);
+        lastDataError = dataError;
         const B = pbEscape(pb.data.block_symbol);
         const C = pbEscape(pb.data.category_symbol);
         const S = pbEscape(pb.data.sub_separator || ".");

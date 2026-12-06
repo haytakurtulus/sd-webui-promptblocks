@@ -156,7 +156,9 @@ def read(*parts):
 
 
 def test_route_uses_the_pure_function():
-    assert "return api.blocks_response(storage.load_blocks())" in read("scripts", "promptblocks.py")
+    # Section 49 A: api.blocks_body = blocks_response(load_blocks()) plus the unreadable-file error answer.
+    assert "return api.blocks_body()" in read("scripts", "promptblocks.py")
+    assert "return blocks_response(blocks, thumb_mtime)" in read("pb_core", "api.py")
 
 
 def test_panel_in_the_sidebar_below_the_bulk_buttons():
