@@ -6,7 +6,7 @@ groups.py; no event listener is attached here (see wiring.py).
 """
 import gradio as gr
 
-from .. import adetailer, browser, bulk, storage, subrows, subs
+from .. import adetailer, browser, bulk, lora_draft, storage, subrows, subs
 from .common import (MODE_CHOICES, N_SUBS, block_names, browser_gallery, category_names, rows_to_values,
                      slot_choices)
 from .groups import AD_TEXTS
@@ -88,6 +88,10 @@ def _states(c):
     # Form generation (see common._GEN): the server's value; its browser-side copy (form_gen_seen) is a
     # hidden Textbox created in _footer.
     c.add("form_gen", gr.State("0"))
+    # Section 47: the drafted Name while the form holds an unsaved draft of "Put into form", else None. Server-side
+    # truth for "switching away is refused" (the banner is only its JS picture): set by fromlora.on_put, cleared
+    # by every form load (FORM_OUTPUTS: switch, Reload, Delete, Restore) and by a successful Save.
+    c.add("lora_draft", gr.State(None))
 
 
 def _action_bar(c, blocks):
@@ -137,6 +141,9 @@ def _browser_column(c, blocks, initial_browser):
 
 def _form_column(c, blocks):
     with gr.Column(scale=4, elem_id="pb_left"):
+        # Section 47: "⚙ Draft from LoRA ..." marker of a form filled by "Put into form" (fromlora.on_put). The
+        # JS hides it once the form is saved or replaced (a "clean" form signal); empty = takes no room.
+        c.add("draft_banner", gr.HTML("", elem_id="pb_draft_banner"))
         with gr.Group(elem_id="pb_block_group"):
             with gr.Row():
                 c.add("name", gr.Textbox(label="Name", elem_id="pb_name"))
@@ -253,6 +260,7 @@ def _right_column(c, blocks):
         c.add("thumb", gr.Image(label="Thumbnail", type="pil", height=200,
                                 sources=["upload", "clipboard"], elem_id="pb_thumb"))
         c.add("use_last_btn", gr.Button("Use last generated image", elem_id="pb_use_last_btn"))
+        _from_lora(c, blocks)
         with gr.Accordion("More actions", open=False, elem_id="pb_manage"):
             c.add("duplicate_btn", gr.Button("Duplicate", elem_id="pb_duplicate_btn"))
             gr.Markdown("Duplicate copies the form under a new name; Save creates the copy.",
@@ -298,6 +306,23 @@ def _right_column(c, blocks):
                         "Text, ignored values and thumbnails without a block. Read-only: nothing is "
                         "changed. The report opens below the columns.",
                         elem_classes=["pb-hintline"])
+
+
+def _from_lora(c, blocks):
+    # Section 47 step 2: draft a new block from a LoRA file. The folder comes from lora_draft.set_source
+    # (scripts/promptblocks.py); the list is built here once and again on its ↻ / the tab's Refresh.
+    root = lora_draft.source_root()
+    choices = lora_draft.current_choices(blocks) if root else []
+    with gr.Accordion("Create from LoRA", open=False, elem_id="pb_from_lora"):
+        with gr.Row(elem_id="pb_lora_pick_row", equal_height=True):
+            c.add("lora_pick", gr.Dropdown(label="LoRA", choices=choices, value=None, interactive=True,
+                                           filterable=True, scale=4, elem_id="pb_lora_pick"))
+            c.add("lora_refresh_btn", gr.Button("↻", scale=0, min_width=44, elem_id="pb_lora_refresh_btn",
+                                                elem_classes=["pb-icon-btn"]))
+        c.add("lora_preview", gr.HTML(lora_draft.preview_placeholder(root, len(choices)), elem_id="pb_lora_preview"))
+        c.add("lora_put_btn", gr.Button("Put into form", elem_id="pb_lora_put_btn"))
+        gr.Markdown("Fills the form with a NEW block drafted from the LoRA (a changed form is saved first, as with "
+                    "New). Nothing is saved until you press Save.", elem_classes=["pb-hintline"])
 
 
 def _footer(c):

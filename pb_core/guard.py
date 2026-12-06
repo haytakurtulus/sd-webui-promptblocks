@@ -132,14 +132,31 @@ def is_modified(blocks, loaded, values, thumb_touched=False, count=subrows.ROW_C
     return is_dirty(block_snapshot(blocks, loaded, count), values, thumb_touched, count)
 
 
-def switch_action(stale, modified, save_error):
-    """What a block switch (tile, dropdown pick, New) does (section 26):
+def switch_action(stale, modified, save_error, draft=False):
+    """What a block switch (tile, dropdown pick, New, Put into form) does (section 26):
     "load" (the form is not modified, or it is stale: it was replaced after the event was triggered, so
     the values sent with the event are not the form on screen and must not be saved), "save" (modified
-    and valid: save it, then load / blank) or "refuse" (modified and invalid: keep the form)."""
+    and valid: save it, then load / blank) or "refuse" (modified and invalid: keep the form).
+    Section 47 (user decision): while the form holds an unsaved LoRA draft (`draft` truthy: the server-side
+    draft state set by "Put into form"), every switch is "draft": refused, nothing written, whatever the
+    form looks like (also stale: the draft on screen is never auto-saved or dropped by a switch)."""
+    if draft:
+        return "draft"
     if stale or not modified:
         return "load"
     return "refuse" if save_error else "save"
+
+
+def draft_refusal_message(form_name, draft_name=None):
+    """Status text of a switch refused because the form holds an unsaved LoRA draft (section 47). The name is
+    the form's current Name (the user may have edited it), else the drafted one; quoted like other status
+    names (`x`, backticks removed so the quote cannot break)."""
+    name = form_name.strip() if isinstance(form_name, str) else ""
+    if not name:
+        name = draft_name.strip() if isinstance(draft_name, str) else ""
+    name = name.replace("`", "")
+    shown = f" `{name}`" if name else ""
+    return f"⚠ Unsaved LoRA draft{shown}: press Save to keep it, or Reload to discard it."
 
 
 def refusal_message(error):

@@ -155,6 +155,25 @@ def lora_resolver():
     return lora_info.forge_resolver(available, aliases, getattr(net, "forbidden_network_aliases", {}))
 
 
+def lora_root():
+    # Section 47: Forge's LoRA folder (--lora-dir, added by the built-in Lora extension's preload.py).
+    return getattr(shared.cmd_opts, "lora_dir", None)
+
+
+def lora_aliases():
+    # Section 47: {file stem: alias} from Forge's in-memory networks table (same source as lora_resolver);
+    # {} without the Lora extension. Read at call time: Forge rebuilds the table on a LoRA rescan.
+    available = getattr(sys.modules.get("networks"), "available_networks", None)
+    if not isinstance(available, dict):
+        return {}
+    return {name: getattr(entry, "alias", None) for name, entry in list(available.items())}
+
+
+# "Create from LoRA" in the management tab gets the folder and the aliases through this injection point
+# (pb_core stays free of WebUI imports).
+ui.set_lora_source(lora_root, lora_aliases)
+
+
 def on_app_started(demo, app):
     @app.get("/promptblocks/blocks")
     def get_blocks():

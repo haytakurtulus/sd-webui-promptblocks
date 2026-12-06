@@ -119,7 +119,11 @@ def hint_values(values, blocks):
 def load_values(blocks, name):
     # (FORM_INPUTS values, HINT_OUTPUTS values) of block `name` (blank form if it does not exist); the
     # category and slot dropdowns get fresh choices with their value (the data may have a new one).
-    plain = subrows.form_values(subrows.block_form(blocks, name), with_chance=True)
+    return form_values_for(blocks, subrows.form_values(subrows.block_form(blocks, name), with_chance=True))
+
+
+def form_values_for(blocks, plain):
+    # load_values for any flat form values `plain` (FORM_INPUTS layout), e.g. a LoRA draft (section 47).
     f = form_fields(plain)
     f["category"] = gr.update(choices=category_names(blocks), value=f["category"])
     slots = subrows.slot_choices(blocks)

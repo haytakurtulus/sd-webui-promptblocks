@@ -7,12 +7,13 @@ the progress overlay (common.BACKGROUND). The ORDER of the listeners below is pa
 (Gradio numbers them in this order); keep it.
 """
 from .. import subs
-from . import fields, form, refresh, sidebar, tools
+from . import fields, form, fromlora, refresh, sidebar, tools
 from .common import BACKGROUND, QUEUE, chance_preview
 from .groups import (BANS_HINT_INPUTS, BROWSER_INPUTS, BROWSER_OUTPUTS, BULK_ACTIVE_INPUTS, BULK_ACTIVE_OUTPUTS,
                      CAT_RENAME_INPUTS, CAT_RENAME_OUTPUTS, CATEGORIES_OUTPUTS, CATEGORY_CHANGED_INPUTS,
                      CATEGORY_CHANGED_OUTPUTS, CHANCE_INPUTS, DELETE_INPUTS, DOWN_BTNS, DUPLICATE_OUTPUTS,
                      FORM_OUTPUTS, HEALTH_OUTPUTS, HINT_INPUTS, HINT_OUTPUTS, LORA_ALL_INPUTS, LORA_ALL_OUTPUTS, LORA_FORM_INPUTS, LORA_FORM_OUTPUTS,
+                     LORA_LIST_OUTPUTS, LORA_PUT_INPUTS, LORA_PUT_OUTPUTS, REFRESH_BTN_OUTPUTS,
                      PICK_INPUTS, RENAME_INPUTS, RENAME_OUTPUTS, RESTORE_INPUTS, RESTORE_OUTPUTS, SAVE_INPUTS,
                      SAVE_OUTPUTS, SLOT_DROPDOWNS, SUB_ALL_BTNS, SUB_ALL_INPUTS, SUB_ALL_OUTPUTS, SUB_COMPONENTS,
                      SUB_MODES_INPUTS, SUB_MODES_OUTPUTS, SUB_SLOTS, SWITCH_INPUTS, SWITCH_OUTPUTS,
@@ -71,7 +72,8 @@ def wire(c):
     _after_data_change(c, c.rename_btn.click(tools.on_rename, inputs=p(RENAME_INPUTS), outputs=p(RENAME_OUTPUTS),
                                              **QUEUE),
                        choices=False)
-    _after_data_change(c, c.refresh_btn.click(refresh.on_refresh, outputs=c.picker, **QUEUE), hints=True)
+    _after_data_change(c, c.refresh_btn.click(refresh.on_refresh, inputs=c.lora_pick, outputs=p(REFRESH_BTN_OUTPUTS),
+                                              **QUEUE), hints=True)
     _after_data_change(c, c.restore_btn.click(tools.on_restore, inputs=p(RESTORE_INPUTS),
                                               outputs=p(RESTORE_OUTPUTS), **QUEUE))
     c.lora_form_btn.click(tools.on_lora_form, inputs=p(LORA_FORM_INPUTS), outputs=p(LORA_FORM_OUTPUTS), **QUEUE)
@@ -105,3 +107,10 @@ def wire(c):
                               **QUEUE)
     # Bans hint while typing (section 38), added last so the listeners above keep their numbers.
     c.bans.input(fields.on_bans_input, inputs=p(BANS_HINT_INPUTS), outputs=c.bans_hint, **BACKGROUND)
+    # Create from LoRA (section 47 step 2), added last so the listeners above keep their numbers. Picking a LoRA
+    # (input: user selections only) shows its preview and changes nothing else; "Put into form" is a block
+    # switch like New (same switch core, no progress overlay, no follow-up chain: an auto-save brings its
+    # refreshes in the same response).
+    c.lora_pick.input(fromlora.on_select, inputs=c.lora_pick, outputs=c.lora_preview, **QUEUE)
+    c.lora_refresh_btn.click(fromlora.on_list_refresh, inputs=c.lora_pick, outputs=p(LORA_LIST_OUTPUTS), **QUEUE)
+    c.lora_put_btn.click(fromlora.on_put, inputs=p(LORA_PUT_INPUTS), outputs=p(LORA_PUT_OUTPUTS), **BACKGROUND)

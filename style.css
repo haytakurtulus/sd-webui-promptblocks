@@ -818,3 +818,69 @@
 #pb_lora_links button.pb-lora-missing .pb-lora-mark {
     text-decoration: none;
 }
+
+/* Section 47: "Create from LoRA". The draft banner over the form: shown only while a banner element that the
+   JS has not marked done is inside (empty = takes no room). */
+#pb_draft_banner:not(:has(.pb-draft-banner:not(.pb-draft-done))) {
+    display: none;
+}
+#pb_draft_banner .pb-draft-banner {
+    padding: 6px 10px;
+    border: 1px solid var(--color-accent, #f97316);
+    border-left-width: 4px;
+    border-radius: var(--radius-md, 6px);
+    background: var(--color-accent-soft, rgba(249, 115, 22, 0.12));
+    color: var(--body-text-color, inherit);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+#pb_draft_banner .pb-draft-banner.pb-draft-done {
+    display: none;
+}
+#pb_lora_preview .pb-lora-preview-msg {
+    opacity: 0.75;
+    font-size: var(--text-sm, 12px);
+    overflow-wrap: anywhere;
+}
+#pb_lora_preview .pb-lp-error {
+    opacity: 1;
+    color: var(--color-red-500, #ef4444);
+}
+#pb_lora_preview .pb-lora-preview {
+    font-size: var(--text-sm, 12px);
+    overflow-wrap: anywhere;
+}
+#pb_lora_preview .pb-lp-image {
+    display: block;
+    max-width: 100%;
+    max-height: 192px;
+    margin: 0 auto 6px;
+    border-radius: var(--radius-md, 6px);
+}
+#pb_lora_preview .pb-lp-file {
+    font-weight: 600;
+    margin-bottom: 4px;
+}
+#pb_lora_preview .pb-lp-row {
+    margin: 2px 0;
+}
+#pb_lora_preview .pb-lp-label {
+    opacity: 0.75;
+}
+#pb_lora_preview pre.pb-lp-text {
+    margin: 2px 0 6px;
+    padding: 6px 8px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 180px;
+    overflow: auto;
+    font-size: var(--text-sm, 12px);
+}
+#pb_lora_preview ul.pb-lp-notes {
+    margin: 4px 0 0;
+    padding-left: 0;
+    list-style: none;
+}
+#pb_lora_preview ul.pb-lp-notes li {
+    margin: 2px 0;
+}

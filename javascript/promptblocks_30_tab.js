@@ -1,8 +1,8 @@
 // PromptBlocks management tab helpers: Ctrl+S / Ctrl+Enter, tooltips, toast, "modified" marker, loaded-tile
 // highlight (design notes section 29), sub-block row classes by mode (section 37 C), dimmed inactive tiles and
 // tile hover summaries (section 40; the summaries use PB.core's block data when it is there, nothing else
-// needs the other files), Civitai buttons under the LoRA field (section 48); promptblocks_90_boot.js
-// registers the shortcut and calls setupManagementTab().
+// needs the other files), Civitai buttons under the LoRA field (section 48), the "Draft from LoRA" banner
+// (section 47); promptblocks_90_boot.js registers the shortcut and calls setupManagementTab().
 (() => {
     const PB = window.PromptBlocks = window.PromptBlocks || {};
 
@@ -477,6 +477,36 @@
         refresh(true);
     }
 
+    // ---------- Management tab: "Draft from LoRA" banner (design notes section 47) ----------
+    // "Put into form" writes a new .pb-draft-banner element (a new data-pb-draft serial each time) into
+    // #pb_draft_banner together with a "dirty" form signal. The banner must stay until the form is saved or
+    // replaced (another block, New, Reload, Delete, Restore): exactly the "clean N" signals, so the first one
+    // after it hides the element (class pb-draft-done; style.css hides the box while no banner is shown). A
+    // refused switch or a failed Save sends no signal, so the banner stays with the kept form.
+
+    function setupDraftBanner() {
+        const box = gradioApp().querySelector("#pb_draft_banner");
+        const signal = gradioApp().querySelector("#pb_form_epoch");
+        if (!box || !signal) {
+            console.warn("[PromptBlocks] draft banner / form signal not found; the draft banner is not hidden");
+            return;
+        }
+        const signalValue = () => {
+            const span = signal.querySelector("[data-pb-form]");
+            return span ? (span.getAttribute("data-pb-form") || "").trim() : "";
+        };
+        let last = signalValue();
+        new MutationObserver(() => {
+            const text = signalValue();
+            if (!text || text === last) return;
+            last = text;
+            if (text.split(/\s+/)[0] !== "clean") return;
+            for (const el of box.querySelectorAll(".pb-draft-banner")) el.classList.add("pb-draft-done");
+        }).observe(signal, {
+            childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["data-pb-form"],
+        });
+    }
+
     function setupManagementTab() {
         const tips = {
             pb_save_btn: "Save (Ctrl+S or Ctrl+Enter inside this tab)",
@@ -487,6 +517,8 @@
             pb_subs_all_include: "Set every filled sub-block row of this form to Include (press Save to keep it)",
             pb_subs_all_exclude: "Set every filled sub-block row of this form to Exclude (press Save to keep it)",
             pb_subs_all_random: "Set every filled sub-block row of this form to Random (press Save to keep it)",
+            pb_lora_refresh_btn: "Refresh the LoRA list (new files, used marks)",
+            pb_lora_put_btn: "Fill the form with a new block drafted from this LoRA (a changed form is saved first, like New)",
         };
         for (const [id, tip] of Object.entries(tips)) {
             const el = gradioApp().querySelector(`#${id}`);
@@ -499,6 +531,7 @@
         setupSubRowClasses();
         setupLoadedHighlight();
         setupLoraLinks();
+        setupDraftBanner();
     }
 
     PB.tab = { onSaveShortcut, setupManagementTab };

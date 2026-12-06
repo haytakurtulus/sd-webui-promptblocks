@@ -8,6 +8,7 @@ Where things are:
   fields.py     in-form reactions that save nothing (row moves, thumbnail, hint and chance lines)
   sidebar.py    block browser: search / filter, Enable shown / Disable shown
   tools.py      "More actions": Duplicate, Rename, Delete, Rename category, Restore, LoRA moves, Health
+  fromlora.py   "Create from LoRA" (section 47): LoRA preview, "Put into form" (via form.switch)
   refresh.py    list / choices refreshes after saved data changed
   common.py     queue settings, form signal / generation counters, out(), small shared helpers
   help_text.py  the "How it works" text
@@ -26,3 +27,10 @@ def build_tab():
         c = layout.build()
         wiring.wire(c)
     return tab
+
+
+def set_lora_source(root=None, aliases=None):
+    """Section 47: the LoRA folder and Forge's {stem: alias} table (values or callables, read at call time) for
+    "Create from LoRA". Call before build_tab(); see pb_core.lora_draft.set_source."""
+    from .. import lora_draft
+    lora_draft.set_source(root, aliases)

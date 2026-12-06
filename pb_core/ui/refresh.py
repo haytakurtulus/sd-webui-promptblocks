@@ -5,7 +5,7 @@ on_* handlers are the chained steps of wiring.after_data_change and the ↻ butt
 """
 import gradio as gr
 
-from .. import bans, guard, storage, suggest
+from .. import bans, guard, lora_draft, storage, suggest
 from .common import block_names, browser_values, category_names, keep_or_clear, slot_choices
 from .groups import SLOT_DROPDOWNS
 
@@ -19,9 +19,21 @@ def data_refresh(blocks, search_text, cat, cur_from, cur_backup):
             keep_or_clear(category_names(blocks), cur_from), on_backups_changed(cur_backup))
 
 
-def on_refresh():
-    # ↻ button, output picker: fresh block names (hand-edited data); the rest is chained.
-    return gr.update(choices=block_names(storage.load_blocks()))
+def on_refresh(lora_current):
+    # ↻ button, outputs REFRESH_BTN_OUTPUTS (input: the Create from LoRA dropdown's value): fresh block names
+    # (hand-edited data) and fresh LoRA choices (section 47: new files, used marks); the rest is chained.
+    return (gr.update(choices=block_names(storage.load_blocks())), *lora_list_values(lora_current))
+
+
+def lora_list_values(current):
+    # Values for LORA_LIST_OUTPUTS (Create from LoRA, section 47): fresh choices (used marks from the saved
+    # blocks); the value is kept while that LoRA is still listed (its preview too), else both are cleared.
+    root = lora_draft.source_root()
+    choices = lora_draft.current_choices(storage.load_blocks()) if root else []
+    values = [v for _, v in choices]
+    if current is not None and current in values:
+        return gr.update(choices=choices), gr.update()
+    return gr.update(choices=choices, value=None), lora_draft.preview_placeholder(root, len(choices))
 
 
 def on_hints(seen_gen, cur_gen, c, bs, n, banned, *row_slots):

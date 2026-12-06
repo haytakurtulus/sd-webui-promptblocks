@@ -94,48 +94,80 @@ if os.environ.get("PB_SLOW_SAVE"):
 from pb_core import ui  # noqa: E402
 
 LORA_DIR = os.path.join(SCRATCH, "loras")
-# Fake LoRA files for the Civitai buttons (section 48): stem -> (ss_output_name alias or None, civitai.info
-# content: a dict, raw bytes, or None = no file). Names used by the scenario_lora_links blocks.
+# Fake LoRA files for the Civitai buttons (section 48) and "Create from LoRA" (section 47): relative path without
+# ".safetensors" -> (ss_output_name alias or None, civitai.info content: a dict, raw bytes, or None = no file).
+# The first five are the names used by the scenario_lora_links blocks.
 FAKE_LORAS = {
     "saber_v2": (None, {"modelId": 111, "id": 222, "model": {"name": "Saber"}}),
     "style_ink": ("InkAlias", {"modelId": 333, "id": 444}),
     "plain lora & co #1": (None, None),
     "broken_info": (None, b"{not json"),
     "zero_ids": (None, {"modelId": 0, "id": 5}),
+    # Section 47 (scenario_from_lora): a character with two trigger entries, Forge metadata and a preview image; a
+    # stem that exists twice; a file name that looks like HTML (Windows forbids < > in names, so entities).
+    "chars/hero_x": (None, {"modelId": 555, "id": 666, "baseModel": "Illustrious",
+                            "model": {"name": "Hero X", "type": "LORA", "tags": ["character"]},
+                            "trainedWords": ["hero x, red hair", "school uniform, red hair"]}),
+    "chars/twin": (None, None),
+    "styles/twin": (None, None),
+    "&lt;i&gt;x&lt;i&gt; & 'q'": (None, {"model": {"name": "&lt;b&gt;Bold&lt;/b&gt;", "tags": ["style"]},
+                                          "trainedWords": ["&lt;u&gt;ink&lt;/u&gt;"]}),
 }
+# Extra sidecar files of some fake LoRAs: Forge's user metadata (<stem>.json) and a preview image (size, colour).
+FAKE_LORA_JSON = {"chars/hero_x": {"preferred weight": 0.7, "activation text": ""}}
+FAKE_LORA_PREVIEW = {"chars/hero_x": ((300, 450), (40, 170, 90))}
 
 
 def _fake_loras():
-    """Write the fake LoRA folder (always fresh) and index it like Forge's networks.process_network_files:
-    (available {stem: path}, aliases {stem and alias: path}, forbidden {lower-case alias: 1})."""
+    """Write the fake LoRA folder (always fresh) and index it like Forge's networks.process_network_files
+    (every file below the folder): (available {stem: path}, aliases {stem and alias: path}, forbidden
+    {lower-case alias: 1})."""
     import struct
+    from PIL import Image
     from pb_core import lora_info
     devenv.wipe_scratch_dir(LORA_DIR)
-    for stem, (alias, info) in FAKE_LORAS.items():
+    for rel, (alias, info) in FAKE_LORAS.items():
+        base = os.path.join(LORA_DIR, *rel.split("/"))
+        os.makedirs(os.path.dirname(base), exist_ok=True)
         header = {"w": {"dtype": "F16", "shape": [1], "data_offsets": [0, 2]}}
         if alias:
             header["__metadata__"] = {"ss_output_name": alias}
         data = json.dumps(header).encode("utf-8")
-        with open(os.path.join(LORA_DIR, stem + ".safetensors"), "wb") as f:
+        with open(base + ".safetensors", "wb") as f:
             f.write(struct.pack("<Q", len(data)) + data + b"\x00\x00")
         if info is not None:
-            with open(os.path.join(LORA_DIR, stem + ".civitai.info"), "wb") as f:
+            with open(base + ".civitai.info", "wb") as f:
                 f.write(info if isinstance(info, bytes) else json.dumps(info).encode("utf-8"))
+        if rel in FAKE_LORA_JSON:
+            with open(base + ".json", "w", encoding="utf-8") as f:
+                json.dump(FAKE_LORA_JSON[rel], f)
+        if rel in FAKE_LORA_PREVIEW:
+            size, colour = FAKE_LORA_PREVIEW[rel]
+            Image.new("RGB", size, colour).save(base + ".preview.png")
     available, aliases, forbidden = {}, {}, {"none": 1, "Addams": 1}
-    for fn in sorted(os.listdir(LORA_DIR)):
-        stem, ext = os.path.splitext(fn)
-        if ext.lower() not in (".pt", ".ckpt", ".safetensors"):
-            continue
-        path = os.path.join(LORA_DIR, fn)
-        meta, _ = lora_info.read_header(path)
-        alias = (meta or {}).get("ss_output_name") or stem
-        available[stem] = path
-        if alias in aliases:
-            forbidden[alias.lower()] = 1
-        aliases[stem] = path
-        aliases[alias] = path
+    for dirpath, _, filenames in sorted(os.walk(LORA_DIR)):
+        for fn in sorted(filenames):
+            stem, ext = os.path.splitext(fn)
+            if ext.lower() not in (".pt", ".ckpt", ".safetensors"):
+                continue
+            path = os.path.join(dirpath, fn)
+            meta, _ = lora_info.read_header(path)
+            alias = (meta or {}).get("ss_output_name") or stem
+            available[stem] = path
+            if alias in aliases:
+                forbidden[alias.lower()] = 1
+            aliases[stem] = path
+            aliases[alias] = path
     return available, aliases, forbidden
 
+
+# No Forge here, so no networks tables and no --lora-dir: the fake folder, indexed the way Forge does, is handed
+# to the real code (section 48 route below, section 47 through the tab's injection point).
+_LORA_TABLES = _fake_loras()
+# {stem: alias} as scripts/promptblocks.py lora_aliases() builds it from Forge's available_networks.
+_LORA_ALIASES = {stem: next((a for a, path in _LORA_TABLES[1].items() if path == p and a != stem), stem)
+                 for stem, p in _LORA_TABLES[0].items()}
+ui.set_lora_source(LORA_DIR, _LORA_ALIASES)
 
 _assert_scratch()
 
@@ -311,8 +343,6 @@ if __name__ == "__main__":
 
     class LoraLinksRequest(BaseModel):
         names: list = []
-
-    _LORA_TABLES = _fake_loras()
 
     @demo.app.post("/promptblocks/lora_links")
     def lora_links(req: LoraLinksRequest):
