@@ -27,6 +27,12 @@ def on_refresh(lora_current, show_dismissed=False):
             + inbox_values(show_dismissed, scan=True)[0])
 
 
+def ask_again_visible(data):
+    # Section 47 step 3b: "Ask the first-scan question again" only after the question was answered and while at
+    # least one LoRA is "ignored" (the "only new" answer), i.e. while there is something to undo.
+    return bool(data["root"]) and not data["baseline_needed"] and data["view"].get("ignored", 0) > 0
+
+
 def inbox_values(show_dismissed, scan=False):
     # (values for INBOX_OUTPUTS, error or None) of the LoRA draft inbox (section 47 step 3; pure part:
     # lora_inbox.current). `scan`: look for new LoRA files first (Forge start, Refresh, the accordion's ↻).
@@ -43,7 +49,8 @@ def inbox_values(show_dismissed, scan=False):
     values = (gr.update(visible=data["baseline_needed"]), lora_inbox.question_html(data["unclaimed"]),
               gr.update(visible=bool(data["root"]) and not data["baseline_needed"]),
               lora_inbox.note_html(v, tiles, len(v["drafts"])), galleries[0], galleries[1],
-              gr.update(visible=show), galleries[2], {g: [t["rel"] for t in tiles[g]] for g in lora_inbox.GROUPS})
+              gr.update(visible=show), galleries[2], {g: [t["rel"] for t in tiles[g]] for g in lora_inbox.GROUPS},
+              gr.update(visible=ask_again_visible(data)))
     assert len(values) == len(INBOX_OUTPUTS)
     return values, data["error"]
 

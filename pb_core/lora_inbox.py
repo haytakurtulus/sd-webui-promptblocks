@@ -124,9 +124,12 @@ def _listing(listing):
     return result
 
 
-def unclaimed(listing):
-    """Listed LoRAs that no block uses (stem or alias), in the listing's order."""
-    return [rel for rel, used in _listing(listing).items() if not used]
+def unclaimed(listing, store=None):
+    """Listed LoRAs that no block uses (stem or alias), in the listing's order; with `store`, only those that have
+    no entry in it yet (after "Ask the first-scan question again" the waiting / dismissed ones are kept, section 47
+    step 3b, and are not asked about again)."""
+    known = normalize(store)["entries"] if store is not None else {}
+    return [rel for rel, used in _listing(listing).items() if not used and rel not in known]
 
 
 def lora_file(root, rel):
@@ -163,7 +166,7 @@ def scan(store, listing, folder_ok=True, now=None):
     store = _copy(store)
     paths = _listing(listing)
     if not store["baseline_done"]:
-        if folder_ok is True and not any(not used for used in paths.values()):
+        if folder_ok is True and not unclaimed(listing, store):
             store["baseline_done"] = True
             return store, True
         return store, False
@@ -186,12 +189,26 @@ def choose_baseline(store, listing, add_all, now=None):
     seen = now if isinstance(now, str) else now_text()
     state = "waiting" if add_all is True else "ignored"
     n = 0
-    for rel in unclaimed(listing):
+    for rel in unclaimed(listing, store):
         if rel not in store["entries"]:
             store["entries"][rel] = {"state": state, "seen": seen}
             n += 1
     store["baseline_done"] = True
     return store, n, True
+
+
+def ask_again(store):
+    """Section 47 step 3b, "Ask the first-scan question again": every "ignored" entry is removed and the first-scan
+    choice is reset, so the next scan / view asks again (about every unclaimed LoRA without an entry). "waiting" and
+    "dismissed" entries are kept. Nothing ignored -> no change. Returns (store, number removed, changed)."""
+    store = _copy(store)
+    ignored = [rel for rel, e in store["entries"].items() if e["state"] == "ignored"]
+    if not ignored:
+        return store, 0, False
+    for rel in ignored:
+        del store["entries"][rel]
+    store["baseline_done"] = False
+    return store, len(ignored), True
 
 
 def dismiss(store, rels):
@@ -224,14 +241,16 @@ def _ordered(store, rels):
 
 
 def view(store, listing, root):
-    """What the inbox shows: {"baseline_needed", "unclaimed" (number of unclaimed LoRAs, for the question),
-    "drafts" (waiting, with .civitai.info), "noinfo" (waiting, without it), "dismissed"}, each list newest first,
-    then by path. Only listed (existing) files that no block uses appear. Never raises."""
+    """What the inbox shows: {"baseline_needed", "unclaimed" (number of unclaimed LoRAs without an entry, for the
+    question), "drafts" (waiting, with .civitai.info), "noinfo" (waiting, without it), "dismissed"}, each list newest
+    first, then by path, and "ignored" (number of ignored entries: the "ask again" button, section 47 step 3b).
+    Only listed (existing) files that no block uses appear. Never raises."""
     store = normalize(store)
     paths = _listing(listing)
-    free = [rel for rel, used in paths.items() if not used]
+    free = unclaimed(listing, store)
     result = {"baseline_needed": not store["baseline_done"] and bool(free), "unclaimed": len(free),
-              "drafts": [], "noinfo": [], "dismissed": []}
+              "drafts": [], "noinfo": [], "dismissed": [],
+              "ignored": sum(1 for e in store["entries"].values() if e["state"] == "ignored")}
     if not store["baseline_done"]:
         return result
     for rel, entry in store["entries"].items():
@@ -419,7 +438,7 @@ def current(show_dismissed=False, scan_now=False):
     only with show_dismissed, dismissed; the others []), "error" (None or a short English text)}.
     scan_now: scan first (lora_drafts.json is written only when the scan changed something). Without a folder
     nothing is read or written. Never raises."""
-    data = {"root": None, "baseline_needed": False, "unclaimed": 0, "view": {g: [] for g in GROUPS},
+    data = {"root": None, "baseline_needed": False, "unclaimed": 0, "view": {**{g: [] for g in GROUPS}, "ignored": 0},
             "tiles": {g: [] for g in GROUPS}, "error": None}
     try:
         root = lora_draft.source_root()
@@ -507,6 +526,16 @@ def baseline_message(add_all, n):
         return "%s added to the drafts." % plural(n, "LoRA")
     return "OK: only LoRA files added from now on become drafts (%s left out; still in the LoRA list)." % plural(
         n, "LoRA")
+
+
+ASK_AGAIN_LABEL = "Ask the first-scan question again"
+
+
+def ask_again_message(n):
+    if n:
+        return ("The first-scan question is back (%s no longer left out): choose an answer above the LoRA list."
+                % plural(n, "LoRA"))
+    return "⚠ No LoRAs were left out by the first-scan answer; nothing to ask again."
 
 
 def dismiss_message(rel, n):

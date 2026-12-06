@@ -41,6 +41,19 @@ def make_baseline(add_all):
     return on_baseline
 
 
+def on_ask_again(show_dismissed):
+    # "Ask the first-scan question again" (section 47 step 3b, INBOX_ACTION_OUTPUTS): the ignored entries are
+    # removed and the choice reset, then a scan shows the question with the current count. No confirm: the
+    # question itself is the confirm.
+    store, n, changed = lora_inbox.ask_again(lora_inbox.load())
+    if not changed:
+        values, _ = inbox_values(show_dismissed)
+        return (lora_inbox.ask_again_message(0),) + values
+    error = lora_inbox.save(store)
+    values, _ = inbox_values(show_dismissed, scan=True)
+    return (("⚠ " + error) if error else lora_inbox.ask_again_message(n),) + values
+
+
 def on_dismiss(rel, show_dismissed):
     # Dismiss: the LoRA selected in the dropdown (a tile click selects it), if it is a waiting draft.
     store, n = lora_inbox.dismiss(lora_inbox.load(), rel)

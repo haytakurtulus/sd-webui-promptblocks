@@ -148,3 +148,6 @@ def _wire_inbox(c, inbox_after):
     c.lora_show_dismissed.input(inbox.on_view, inputs=c.lora_show_dismissed, outputs=p(INBOX_OUTPUTS), **BACKGROUND)
     for dep in inbox_after:
         _then(dep, inbox.on_view, c.lora_show_dismissed, p(INBOX_OUTPUTS))
+    # "Ask the first-scan question again" (section 47 step 3b), added last so the listeners above keep their numbers.
+    c.lora_ask_again_btn.click(inbox.on_ask_again, inputs=c.lora_show_dismissed, outputs=p(INBOX_ACTION_OUTPUTS),
+                               **QUEUE)

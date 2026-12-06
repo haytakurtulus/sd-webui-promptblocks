@@ -37,7 +37,7 @@ const btn = document.querySelector('#tab_promptblocks_tab-button');
 const note = document.querySelector('#pb_lora_inbox_note');
 return {ask: vis('#pb_lora_inbox_question'),
         question: (document.querySelector('#pb_lora_inbox_question') || {}).innerText || '',
-        box: vis('#pb_lora_inbox_note'), note: note ? note.innerText.trim() : '',
+        box: vis('#pb_lora_inbox_note'), askAgain: vis('#pb_lora_ask_again_btn'), note: note ? note.innerText.trim() : '',
         drafts: vis('#pb_lora_inbox_gallery') ? tiles('pb_lora_inbox_gallery') : [],
         noinfo: vis('#pb_lora_noinfo_gallery') ? tiles('pb_lora_noinfo_gallery') : [],
         dismissed: vis('#pb_lora_dismissed_gallery') ? tiles('pb_lora_dismissed_gallery') : [],
@@ -118,6 +118,8 @@ async def first_scan_only_new(b):
           and {e["state"] for e in data["entries"].values()} == {"ignored"} and "8 LoRAs left out" in (s["status"] or ""),
           "Q2b the 8 LoRAs are stored as ignored", {"stored": data, "status": s["status"]})
     check(disk() == d0, "Q2c blocks.json untouched by the answer")
+    check(st["askAgain"], "Q2e 'Ask the first-scan question again' shown while LoRAs are ignored", st["askAgain"])
+    await shot(b, "#pb_from_lora", "lora_inbox_ask_again_dark.png")
     check(route()["count"] == 0 and await tab_count_is(b, "PromptBlocks"), "Q2d count 0, plain tab label", route())
 
     # New files appear after the tab's Refresh: one with info (a draft, counted), one without (waiting for info).
@@ -131,6 +133,29 @@ async def first_scan_only_new(b):
           "Q3b tab button shows (1): waiting-for-info LoRAs are not counted", [route(), (await I(b))["tabBtn"]])
     check(st["drafts"][0]["title"] == "new/fresh_one.safetensors\nKind: style", "Q3c tile tooltip: path + kind",
           st["drafts"])
+
+    # Section 47 step 3b: the "only new" answer can be undone. The question comes back with the 8 ignored LoRAs
+    # (the two new files stay waiting and are not asked about); "Add them as drafts" then lists them.
+    await press(b, "#pb_lora_ask_again_btn")
+    st, s = await I(b), await S(b)
+    data = stored() or {}
+    check(st["ask"] and "8 LoRAs have no block yet" in st["question"] and not st["box"] and not st["askAgain"],
+          "R1 Ask again: the question is back with the right count", st)
+    check(data.get("baseline_done") is False and sorted(data.get("entries", {})) == [
+              "new/fresh_one.safetensors", "new/no_info_yet.safetensors"]
+          and "8 LoRAs no longer left out" in (s["status"] or ""),
+          "R1b only the ignored entries are removed, the waiting ones kept", {"stored": data, "status": s["status"]})
+    check(route() == {"count": 0, "baseline_needed": True} and await tab_count_is(b, "PromptBlocks"),
+          "R1c tab button plain while the question is open", route())
+    await press(b, "#pb_lora_inbox_add_all_btn")
+    st = await I(b)
+    drafts = sorted(t["title"].split("\n")[0] for t in st["drafts"])
+    noinfo = sorted(t["title"].split("\n")[0] for t in st["noinfo"])
+    check(not st["ask"] and drafts == sorted(DRAFTS + ["new/fresh_one.safetensors"])
+          and noinfo == sorted(NOINFO + ["new/no_info_yet.safetensors"]) and not st["askAgain"],
+          "R2 'Add them as drafts' after asking again: all drafts listed, link hidden (nothing ignored)", st)
+    check(await tab_count_is(b, "PromptBlocks (6)") and route()["count"] == 6, "R2b tab button (6)",
+          (await I(b))["tabBtn"])
     await check_page_errors(b)
 
 
@@ -145,6 +170,7 @@ async def add_all_flow(b):
     check("5 drafts waiting" in st["note"] and "3 LoRAs waiting for info" in st["note"]
           and await tab_count_is(b, "PromptBlocks (5)") and route()["count"] == 5,
           "A1b note and tab button (5)", [st["note"], route()])
+    check(not st["askAgain"], "A1d no 'Ask again' link when nothing is ignored", st["askAgain"])
     html_tile = st["drafts"][0]
     check(html_tile["cap"] == "LtBGtBoldLtBGt" and html_tile["title"] == HTML_FILE + "\nKind: style" and st["tags"] == 0,
           "A1c HTML-like name / path shown as text (caption, tooltip), nothing interpreted", html_tile)

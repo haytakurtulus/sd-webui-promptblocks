@@ -497,3 +497,73 @@ def test_tile_info_never_raises():
         assert set(t) == {"kind", "stem", "title", "preview"}
     assert li.tile_name(None, None) == "LoraBlock"
     assert li.tile_name({"stem": "hero", "title": ""}, {"Hero": {}}) == "Hero_2"
+
+
+# ---------------------------------------------------------------- ask the first-scan question again (step 3b)
+
+def test_ask_again_removes_only_ignored(root):
+    store = done({"a.safetensors": {"state": "ignored", "seen": "1"},
+                  "b.safetensors": {"state": "waiting", "seen": "2"},
+                  "c.safetensors": {"state": "dismissed", "seen": "3"},
+                  "d.safetensors": {"state": "ignored", "seen": "4"}})
+    new, n, changed = li.ask_again(store)
+    assert (n, changed) == (2, True)
+    assert new["baseline_done"] is False
+    assert new["entries"] == {"b.safetensors": {"state": "waiting", "seen": "2"},
+                              "c.safetensors": {"state": "dismissed", "seen": "3"}}
+    assert store["entries"]["a.safetensors"]["state"] == "ignored"  # the input is not changed
+
+
+def test_ask_again_noop_without_ignored():
+    store = done({"b.safetensors": {"state": "waiting", "seen": "2"}})
+    new, n, changed = li.ask_again(store)
+    assert (n, changed) == (0, False) and new == store
+    new, n, changed = li.ask_again(li.empty())
+    assert (n, changed, new) == (0, False, li.empty())
+
+
+@pytest.mark.parametrize("bad", [None, 5, "x", [], {"entries": None}, {"baseline_done": True, "entries": [1]},
+                                 {"baseline_done": True, "entries": {"a": {"state": "ignored"}, 3: "x"}}])
+def test_ask_again_never_raises(bad):
+    store, n, changed = li.ask_again(bad)
+    assert isinstance(store, dict) and isinstance(n, int) and isinstance(changed, bool)
+
+
+def test_ask_again_full_cycle(root):
+    lst = listing(root, BLOCKS_USING)  # unclaimed: hero, style_ink, noinfo
+    store, _, _ = li.choose_baseline(li.empty(), lst, False, now="t0")
+    assert li.view(store, lst, str(root))["ignored"] == 3
+    # A LoRA dismissed / waiting before asking again stays as it is and is not asked about.
+    write_info(write_lora(root / "later.safetensors"))
+    lst = listing(root, BLOCKS_USING)
+    store, _ = li.scan(store, lst, now="t1")
+    store, _ = li.dismiss(store, "later.safetensors")
+    store, n, changed = li.ask_again(store)
+    assert (n, changed) == (3, True)
+    v = li.view(store, lst, str(root))
+    assert v["baseline_needed"] is True and v["unclaimed"] == 3 and v["ignored"] == 0
+    # A scan does not auto-answer while there is something to ask.
+    again, changed = li.scan(store, lst, folder_ok=True)
+    assert changed is False and again["baseline_done"] is False
+    store, n, _ = li.choose_baseline(store, lst, True, now="t2")
+    assert n == 3 and store["entries"]["later.safetensors"]["state"] == "dismissed"
+    v = li.view(store, lst, str(root))
+    assert v["drafts"] == ["chars/hero.safetensors", "style_ink.safetensors"] and v["noinfo"] == ["noinfo.safetensors"]
+    assert v["dismissed"] == ["later.safetensors"]
+    assert li.count(store, BLOCKS_USING, str(root))["count"] == 2
+
+
+def test_ask_again_with_nothing_left_to_ask(root):
+    # The ignored LoRAs are all used by blocks now: the next scan answers the question by itself.
+    lst = listing(root, BLOCKS_USING)
+    store, _, _ = li.choose_baseline(li.empty(), lst, False, now="t0")
+    store, _, _ = li.ask_again(store)
+    blocks = dict(BLOCKS_USING, **{n: {"category": "C", "text": "x", "lora": "<lora:%s:1>" % n}
+                                   for n in ("hero", "style_ink", "noinfo")})
+    store, changed = li.scan(store, listing(root, blocks), folder_ok=True)
+    assert changed and store["baseline_done"] is True
+
+
+def test_ask_again_texts():
+    assert "21 LoRAs no longer left out" in li.ask_again_message(21)
+    assert li.ask_again_message(0).startswith("⚠")

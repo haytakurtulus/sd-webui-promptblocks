@@ -952,3 +952,15 @@
     font-size: 11px;
     max-width: calc(100% - 4px);
 }
+/* Section 47 step 3b: "Ask the first-scan question again" looks like a small link, not a main action. */
+#pb_lora_ask_again_btn.pb-link-btn {
+    background: none !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 2px 0 !important;
+    font-size: var(--text-sm, 12px);
+    font-weight: normal;
+    text-decoration: underline;
+    color: var(--link-text-color, var(--color-accent, #f97316));
+    justify-content: flex-start;
+}

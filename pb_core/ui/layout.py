@@ -7,6 +7,7 @@ groups.py; no event listener is attached here (see wiring.py).
 import gradio as gr
 
 from .. import adetailer, browser, bulk, lora_draft, lora_inbox, storage, subrows, subs
+from . import refresh as ui_refresh
 from .common import (MODE_CHOICES, N_SUBS, block_names, browser_gallery, category_names, rows_to_values,
                      slot_choices)
 from .groups import AD_TEXTS
@@ -371,6 +372,10 @@ def _lora_inbox(c):
             c.add("lora_dismissed_gallery", _inbox_gallery("dismissed", data, False,
                                                            "pb_lora_dismissed_gallery"))
             c.add("lora_restore_btn", gr.Button("Restore", size="sm", min_width=0, elem_id="pb_lora_restore_btn"))
+        # Section 47 step 3b: undo of the "only new" answer, shown only while LoRAs are ignored.
+        c.add("lora_ask_again_btn", gr.Button(lora_inbox.ASK_AGAIN_LABEL, size="sm", min_width=0,
+                                              visible=ui_refresh.ask_again_visible(data),
+                                              elem_id="pb_lora_ask_again_btn", elem_classes=["pb-link-btn"]))
     # The rendered paths per group: a clicked tile index maps back through this.
     c.add("lora_inbox_names", gr.State({g: [t["rel"] for t in data["tiles"][g]] for g in lora_inbox.GROUPS}))
 
