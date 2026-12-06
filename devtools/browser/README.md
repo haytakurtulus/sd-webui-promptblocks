@@ -35,6 +35,9 @@ queued round trip, which only a real browser shows.
 | `scenario_browser.py` | §40: dimmed inactive tiles, tile hover summaries, block counts in the category filter labels, content search / quick filters, after Enable / Disable shown and Save |
 | `scenario_weights.py` | §44: weight chart panel (slices, list, hover card, grey grid, separate mode, refresh after Save / Disable shown), `:weight` filter; 156 blocks; screenshots dark / light |
 | `scenario_lora_links.py` | §48: Civitai buttons under the LoRA field (page / search / missing), order across fields, tile / dropdown / New / typing, HTML-like names; `preview_tab.py` serves `/promptblocks/lora_links` over a fake LoRA folder in the scratch data; screenshots dark / light |
+| `scenario_from_lora.py` | §47 step 2: "Create from LoRA" (used marks, preview, Put into form as a block switch, unsaved-draft refusal, banner, Civitai buttons of the draft, HTML-like file names) over a fake LoRA folder |
+| `scenario_lora_inbox.py` | §47 step 3: LoRA draft inbox (first-scan question, drafts gallery, Put into form / Open next, Dismiss / Restore, new LoRA after Refresh, " (n)" on the tab button) |
+| `scenario_broken_file.py` | §49 A: tab with an unreadable `blocks.json` (`PB_BROKEN_BLOCKS=1`): error in the status line, Save / New refused with the file unchanged, `/promptblocks/blocks` answers with `error`, Restore in two presses keeps `blocks.broken-*.json` |
 | `run_all.py` | runs every scenario, one line per scenario, summary, exit code |
 
 ## Requirements
@@ -60,7 +63,7 @@ run takes about 5-9 minutes. Exit code 0 only if everything passed.
 The servers can also be started by hand for manual poking: `preview_tab.py [port] [--keep]`
 (then open `http://127.0.0.1:7999/`) and `harness_server.py [port]`. `preview_tab.py` has opt-in
 reproduction aids (`PB_SLOW_SAVE`, `PB_SLOW_ALL`, `PB_LOG`, `PB_NO_STALE`, `PB_FULL_PROGRESS`,
-`PB_NO_GROUP`, `PB_EXT`), documented at the top of the file; the scenarios never inherit them, they set
+`PB_NO_GROUP`, `PB_EXT`, `PB_BROKEN_BLOCKS`), documented at the top of the file; the scenarios never inherit them, they set
 the ones they need.
 
 ## Environment variables
