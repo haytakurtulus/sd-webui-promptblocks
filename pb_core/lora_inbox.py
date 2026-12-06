@@ -28,6 +28,7 @@ import json
 import os
 
 from . import browser, lora_draft, lora_info, parser, storage
+from .text import plural, plural_s
 
 VERSION = 1
 FILE_NAME = "lora_drafts.json"
@@ -336,7 +337,7 @@ def _stat_key(path):
 def _tile_info(info, kind):
     # The few fields a tile needs, as plain strings (no tag lists, no sidecar texts): read_lora's full dict is
     # ~40 KB per LoRA (tag frequencies), so it is never kept.
-    info = lora_info._clean_info(info)
+    info = lora_info.clean_info(info)
     return {"kind": kind if kind in lora_info.KINDS else "unknown", "stem": info["stem"],
             "title": info["civitai"]["name"], "preview": info["preview"]["path"]}
 
@@ -480,13 +481,9 @@ ADD_ALL_LABEL = "Add them as drafts"
 ONLY_NEW_LABEL = "Only LoRAs added from now on"
 
 
-def plural(n, word):
-    return "%d %s%s" % (n, word, "" if n == 1 else "s")
-
-
 def question_html(n):
     n = n if isinstance(n, int) and not isinstance(n, bool) and n >= 0 else 0
-    text = QUESTION_TEMPLATE.format(n=n, s="" if n == 1 else "s", have="has" if n == 1 else "have",
+    text = QUESTION_TEMPLATE.format(n=n, s=plural_s(n), have="has" if n == 1 else "have",
                                     they="it" if n == 1 else "they")
     return '<div class="pb-inbox-question">%s</div>' % html.escape(text)
 

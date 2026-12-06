@@ -72,16 +72,6 @@ def _number(value, default=None):
     return value
 
 
-def _mode(value):
-    # None / "" = the mode of a blank form row (subs.NEW_ROW_MODE, as subrows.rows_from_values reads it);
-    # strings compare case-insensitively (validate_subs lowers them).
-    if isinstance(value, str) and value.strip():
-        return value.strip().lower()
-    if value is None or isinstance(value, str):
-        return subs.NEW_ROW_MODE
-    return value
-
-
 def _slot(value):
     # None / "" / whitespace = no slot; strings are stripped (same rule as subs.validate_slot).
     if isinstance(value, str):
@@ -99,7 +89,7 @@ def form_snapshot(values, count=subrows.ROW_COUNT):
     n_form = len(subrows.FORM_FIELDS)
     form = dict(zip(subrows.FORM_FIELDS, values[:n_form]))
     rows = subrows.rows_from_values(values[n_form:], count)
-    kept = [[_text(r["name"]), _text(r["text"]), _mode(r["mode"]), _slot(r["slot"]),
+    kept = [[_text(r["name"]), _text(r["text"]), subrows.row_mode(r["mode"]), _slot(r["slot"]),
              _number(r["chance"], subs.DEFAULT_CHANCE)]
             for r in rows if not subrows.is_empty_row(r)]
     return {

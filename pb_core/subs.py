@@ -28,7 +28,7 @@ def _is_valid_name(s):
     return isinstance(s, str) and is_valid_name(s)
 
 
-def _norm_mode(value):
+def norm_mode(value):
     # Missing or broken mode behaves as "include" (same rule as broken weights -> 1). Case-insensitive.
     if isinstance(value, str) and value.strip().lower() in MODES:
         return value.strip().lower()
@@ -124,7 +124,7 @@ def normalize_subs(block):
     of a name, entries whose text is not a string; at most MAX_SUBS entries are kept (the first ones).
     """
     raw = block.get("subs") if isinstance(block, dict) else None
-    return [add_chance({"name": entry["name"], "text": entry["text"], "mode": _norm_mode(entry.get("mode")),
+    return [add_chance({"name": entry["name"], "text": entry["text"], "mode": norm_mode(entry.get("mode")),
                         "slot": _norm_slot(entry.get("slot"))}, sub_chance(entry))
             for _, entry in usable_entries(raw)]
 
@@ -271,7 +271,7 @@ def rewrite_block_texts(block, fn):
     return new, changed
 
 
-def _rewrite_all(blocks, fn):
+def rewrite_all(blocks, fn):
     # (new_blocks, sorted names of blocks whose text, sub texts, ADetailer texts or bans changed). Input is not
     # modified.
     new_blocks, updated = {}, []
@@ -289,4 +289,4 @@ def rename_block_refs(blocks, old, new):
     sub-block text and ADetailer text, and ~old -> ~new in every block's bans (section 38).
     Does not move the block itself. Returns (new_blocks, sorted names of changed blocks)."""
     from .parser import BLOCK_SYMBOL, rename_token
-    return _rewrite_all(blocks, lambda t: rename_token(t, BLOCK_SYMBOL, old, new))
+    return rewrite_all(blocks, lambda t: rename_token(t, BLOCK_SYMBOL, old, new))

@@ -12,6 +12,7 @@ import os
 import random
 
 from . import adetailer, bans, lora, parser, storage, subrows, subs, weights
+from .text import plural, plural_s
 
 # Kinds in report order, with the human title used by format_report().
 KINDS = (
@@ -129,7 +130,7 @@ def _ref_findings(name, sub_name, text, blocks):
             n = len(members)
             result.append(_finding("all_inactive_ref", name, sub_name,
                                    f"{_code(token)}: {'the' if n == 1 else 'all'} {n} block"
-                                   f"{'' if n == 1 else 's'} of category {_code(ref)} "
+                                   f"{plural_s(n)} of category {_code(ref)} "
                                    f"{'is' if n == 1 else 'are'} inactive; the token stays in the prompt"))
         return None
 
@@ -347,10 +348,6 @@ def report(blocks, thumb_names=None):
     return findings
 
 
-def _plural(n, word):
-    return f"{n} {word}{'' if n == 1 else 's'}"
-
-
 def _affected(findings):
     return {f["block"] for f in findings if f["block"] is not None}
 
@@ -359,10 +356,10 @@ def summary_line(findings):
     """One line for the status bar: "Health check: 3 problems in 2 blocks" / "Health check: no problems"."""
     if not findings:
         return "Health check: no problems"
-    line = f"Health check: {_plural(len(findings), 'problem')}"
+    line = f"Health check: {plural(len(findings), 'problem')}"
     affected = _affected(findings)
     if affected:
-        line += f" in {_plural(len(affected), 'block')}"
+        line += f" in {plural(len(affected), 'block')}"
     return line
 
 
@@ -371,8 +368,8 @@ def format_report(findings, block_count):
     (block name as code, ".sub" when the finding is about a sub-block, then the detail).
     "No problems found in N blocks." when there are no findings."""
     if not findings:
-        return f"No problems found in {_plural(block_count, 'block')}."
-    lines = [f"**{summary_line(findings)}** (checked {_plural(block_count, 'block')})"]
+        return f"No problems found in {plural(block_count, 'block')}."
+    lines = [f"**{summary_line(findings)}** (checked {plural(block_count, 'block')})"]
     for kind, title in KINDS:
         group = [f for f in findings if f["kind"] == kind]
         if not group:

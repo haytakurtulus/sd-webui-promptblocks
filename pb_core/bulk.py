@@ -7,14 +7,11 @@ dicts are never changed; changed blocks are new dicts.
 """
 
 from . import guard, parser, subs, weights
+from .text import plural
 
 # Initial choice (and fallback) of the "Set sub-blocks of shown blocks" mode dropdown (section 36 B). It stays
 # Random although new form rows start as Include again (section 37 A).
 BULK_INITIAL_MODE = "random"
-
-
-def _plural(n, word="block"):
-    return f"{n} {word}{'' if n == 1 else 's'}"
 
 
 def category_size(blocks, category):
@@ -32,7 +29,7 @@ def rename_category(blocks, old, new):
     """
     if old == new or not category_size(blocks, old):
         return dict(blocks), [], []
-    new_blocks, rewritten = subs._rewrite_all(
+    new_blocks, rewritten = subs.rewrite_all(
         blocks, lambda t: parser.rename_token(t, parser.CATEGORY_SYMBOL, old, new))
     moved = []
     for n, b in new_blocks.items():
@@ -71,8 +68,8 @@ def check_category_rename(blocks, old, new):
     result["existing"] = existing
     if existing:
         result["merge"] = True
-        result["warning"] = (f"⚠ `{old}` ({_plural(moved)}) will be merged into `{new}` "
-                             f"({_plural(existing)}). **Press Rename category again to confirm.**")
+        result["warning"] = (f"⚠ `{old}` ({plural(moved, 'block')}) will be merged into `{new}` "
+                             f"({plural(existing, 'block')}). **Press Rename category again to confirm.**")
     return result
 
 
@@ -120,14 +117,14 @@ def active_status(active, changed, already, shown=0, more=0):
     if not changed:
         msg = "Nothing to change."
     else:
-        msg = f"{'Enabled' if active else 'Disabled'} {_plural(changed)}"
+        msg = f"{'Enabled' if active else 'Disabled'} {plural(changed, 'block')}"
         if already:
             state = "active" if active else "inactive"
             msg += f" ({already} {'was' if already == 1 else 'were'} already {state})"
         msg += "."
     if more > 0:
         verb = "were changed" if changed else "were checked"
-        msg += (f" Only the {_plural(shown)} shown {verb}; {more} more "
+        msg += (f" Only the {plural(shown, 'block')} shown {verb}; {more} more "
                 f"match{'es' if more == 1 else ''} the filter.")
     return msg
 
@@ -156,7 +153,7 @@ def set_sub_modes(blocks, names, mode):
         if not isinstance(b, dict):
             continue
         raw = b.get("subs")
-        todo = [i for i, entry in subs.usable_entries(raw) if subs._norm_mode(entry.get("mode")) != target]
+        todo = [i for i, entry in subs.usable_entries(raw) if subs.norm_mode(entry.get("mode")) != target]
         if not todo:
             continue
         new_raw = [dict(e) if isinstance(e, dict) else e for e in raw]
@@ -183,13 +180,13 @@ def mode_label(mode):
 def _capped_note(shown, more, verb):
     if more <= 0:
         return ""
-    return (f" Only the {_plural(shown)} shown {verb}; {more} more "
+    return (f" Only the {plural(shown, 'block')} shown {verb}; {more} more "
             f"match{'es' if more == 1 else ''} the filter.")
 
 
 def sub_modes_confirm(mode, sub_count, block_count, shown=0, more=0):
     """First-press warning of "Set sub-blocks of shown blocks" (section 36 B)."""
-    return (f"⚠ Set {_plural(sub_count, 'sub-block')} in {_plural(block_count)} to {mode_label(mode)}? "
+    return (f"⚠ Set {plural(sub_count, 'sub-block')} in {plural(block_count, 'block')} to {mode_label(mode)}? "
             f"**Press Set sub-blocks of shown blocks again to confirm.**"
             + _capped_note(shown, more, "would be changed"))
 
@@ -201,7 +198,7 @@ def sub_modes_status(mode, sub_count, block_count, shown=0, more=0):
     if not sub_count:
         if not shown:
             return "No blocks are shown in the browser; nothing to change."
-        return (f"Nothing to change: no sub-block of the {_plural(shown)} shown needs to become "
+        return (f"Nothing to change: no sub-block of the {plural(shown, 'block')} shown needs to become "
                 f"{mode_label(mode)}." + _capped_note(shown, more, "were checked"))
-    return (f"Set {_plural(sub_count, 'sub-block')} in {_plural(block_count)} to {mode_label(mode)}."
+    return (f"Set {plural(sub_count, 'sub-block')} in {plural(block_count, 'block')} to {mode_label(mode)}."
             + _capped_note(shown, more, "were changed"))

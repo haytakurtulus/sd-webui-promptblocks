@@ -15,6 +15,7 @@ the chance come only from the visible fields, never from meta.
 """
 
 from . import adetailer, bans, lora, parser, subs, suggest, weights
+from .text import plural
 
 ROW_COUNT = subs.MAX_SUBS
 
@@ -99,8 +100,8 @@ def rows_from_values(values, count=ROW_COUNT):
     return rows
 
 
-def _row_mode(value):
-    # A row's mode dropdown value for comparison (same rule as guard._mode): strings case-insensitive,
+def row_mode(value):
+    # A row's mode dropdown value for comparison (also used by guard's form snapshot): strings case-insensitive,
     # None / "" = the mode of a blank row (NEW_ROW_MODE, as rows_from_values reads it).
     if isinstance(value, str) and value.strip():
         return value.strip().lower()
@@ -122,7 +123,7 @@ def set_row_modes(names, texts, modes, mode):
             new.append(old)
             continue
         filled += 1
-        if _row_mode(old) != mode:
+        if row_mode(old) != mode:
             changed += 1
         new.append(mode)
     return new, changed, filled
@@ -136,7 +137,7 @@ def row_modes_status(mode, changed, filled):
     if not changed:
         return (f"Nothing to change: the filled sub-block row is already {label}." if filled == 1
                 else f"Nothing to change: all {filled} filled sub-block rows are already {label}.")
-    return f"Set {changed} sub-block{'' if changed == 1 else 's'} to {label}. Press Save to keep it."
+    return f"Set {plural(changed, 'sub-block')} to {label}. Press Save to keep it."
 
 
 def blank_form(count=ROW_COUNT):
@@ -233,7 +234,7 @@ def rename_sub_refs_many(blocks, parent, mapping):
     sub-block text and ADetailer text. Returns (new_blocks, sorted names of changed blocks). Empty mapping = no change."""
     if not mapping:
         return dict(blocks), []
-    return subs._rewrite_all(blocks, lambda t: parser.rename_sub_tokens(t, parent, mapping))
+    return subs.rewrite_all(blocks, lambda t: parser.rename_sub_tokens(t, parent, mapping))
 
 
 def cycle_tokens(name, block):

@@ -1,6 +1,7 @@
 import difflib
 
 from . import adetailer, bans, parser, subs, weights
+from .text import plural
 
 
 def category_counts(blocks):
@@ -22,7 +23,7 @@ def category_hint(typed, blocks):
     counts = category_counts(blocks)
     if typed in counts:
         n = counts[typed]
-        return f"Existing category ({n} block{'' if n == 1 else 's'})."
+        return f"Existing category ({plural(n, 'block')})."
 
     # Compare lowercased, so "pcharacter" is suggested as "PCharacter":
     # the parser is case-sensitive, so they would be two different categories.
@@ -53,7 +54,7 @@ def slot_hint(typed, blocks):
     counts = slot_counts(blocks)
     if typed in counts:
         n = counts[typed]
-        return f"Existing slot ({n} use{'' if n == 1 else 's'})."
+        return f"Existing slot ({plural(n, 'use')})."
     by_lower = {s.lower(): s for s in counts}
     close = difflib.get_close_matches(typed.lower(), list(by_lower), n=3, cutoff=0.75)
     msg = f"New slot `{typed}`."

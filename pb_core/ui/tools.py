@@ -8,6 +8,7 @@ gr.State; the key holds the data the warning was about, so no reset event is nee
 import gradio as gr
 
 from .. import browser, bulk, guard, health, lora, parser, storage, subrows, subs, suggest
+from ..text import plural
 from .common import block_names, category_names, chance_preview, hint_values, out, signal
 from .form import form_load, form_reload
 from .groups import (CAT_RENAME_OUTPUTS, FORM_OUTPUTS, HINT_OUTPUTS, LORA_ALL_OUTPUTS, RENAME_OUTPUTS,
@@ -122,11 +123,11 @@ def on_cat_rename(old, new, pending, loaded, touched, *vals):
     new_blocks, moved, rewritten = bulk.rename_category(blocks, old, new)
     storage.save_blocks(new_blocks)
     if check["merge"]:
-        msg = (f"Merged `{old}` ({len(moved)} block{'' if len(moved) == 1 else 's'}) into `{new}` "
+        msg = (f"Merged `{old}` ({plural(len(moved), 'block')}) into `{new}` "
                f"(now {bulk.category_size(new_blocks, new)} blocks).")
     else:
         msg = (f"Renamed category `{old}` → `{new}` "
-               f"({len(moved)} block{'' if len(moved) == 1 else 's'}).")
+               f"({plural(len(moved), 'block')}).")
     if rewritten:
         msg += (f" Rewrote `{parser.CATEGORY_SYMBOL}{old}` → `{parser.CATEGORY_SYMBOL}{new}` in: "
                 + ", ".join(rewritten) + ".")
@@ -177,8 +178,7 @@ def on_restore(file_name, pending):
     if pending != key:
         what = (f"replaces all current blocks ({now} now); the current state is backed up first" if now is not None
                 else "replaces the unreadable blocks.json; a copy of it is kept as blocks.broken-….json next to it")
-        return keep(f"⚠ Restore the backup from {entry['time']} ({entry['count']} "
-                    f"block{'' if entry['count'] == 1 else 's'})? This {what}. "
+        return keep(f"⚠ Restore the backup from {entry['time']} ({plural(entry['count'], 'block')})? This {what}. "
                     f"**Press Restore backup again to confirm.**", key)
     try:
         blocks = storage.restore_backup(file_name)
@@ -187,7 +187,7 @@ def on_restore(file_name, pending):
     previous = ("The previous state was backed up first (see *Backups*)." if now is not None
                 else "The unreadable file was kept as blocks.broken-….json in the data folder.")
     msg = (f"Restored the backup from {entry['time']} "
-           f"({len(blocks)} block{'' if len(blocks) == 1 else 's'}). {previous}")
+           f"({plural(len(blocks), 'block')}). {previous}")
     return (*form_load(blocks, None, msg), None, gr.update(choices=storage.backup_choices(), value=None))
 
 

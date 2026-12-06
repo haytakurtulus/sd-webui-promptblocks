@@ -125,6 +125,25 @@
     // form blanked ("clean N"), or when a handler changed the form itself, e.g. Duplicate or a thumbnail
     // ("dirty N"). A refused switch sends no signal: the form keeps its changes, and the marker stays.
 
+    // Calls onChange(text) whenever the form signal element gets a new non-empty data-pb-form value ("clean N" /
+    // "dirty N"). Reads only the data attribute: the element's text also contains Gradio's loading indicator
+    // while an event runs.
+    function watchFormSignal(signal, onChange) {
+        const signalValue = () => {
+            const span = signal.querySelector("[data-pb-form]");
+            return span ? (span.getAttribute("data-pb-form") || "").trim() : "";
+        };
+        let last = signalValue();
+        new MutationObserver(() => {
+            const text = signalValue();
+            if (!text || text === last) return;
+            last = text;
+            onChange(text);
+        }).observe(signal, {
+            childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["data-pb-form"],
+        });
+    }
+
     function setSaveDirty(on) {
         for (const id of ["pb_save_btn", "pb_save_fab"]) {
             const btn = gradioApp().querySelector(`#${id}`);
@@ -151,22 +170,10 @@
             if (e.target instanceof Element && e.target.closest(".pb-move-btn")) setSaveDirty(true);
         }, true);
 
-        // Read only the data attribute: the element's text also contains Gradio's loading indicator
-        // while an event runs.
-        const signalValue = () => {
-            const span = signal.querySelector("[data-pb-form]");
-            return span ? (span.getAttribute("data-pb-form") || "").trim() : "";
-        };
-        let last = signalValue();
-        new MutationObserver(() => {
-            const text = signalValue();
-            if (!text || text === last) return;
-            last = text;
+        watchFormSignal(signal, text => {
             const kind = text.split(/\s+/)[0];
             if (kind === "clean") setSaveDirty(false);
             else if (kind === "dirty") setSaveDirty(true);
-        }).observe(signal, {
-            childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["data-pb-form"],
         });
     }
 
@@ -492,19 +499,9 @@
             console.warn("[PromptBlocks] draft banner / form signal not found; the draft banner is not hidden");
             return;
         }
-        const signalValue = () => {
-            const span = signal.querySelector("[data-pb-form]");
-            return span ? (span.getAttribute("data-pb-form") || "").trim() : "";
-        };
-        let last = signalValue();
-        new MutationObserver(() => {
-            const text = signalValue();
-            if (!text || text === last) return;
-            last = text;
+        watchFormSignal(signal, text => {
             if (text.split(/\s+/)[0] !== "clean") return;
             for (const el of box.querySelectorAll(".pb-draft-banner")) el.classList.add("pb-draft-done");
-        }).observe(signal, {
-            childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["data-pb-form"],
         });
     }
 

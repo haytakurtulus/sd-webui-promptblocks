@@ -7,6 +7,8 @@ import re
 import tempfile
 import threading
 
+from .text import plural
+
 EXT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_FILE = os.path.join(EXT_ROOT, "data", "blocks.json")
 THUMB_DIR = os.path.join(EXT_ROOT, "data", "thumbs")
@@ -147,8 +149,8 @@ def seed_starter_blocks():
         atomic_write_bytes(DATA_FILE, raw)
         n = len(blocks)
         t = _seed_starter_thumbs(blocks)
-        extra = f" ({t} thumbnail{'' if t == 1 else 's'})" if t else ""
-        print(f"[PromptBlocks] first start: added {n} example block{'' if n == 1 else 's'} from {label}{extra}")
+        extra = f" ({plural(t, 'thumbnail')})" if t else ""
+        print(f"[PromptBlocks] first start: added {plural(n, 'example block')} from {label}{extra}")
         return True
     except Exception as e:
         print(f"[PromptBlocks] starter blocks not added: {type(e).__name__}")
@@ -346,7 +348,7 @@ def backup_label(entry):
     count = entry["count"]
     if count is None:
         return f"{entry['time']} - unreadable"
-    return f"{entry['time']} - {count} block{'' if count == 1 else 's'}"
+    return f"{entry['time']} - {plural(count, 'block')}"
 
 
 def backup_choices():

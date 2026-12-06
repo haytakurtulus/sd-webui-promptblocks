@@ -391,7 +391,7 @@ def read_lora(path):
     return info
 
 
-def _clean_info(info):
+def clean_info(info):
     # The fields classify / draft_block use, type-checked: any dict (or None) from anywhere is safe.
     info = _dict(info)
     civ, user, header, preview = (_dict(info.get(k)) for k in ("civitai", "user", "header", "preview"))
@@ -454,7 +454,7 @@ def classify(info):
     """(kind, reason): kind in KINDS, reason a short English sentence for the user.
     Civitai model.tags / model.type first (character > clothing > style > concept, "poses" -> concept),
     else the training-tag heuristic, else "unknown". Never raises."""
-    info = _clean_info(info)
+    info = clean_info(info)
     civ = info["civitai"]
     if civ["ok"]:
         tags = set(civ["tags"])
@@ -538,7 +538,7 @@ def _clean_title(title):
 def block_name(info, blocks):
     """Drafted block name: Civitai model.name or the file stem, reduced to NAME_PATTERN (CamelCase,
     at most NAME_LEN characters, "Lora" prefix if it would start with a digit), unique against `blocks`."""
-    info = _clean_info(info)
+    info = clean_info(info)
     name = None
     for source in (info["civitai"]["name"], info["stem"]):
         if source:
@@ -551,7 +551,7 @@ def block_name(info, blocks):
 def lora_weight(info):
     """Forge "preferred weight" if it is a number > 0 that does not round to 0, else 1. Formatted plainly
     with at most 3 decimals ("0.8", "1", never an exponent)."""
-    w = _clean_info(info)["user"]["preferred_weight"]
+    w = clean_info(info)["user"]["preferred_weight"]
     if isinstance(w, str):
         try:
             w = float(w)
@@ -577,7 +577,7 @@ def stem_problem(stem):
 def lora_names(info):
     """Names a prompt may use for this LoRA: [stem] plus the header alias (ss_output_name) if different
     (case-sensitive, like Forge)."""
-    info = _clean_info(info)
+    info = clean_info(info)
     names = [info["stem"]] if info["stem"] else []
     alias = info["header"]["output_name"]
     if alias and alias not in names:
@@ -610,7 +610,7 @@ def used_lora_names(blocks):
 def used_by_detail(info, blocks, used=None):
     """(blocks using the stem, blocks using only the alias), both sorted. Case-sensitive like Forge."""
     used = used_lora_names(blocks) if used is None else used
-    stem = _clean_info(info)["stem"]
+    stem = clean_info(info)["stem"]
     by_stem = set(used.get(stem, [])) if stem else set()
     by_alias = set()
     for alias in lora_names(info):
@@ -684,7 +684,7 @@ def draft_block(info, kind, blocks, others_base=None, duplicate_stem=False):
     ones the blocks use); a note is added when this LoRA's Civitai baseModel differs from the most common
     of them. `duplicate_stem`: list_loras found another file with the same stem. Nothing is written
     anywhere; never raises."""
-    info = _clean_info(info)
+    info = clean_info(info)
     blocks = blocks if isinstance(blocks, dict) else {}
     kind = kind if kind in KINDS else "unknown"
     notes = []
