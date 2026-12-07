@@ -27,6 +27,19 @@ ADetailer's own prompt of tab *k* (to every `[SEP]` part; an empty ADetailer pro
 prompt). `%Category` in it gives the same block as the main prompt picked. No block LoRA is added there.
 Switch it off with *Add ADetailer text* in the PromptBlocks accordion.
 
+**Keep main LoRAs in ADetailer** (PromptBlocks accordion, on by default): Forge reloads (re-merges) the LoRAs
+whenever a pass uses a different LoRA list (names, weights or order): slower, with big RAM spikes, twice per
+image (main → ADetailer → next image). With the box on, every `<lora:…>` / `<lyco:…>` tag in ADetailer's
+prompts (block ADetailer texts included) is removed and the main prompt's LoRA tags (block LoRAs included,
+same order and weights) are appended instead, so ADetailer runs with exactly the LoRAs already loaded.
+- A LoRA written only in an ADetailer prompt does not run; its trigger words there work only through a LoRA
+  the main prompt already loads. A main prompt without LoRAs leaves ADetailer without LoRAs.
+- LoRA tags in ADetailer texts are still harmless: they are used as written when the box is off.
+- Box off: ADetailer uses its own LoRA tags; if they differ from the main prompt's, Forge re-merges.
+- Left alone: `[SKIP]` parts, negative prompts and ADetailer tabs with their own checkpoint. It also works
+  for prompts without any block. (Batch size > 1: the batch's first prompt is used, as Forge loads that one;
+  with Hires. fix its hires prompt.)
+
 **Random pick settings**: Weight = relative chance in `%Category` picks (1 = normal);
 inactive blocks are left out of `%Category` picks (`~name` still works).
 **Bans** (also there): blocks (`~name`) or whole categories (`%Category`) that must not be used in a
@@ -57,4 +70,25 @@ search + category filter shows (content matches included).
 every block whose weight is not 1 has its own slice, all others are the grey one (click it to list them).
 Its filter box (e.g. `>5`, `<=0.5`, `=1`) shows only the matching blocks; their percents stay the real
 chances in the category, and a line says how many blocks are shown and their share of the picks.
+
+**Create from LoRA** (right column): pick a LoRA file (↻ re-reads the folder; *(used)* = a block uses it) to
+preview a draft: guessed kind and category, Name, Text, ⚠ notes. Only local files are read, never the network:
+`<file>.civitai.info` (Civitai Helper: name, kind tags, trigger words), Forge's `<file>.json` (activation text,
+preferred weight), the training tags in the file header (only when there are no trigger words) and the preview
+image (→ Thumbnail). *Put into form* fills the form with a NEW block (a modified form is saved first, as with
+*New*): every trigger entry on its own line, the LoRA field `<lora:file:weight>`, no sub-blocks. Nothing is saved
+until Save; while the form holds an unsaved draft (⚙ line), switching block, *New* or another Put is refused:
+Save keeps it, *Reload* discards it.
+
+**LoRA drafts** (top of that box): LoRA files that no block uses wait here. Scans only at Forge start, tab open,
+Refresh and ↻. The first scan asks once: *Add them as drafts* or *Only LoRAs added from now on*
+(undo: *Ask the first-scan question again*). Click a tile to preview it, then *Put into form*; *Open next* opens
+the newest draft.
+*Dismiss* (the selected LoRA) / *Dismiss all shown* hide drafts; *Show dismissed* + *Restore* bring one back.
+LoRAs without `.civitai.info` wait under *Waiting for info* (not counted in the tab title's number). A LoRA
+leaves the inbox once a saved block uses it. Stored in `data/lora_drafts.json`, never in blocks.json.
+
+**Civitai buttons** (under the LoRA box): one per LoRA the form uses (unsaved edits included): the LoRA's
+Civitai page (from `.civitai.info`), else a Civitai search for the file name; a disabled button = no such LoRA
+file. Nothing is sent until you click.
 """

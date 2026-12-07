@@ -239,14 +239,16 @@
 /* ---------- Management tab (design notes section 11). Every rule is scoped to pb_ ids / pb- classes. ---------- */
 
 /* Action bar at the top of the tab (not sticky: .gradio-container has overflow: hidden): New, Save,
-   Reload, Refresh + status line. The buttons sit on the bottom line of the row and all have the same
-   height. */
+   Reload, Refresh + status line. The buttons sit on the bottom line of the row, all have the same
+   height and are pushed to the right edge (justify-content; their scale=0 keeps them at min-width, so
+   the row has free space on the left; Gradio's own .row rule sets no justify-content). */
 #pb_actionbar {
     --pb-bar-h: 42px;
     border-bottom: 1px solid var(--border-color-primary);
     padding: 6px 0;
 }
 #pb_actionbar_row {
+    justify-content: flex-end;
     align-items: flex-end;
     flex-wrap: nowrap;
     gap: 8px;
