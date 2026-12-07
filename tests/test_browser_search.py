@@ -275,7 +275,7 @@ def test_every_data_changing_listener_refreshes_the_category_filter():
                      and ast.unparse(n.func) == "_after_data_change")
     deps = src  # Enable / Disable shown pass their click via `dep`
     for handler in ("form.on_save", "tools.on_delete", "tools.on_rename", "refresh.on_refresh",
-                    "tools.on_restore", "tools.on_lora_all", "tools.on_cat_rename", "tools.on_sub_modes"):
+                    "tools.on_restore", "tools.on_cat_rename"):
         assert handler in wired, handler
     assert re.search(r"dep = btn\.click\(sidebar\.make_bulk_active\(value\)[\s\S]*?_after_data_change\(c, dep",
                      deps)

@@ -6,7 +6,7 @@ groups.py; no event listener is attached here (see wiring.py).
 """
 import gradio as gr
 
-from .. import adetailer, browser, bulk, lora_draft, lora_inbox, storage, subrows, subs
+from .. import adetailer, browser, lora_draft, lora_inbox, storage, subrows, subs
 from . import refresh as ui_refresh
 from .common import MODE_CHOICES, N_SUBS, block_names, browser_gallery, category_names, rows_to_values
 from .groups import AD_TEXTS
@@ -77,12 +77,8 @@ def _states(c):
     c.add("pending_delete", gr.State(None))
     # File name of the backup whose Restore was pressed once (two-step confirm, like Delete).
     c.add("pending_restore", gr.State(None))
-    # Key of the "Move LoRA tags in ALL blocks" plan that was announced by the first press.
-    c.add("pending_lora_all", gr.State(None))
     # Key of the category merge that was announced by the first Rename category press.
     c.add("pending_cat_rename", gr.State(None))
-    # Key of the "Set sub-blocks of shown blocks" plan that was announced by the first press (section 36 B).
-    c.add("pending_sub_modes", gr.State(None))
     # The block the form belongs to (None = a new / blank / duplicated form). "Modified" (section 26)
     # compares the form with this block as saved on disk; it cannot be derived from the dropdown,
     # whose browser value is the user's NEW pick when the dropdown's input event runs.
@@ -169,7 +165,6 @@ def _form_column(c, blocks):
         _adetailer_tabs(c)
 
         with gr.Accordion("Sub-blocks", open=True, elem_id="pb_subs"):
-            _sub_mode_buttons(c)
             _sub_rows(c, blocks)
             c.add("sub_slot_hint", gr.Markdown("", elem_classes=["pb-hintline"]))
 
@@ -203,15 +198,6 @@ def _adetailer_tabs(c):
                         label=f"ADetailer {label}", show_label=False, lines=2,
                         placeholder=f"Added to ADetailer tab {k + 1} ({label}) when this block is used",
                         elem_id=f"pb_ad_text_{k + 1}"))
-
-
-def _sub_mode_buttons(c):
-    # Section 37 B: "All Include | All Exclude | All Random" for the open form, at the TOP of the accordion
-    # (an accordion header cannot hold buttons in Gradio 4). Keys sub_all_<mode> (groups.SUB_ALL_BTNS).
-    with gr.Row(elem_id="pb_subs_all"):
-        for label, mode in MODE_CHOICES:
-            c.add(f"sub_all_{mode}", gr.Button(f"All {label}", size="sm", scale=0, min_width=0,
-                                               elem_id=f"pb_subs_all_{mode}", elem_classes=["pb-subs-all-btn"]))
 
 
 def _sub_rows(c, blocks):
@@ -266,51 +252,39 @@ def _right_column(c, blocks):
                                 sources=["upload", "clipboard"], elem_id="pb_thumb"))
         c.add("use_last_btn", gr.Button("Use last generated image", elem_id="pb_use_last_btn"))
         _from_lora(c, blocks)
+        # Section 50: four small nested accordions (closed), so opening More actions shows only their titles.
         with gr.Accordion("More actions", open=False, elem_id="pb_manage"):
-            c.add("duplicate_btn", gr.Button("Duplicate", elem_id="pb_duplicate_btn"))
-            gr.Markdown("Duplicate copies the form under a new name; Save creates the copy.",
-                        elem_classes=["pb-hintline"])
-            gr.Markdown("Rename / Delete act on the block selected in the *Block* dropdown.",
-                        elem_classes=["pb-hintline"])
-            c.add("new_name", gr.Textbox(label="New name", elem_id="pb_new_name"))
-            c.add("rename_btn", gr.Button("Rename block", elem_id="pb_rename_btn"))
-            c.add("delete_btn", gr.Button("Delete", variant="stop", elem_id="pb_delete_btn"))
-            c.add("cat_from", gr.Dropdown(label="Rename category: from", choices=category_names(blocks),
-                                          value=None, interactive=True, elem_id="pb_cat_from"))
-            c.add("cat_to", gr.Textbox(label="To", lines=1, max_lines=1, elem_id="pb_cat_to"))
-            c.add("cat_rename_btn", gr.Button("Rename category", elem_id="pb_cat_rename_btn"))
-            gr.Markdown("Moves every block of the category and rewrites `%From` → `%To` in all "
-                        "block and sub-block texts and bans. An existing *To* merges the two (asks first).",
-                        elem_classes=["pb-hintline"])
-            c.add("backups_dd", gr.Dropdown(label="Backups", choices=storage.backup_choices(), value=None,
-                                            interactive=True, filterable=False,
-                                            info="blocks.json before each save (newest first)",
-                                            elem_id="pb_backups"))
-            c.add("restore_btn", gr.Button("Restore backup", elem_id="pb_restore_btn"))
-            gr.Markdown("Restore replaces all blocks with the chosen backup; the current state is "
-                        "backed up first. Thumbnails are not part of backups.",
-                        elem_classes=["pb-hintline"])
-            c.add("lora_form_btn", gr.Button("Move LoRA tags to LoRA box", elem_id="pb_lora_form_btn"))
-            c.add("lora_all_btn", gr.Button("Move LoRA tags in ALL blocks", elem_id="pb_lora_all_btn"))
-            gr.Markdown("The first button moves `<lora:…>` / `<lyco:…>` tags from Text to the LoRA "
-                        "box in the form only (press Save to keep it). The second one does it for "
-                        "the main Text of every saved block (sub-block texts are not changed), "
-                        "after a confirmation.",
-                        elem_classes=["pb-hintline"])
-            c.add("sub_mode_bulk", gr.Dropdown(label="Sub-block mode", choices=MODE_CHOICES,
-                                               value=bulk.BULK_INITIAL_MODE, interactive=True, filterable=False,
-                                               elem_id="pb_sub_mode_bulk"))
-            c.add("sub_mode_bulk_btn", gr.Button("Set sub-blocks of shown blocks",
-                                                 elem_id="pb_sub_mode_bulk_btn"))
-            gr.Markdown("Sets the mode of every sub-block of the blocks listed in the browser (the "
-                        "current search + category filter), after a confirmation. Only the mode "
-                        "changes; a Random sub-block keeps its % chance.",
-                        elem_classes=["pb-hintline"])
-            c.add("health_btn", gr.Button("Check all blocks", elem_id="pb_health_btn"))
-            gr.Markdown("Checks every saved block for unknown references, cycles, bans, LoRA tags in "
-                        "Text, ignored values and thumbnails without a block. Read-only: nothing is "
-                        "changed. The report opens below the columns.",
-                        elem_classes=["pb-hintline"])
+            with gr.Accordion("Block", open=False, elem_id="pb_manage_block"):
+                c.add("duplicate_btn", gr.Button("Duplicate", elem_id="pb_duplicate_btn"))
+                gr.Markdown("Duplicate copies the form under a new name; Save creates the copy.",
+                            elem_classes=["pb-hintline"])
+                gr.Markdown("Rename / Delete act on the block selected in the *Block* dropdown.",
+                            elem_classes=["pb-hintline"])
+                c.add("new_name", gr.Textbox(label="New name",
+                                             info="Rename also updates ~old references in other blocks",
+                                             elem_id="pb_new_name"))
+                c.add("rename_btn", gr.Button("Rename block", elem_id="pb_rename_btn"))
+                c.add("delete_btn", gr.Button("Delete", variant="stop", elem_id="pb_delete_btn"))
+            with gr.Accordion("Category", open=False, elem_id="pb_manage_category"):
+                c.add("cat_from", gr.Dropdown(label="Rename category: from", choices=category_names(blocks),
+                                              value=None, interactive=True, elem_id="pb_cat_from"))
+                c.add("cat_to", gr.Textbox(label="To", lines=1, max_lines=1,
+                                           info="An existing category merges the two (asks first)",
+                                           elem_id="pb_cat_to"))
+                c.add("cat_rename_btn", gr.Button("Rename category", elem_id="pb_cat_rename_btn"))
+                gr.Markdown("Also rewrites `%From` → `%To` in all texts and bans.", elem_classes=["pb-hintline"])
+            with gr.Accordion("Backups", open=False, elem_id="pb_manage_backups"):
+                c.add("backups_dd", gr.Dropdown(label="Backups", choices=storage.backup_choices(), value=None,
+                                                interactive=True, filterable=False,
+                                                info="blocks.json before each save (newest first)",
+                                                elem_id="pb_backups"))
+                c.add("restore_btn", gr.Button("Restore backup", elem_id="pb_restore_btn"))
+                gr.Markdown("Replaces all blocks (current state backed up first; thumbnails not included).",
+                            elem_classes=["pb-hintline"])
+            with gr.Accordion("Check all blocks", open=False, elem_id="pb_manage_health"):
+                c.add("health_btn", gr.Button("Check all blocks", elem_id="pb_health_btn"))
+                gr.Markdown("Read-only check of every saved block; the report opens below the columns.",
+                            elem_classes=["pb-hintline"])
 
 
 def _from_lora(c, blocks):

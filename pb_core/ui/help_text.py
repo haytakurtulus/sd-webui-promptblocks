@@ -12,9 +12,7 @@ CHEAT_SHEET = f"""\
 **Sub-block modes** (added after the block text, in row order; up to {MAX_SUBS} sub-blocks per block)
 - **Include**: always added. **Exclude**: only via `~name.sub`. **Random**: added 50% of the time by default.
 - **%** column: the chance of a Random sub-block in percent (1–100, default 50); ignored for Include / Exclude.
-- A new row starts as {NEW_ROW_MODE.capitalize()}. *All Include* / *All Exclude* / *All Random* (top of
-  *Sub-blocks*) set the mode of every filled row of the open form (press Save to keep it). *Set sub-blocks of shown blocks*
-  (under *More actions*) sets the mode of every sub-block of the blocks listed in the browser (asks first).
+- A new row starts as {NEW_ROW_MODE.capitalize()}.
 - An Exclude row is shown dimmed; the % box is dimmed unless the row is Random.
 
 **Slots** (e.g. `outfit`): of one block's sub-blocks sharing a slot, at most one is added (picked randomly).
@@ -42,7 +40,7 @@ ADetailer text.
 this tab. Opening another block (tile or dropdown) or pressing *New* first saves a modified form; a form
 that cannot be saved (e.g. empty Text) stays open with the error. *Reload* discards the changes and shows
 the saved version again. A changed Name saves a new block (the original stays). *New* clears the form;
-*Duplicate* (under *More actions*) keeps the form under a new name. Rename / Delete act on the block
+*Duplicate* (under *More actions* → *Block*) keeps the form under a new name. Rename / Delete act on the block
 selected in the *Block* dropdown.
 
 **Browser** (left): filter by category (the counts show blocks, and active blocks when some are off),
@@ -53,8 +51,8 @@ come first. Quick filters in the search box, combinable with words: `:off` (or `
 `:weight` (weight is not 1), `:weight>5`, `:weight<1`, `:weight=2`, `:weight>=0.5`, `:weight<=3`
 (compare the weight; no spaces inside; a malformed one is searched as plain text).
 Tiles marked *(off)* are inactive blocks (shown dimmed); hover a tile for a summary of the block.
-*Enable shown* / *Disable shown* and *Set sub-blocks of shown blocks* act on every block listed in the
-browser, i.e. on what the current search + category filter shows (content matches included).
+*Enable shown* / *Disable shown* act on every block listed in the browser, i.e. on what the current
+search + category filter shows (content matches included).
 **Weights** (below the browser) shows the base `%Category` chances of one category as a chart (read-only):
 every block whose weight is not 1 has its own slice, all others are the grey one (click it to list them).
 Its filter box (e.g. `>5`, `<=0.5`, `=1`) shows only the matching blocks; their percents stay the real

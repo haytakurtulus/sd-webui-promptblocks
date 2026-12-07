@@ -29,8 +29,8 @@ def form_load(blocks, name, msg):
 
 
 def form_reload(blocks, name):
-    # Values for RELOAD_OUTPUTS: the unmodified form of block `name` after a bulk change (Rename category,
-    # Move LoRA tags in ALL blocks) wrote it, as form_load but without the thumbnail / dropdown / status.
+    # Values for RELOAD_OUTPUTS: the unmodified form of block `name` after a bulk change (Rename category)
+    # wrote it, as form_load but without the thumbnail / dropdown / status.
     values, hints = load_values(blocks, name)
     gen = new_gen()
     return (*values, None, signal("clean"), gen, gen, *hints)

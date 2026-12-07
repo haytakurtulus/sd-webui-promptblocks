@@ -30,7 +30,7 @@ queued round trip, which only a real browser shows.
 | `scenario_tab_fixes.py` | management tab fixes with slowed saves (§23a) |
 | `scenario_accordion.py` | accordion / popup JS, light and dark theme (§23b); dice button and "seed fixed" mark, harness + real Gradio page (§42) |
 | `scenario_second_round.py` | §24: tab at normal speed, tab with slowed handlers, harness |
-| `scenario_sub_rows.py` | §37: new rows Include, All Include / Exclude / Random of the form, row classes by mode |
+| `scenario_sub_rows.py` | §37: new rows Include, row classes by mode (hand changes, auto-save, Reload) |
 | `scenario_bans_popup.py` | §39: autocomplete popup in the Bans box (`<input>`), no sub-block list there; prompt box unchanged |
 | `scenario_browser.py` | §40: dimmed inactive tiles, tile hover summaries, block counts in the category filter labels, content search / quick filters, after Enable / Disable shown and Save |
 | `scenario_weights.py` | §44: weight chart panel (slices, list, hover card, grey grid, separate mode, refresh after Save / Disable shown), `:weight` filter; 156 blocks; screenshots dark / light |

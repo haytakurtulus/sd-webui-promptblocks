@@ -131,7 +131,8 @@ def test_lora_in_text():
     findings = health.report(blocks)
     assert kinds(findings) == ["lora_in_text"]
     assert "<lora:a:0.8>" in findings[0]["detail"] and "<LYCO:b:1>" in findings[0]["detail"]
-    assert "Move LoRA tags" in findings[0]["detail"]
+    assert "move them to this block's LoRA box" in findings[0]["detail"]
+    assert "Move LoRA tags" not in findings[0]["detail"]  # section 50: that tool is gone
     # LoRA tags in a sub text or in the LoRA field are not this finding.
     assert health.report(with_block("ok", subs=[{"name": "s", "text": "<lora:a:1>"}])) == []
 

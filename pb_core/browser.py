@@ -314,8 +314,7 @@ def note(shown, total):
 
 def thumb_checker(thumb_path):
     """has_thumb callable for filter_names: True when `thumb_path(name)` names an existing file. Every
-    caller of filter_names in the tab (gallery, Enable / Disable shown, Set sub-blocks of shown
-    blocks) builds it from storage.thumb_path, so their counts agree."""
+    caller of filter_names in the tab (gallery, Enable / Disable shown) builds it from storage.thumb_path, so their counts agree."""
     def has_thumb(name):
         path = thumb_path(name)
         return bool(path) and os.path.exists(path)
@@ -324,8 +323,8 @@ def thumb_checker(thumb_path):
 
 def shown_names(blocks, search, category, thumb_path):
     """Every block the browser lists for this search + category filter, uncapped (the filter value is
-    normalised first, as the gallery does): what Enable / Disable shown and Set sub-blocks of shown
-    blocks compare the listed tiles against (bulk.capped_more)."""
+    normalised first, as the gallery does): what Enable / Disable shown compare the listed tiles
+    against (bulk.capped_more)."""
     return filter_names(blocks, search, normalize_filter(category, blocks), thumb_checker(thumb_path))
 
 

@@ -7,7 +7,7 @@ Where things are:
   form.py       form load, block switch (tile / dropdown / New), Reload, Save
   fields.py     in-form reactions that save nothing (row moves, thumbnail, hint and chance lines)
   sidebar.py    block browser: search / filter, Enable shown / Disable shown
-  tools.py      "More actions": Duplicate, Rename, Delete, Rename category, Restore, LoRA moves, Health
+  tools.py      "More actions": Duplicate, Rename, Delete, Rename category, Restore, Health
   fromlora.py   "Create from LoRA" (section 47): LoRA preview, "Put into form" (via form.switch)
   inbox.py      LoRA draft inbox inside "Create from LoRA" (section 47 step 3): first-scan question, tiles,
                 Open next (via fromlora.put), Dismiss / Dismiss all shown / Restore

@@ -517,18 +517,6 @@
 #pb_subs .pb-subrow.pb-sub-nochance > [id^="pb_sub_chance_"] {
     opacity: 0.35;
 }
-/* "All Include | All Exclude | All Random" (section 37 B): one compact line above the rows. */
-#pb_subs_all {
-    gap: 4px;
-    margin: 0 0 4px 0;
-    flex-wrap: wrap;
-}
-/* Gradio gives scale=0 buttons in a row flex-basis 0, which squeezed them to a few pixels: size them by their label. */
-#pb_subs_all > button {
-    flex: 0 0 auto !important;
-    width: auto !important;
-    white-space: nowrap;
-}
 
 /* ---------- Weight chart (design notes section 44), drawn by promptblocks_40_weights.js ---------- */
 /* #pb_weights in every rule: out-ranks Gradio's `.prose *`. The root needs a size even while it is empty (its

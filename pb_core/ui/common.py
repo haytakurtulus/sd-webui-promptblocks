@@ -23,8 +23,7 @@ MODE_CHOICES = [("Include", "include"), ("Exclude", "exclude"), ("Random", "rand
 _EPOCH = itertools.count(1)
 
 # Form generation (section 23a fix 6): a new value whenever a handler reloads or blanks the form fields
-# (block load, New, Reload, Delete, Restore, a reload after Rename category / Move LoRA tags in ALL
-# blocks). It is kept twice: in a gr.State (the server's current value, read when a handler RUNS) and in
+# (block load, New, Reload, Delete, Restore, a reload after Rename category). It is kept twice: in a gr.State (the server's current value, read when a handler RUNS) and in
 # a hidden Textbox (the browser's value, sent when the event is TRIGGERED). A handler whose two values
 # differ was triggered on a form that has been replaced since (guard.is_stale): the form values it got
 # are not the form on screen. Gradio reads a State input when the handler starts; that equals "while it

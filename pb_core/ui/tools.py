@@ -1,18 +1,16 @@
-"""TOOLS under "More actions": Duplicate, Rename, Delete, Rename category, Backups / Restore,
-Move LoRA tags (form / all blocks), Set sub-blocks of shown blocks, Check all blocks; also the
-"All Include | All Exclude | All Random" buttons of the Sub-blocks accordion (form only, section 37 B).
+"""TOOLS under "More actions" (section 50: nested Block / Category / Backups / Check all blocks): Duplicate,
+Rename, Delete, Rename category, Backups / Restore, Check all blocks.
 
-Two-step confirms (Delete, Restore, Rename category merge, LoRA in ALL blocks, sub-block modes) keep their key in a
-gr.State; the key holds the data the warning was about, so no reset event is needed (section 23a fix 1).
+Two-step confirms (Delete, Restore, Rename category merge) keep their key in a gr.State; the key holds the
+data the warning was about, so no reset event is needed (section 23a fix 1).
 """
 import gradio as gr
 
-from .. import browser, bulk, guard, health, lora, parser, storage, subrows, subs, suggest
+from .. import browser, bulk, guard, health, parser, storage, subrows, subs, suggest
 from ..text import plural
 from .common import block_names, category_names, chance_preview, hint_values, out, signal
 from .form import form_load, form_reload
-from .groups import (CAT_RENAME_OUTPUTS, FORM_OUTPUTS, HINT_OUTPUTS, LORA_ALL_OUTPUTS, RENAME_OUTPUTS,
-                     RESTORE_OUTPUTS, SUB_MODES_OUTPUTS, SUB_NAMES, form_fields)
+from .groups import CAT_RENAME_OUTPUTS, FORM_OUTPUTS, HINT_OUTPUTS, RENAME_OUTPUTS, RESTORE_OUTPUTS, form_fields
 
 
 def on_duplicate(n):
@@ -189,117 +187,6 @@ def on_restore(file_name, pending):
     msg = (f"Restored the backup from {entry['time']} "
            f"({plural(len(blocks), 'block')}). {previous}")
     return (*form_load(blocks, None, msg), None, gr.update(choices=storage.backup_choices(), value=None))
-
-
-def on_lora_form(t, lo):
-    # Outputs: LORA_FORM_OUTPUTS (text, lora_box, status, form_epoch). Inputs: LORA_FORM_INPUTS.
-    # Acts on the form only (no save, no confirm): the form is now modified (a block switch would
-    # save it), and the Save marker is set.
-    clean, tags = lora.split_lora_tags(t or "")
-    if not tags:
-        return gr.update(), gr.update(), "No LoRA tags in Text.", gr.update()
-    msg = ("Moved to the LoRA box: " + ", ".join(f"`{tag}`" for tag in tags)
-           + ". Press **Save** to keep it.")
-    if not clean.strip():
-        msg += " ⚠ Text is now empty; Save needs a non-empty Text."
-    return clean, lora.merge_lora(lo or "", tags), msg, signal("dirty")
-
-
-def make_sub_all(mode):
-    # Section 37 B: handler of one "All <mode>" button. Outputs: SUB_ALL_OUTPUTS (the mode dropdowns,
-    # status, form_epoch). Inputs: SUB_ALL_INPUTS (names, texts, modes). Like on_lora_form it acts on the
-    # form only (no save, no confirm): filled rows get `mode`, blank rows keep theirs; the Save marker is
-    # set only when a mode changed (the guard then sees a modified form, so a block switch saves it).
-    def on_sub_all(*vals):
-        n = len(SUB_NAMES)
-        names, texts, modes = vals[:n], vals[n:2 * n], vals[2 * n:3 * n]
-        new, changed, filled = subrows.set_row_modes(names, texts, modes, mode)
-        msg = subrows.row_modes_status(mode, changed, filled)
-        if not changed:
-            return (*[gr.update()] * n, msg, gr.update())
-        return (*new, msg, signal("dirty"))
-    return on_sub_all
-
-
-def on_lora_all(pending, loaded, touched, *vals):
-    # Outputs: LORA_ALL_OUTPUTS (picker, status, pending_lora_all, then the form reload values).
-    # Inputs: LORA_ALL_INPUTS (pending_lora_all, loaded_block, thumb_touched, FORM_INPUTS).
-    # First press reports what would change, second press (same plan on the same data: the key
-    # holds the changed names and guard.data_key, no reset events needed) saves once. If the
-    # loaded block changed and the form is not modified, it is reloaded from disk; a modified
-    # form is kept and the status warns instead.
-    def keep(msg, pending_value=None, picker_update=None):
-        return out(LORA_ALL_OUTPUTS, ("picker", picker_update or gr.update()), ("status", msg),
-                   ("pending_lora_all", pending_value))
-
-    blocks = storage.load_blocks()
-    new_blocks, changed, skipped = lora.migrate_all(blocks)
-    skip_msg = ""
-    if skipped:
-        skip_msg = (" Skipped (Text would be empty, only LoRA tags): "
-                    + ", ".join(f"`{s}`" for s in skipped)
-                    + " — use *Move LoRA tags to LoRA box* on them and add some Text.")
-    if not changed:
-        return keep("No block has LoRA tags in its Text." + skip_msg)
-    key = repr((changed, guard.data_key(blocks)))
-    if pending != key:
-        return keep(f"⚠ {len(changed)} block(s) would change: "
-                    + ", ".join(f"`{c}`" for c in changed)
-                    + ". LoRA tags are moved from each block's Text to its LoRA box (sub-block texts "
-                      "are not changed); a backup is made first. "
-                      "**Press Move LoRA tags in ALL blocks again to confirm.**" + skip_msg,
-                    key)
-    modified = guard.is_modified(blocks, loaded, vals, touched)
-    storage.save_blocks(new_blocks)
-    msg = f"Moved LoRA tags in {len(changed)} block(s): " + ", ".join(f"`{c}`" for c in changed) + "."
-    choices = gr.update(choices=block_names(new_blocks))
-    if loaded not in changed:
-        return keep(msg + skip_msg, picker_update=choices)
-    if modified:
-        msg += (f" ⚠ The form still shows the OLD version of `{loaded}` with your changes: saving "
-                f"it (Save, or opening another block) would undo the move for this block. Press "
-                f"Reload to see the moved version.")
-        return keep(msg + skip_msg, picker_update=choices)
-    # Unmodified form of a changed block: show the migrated version (hint lines recomputed with it).
-    msg += f" The form shows the updated `{loaded}`."
-    return (choices, msg + skip_msg, None, *form_reload(new_blocks, loaded))
-
-
-def on_sub_modes(names, mode, pending, search_text, cat, loaded, touched, *vals):
-    # Outputs: SUB_MODES_OUTPUTS (status, pending_sub_modes, then the form reload values).
-    # Inputs: SUB_MODES_INPUTS (browser_names, sub_mode_bulk, pending_sub_modes, search, cat_filter,
-    # loaded_block, thumb_touched, FORM_INPUTS).
-    # Section 36 B: acts on the names listed in the browser (the same list as Enable shown). First
-    # press reports N sub-blocks in M blocks, second press (same plan on the same data: the key holds
-    # the changed names, the mode and guard.data_key, no reset events needed) saves once. Same form
-    # rule as Move LoRA tags in ALL blocks: an unmodified form of a changed block is reloaded from
-    # disk; a modified form is kept and the status warns.
-    def keep(msg, pending_value=None):
-        return out(SUB_MODES_OUTPUTS, ("status", msg), ("pending_sub_modes", pending_value))
-
-    mode = mode if mode in subs.MODES else bulk.BULK_INITIAL_MODE
-    names = list(names or [])
-    blocks = storage.load_blocks()
-    listed = len(names)
-    total = len(browser.shown_names(blocks, search_text, cat, storage.thumb_path))
-    more = bulk.capped_more(listed, total, browser.MAX_TILES)
-    new_blocks, changed, count = bulk.set_sub_modes(blocks, names, mode)
-    if not changed:
-        return keep(bulk.sub_modes_status(mode, 0, 0, listed, more))
-    key = bulk.sub_modes_key(blocks, changed, mode)
-    if pending != key:
-        return keep(bulk.sub_modes_confirm(mode, count, len(changed), listed, more), key)
-    modified = guard.is_modified(blocks, loaded, vals, touched)
-    storage.save_blocks(new_blocks)
-    msg = bulk.sub_modes_status(mode, count, len(changed), listed, more)
-    if loaded not in changed:
-        return keep(msg)
-    if modified:
-        return keep(msg + f" ⚠ The form still shows the OLD modes of `{loaded}` with your changes: saving "
-                          f"it (Save, or opening another block) would undo the change for this block. "
-                          f"Press Reload to see the new modes.")
-    # Unmodified form of a changed block: show the saved version.
-    return (msg + f" The form shows the updated `{loaded}`.", None, *form_reload(new_blocks, loaded))
 
 
 def on_health():

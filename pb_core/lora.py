@@ -6,8 +6,9 @@ it without a circular import (subs.py already has to import parser lazily).
 Stored shape: optional "lora": "<lora:name:0.8>" per block (any text). Missing / empty / whitespace-only /
 non-string = no LoRA. Stored only when non-empty after strip (key removed otherwise).
 
-Migration helpers (section 13): split_lora_tags / merge_lora / migrate_block / migrate_all move
-<lora:...> / <lyco:...> tags from a block's main text into its "lora" field.
+split_lora_tags finds <lora:...> / <lyco:...> tags in a text (the health check's "LoRA tags in Text" finding,
+section 18); strip_lora_tags / lora_tags_in_order serve the ADetailer LoRA sync (section 35). The "Move LoRA
+tags" migration helpers (section 13) were removed with their buttons in section 50.
 """
 import re
 
@@ -104,51 +105,3 @@ def strip_lora_tags(text):
     """`text` with every <lora:...> / <lyco:...> tag removed (the same separator cleaning as
     split_lora_tags); the rest stays as written. Non-string text counts as ""."""
     return split_lora_tags(text)[0]
-
-
-def merge_lora(existing, tags):
-    """`existing` LoRA text with the tags not already in it appended (", "-joined, in order, no
-    duplicates). Unchanged if nothing is new. Non-string `existing` counts as ""."""
-    existing = existing if isinstance(existing, str) else ""
-    present = split_lora_tags(existing)[1]
-    new = []
-    for t in tags:
-        if t not in present and t not in new:
-            new.append(t)
-    if not new:
-        return existing
-    base = existing.strip()
-    return LORA_JOINER.join(([base] if base else []) + new)
-
-
-def migrate_block(block):
-    """(new_block, changed): LoRA tags moved from the block's main "text" into its "lora" field
-    (appended, no duplicates). Sub-block texts are left alone. The input is not modified; a block without
-    tags in its text (or a non-dict / non-string text) is returned as is with changed=False. Idempotent."""
-    if not isinstance(block, dict) or not isinstance(block.get("text"), str):
-        return block, False
-    clean, tags = split_lora_tags(block["text"])
-    if not tags:
-        return block, False
-    new = dict(block)
-    new["text"] = clean
-    return set_block_lora(new, merge_lora(block_lora(block) or "", tags)), True
-
-
-def migrate_all(blocks):
-    """(new_blocks, changed_names, skipped_names) for migrate_block over every block, names sorted.
-    A block whose text would become empty (only LoRA tags) is NOT migrated (the tab's Save refuses an
-    empty Text) and is listed in skipped_names instead. The input dict and its blocks are not modified.
-    Idempotent: a second run changes nothing."""
-    new_blocks = dict(blocks)
-    changed, skipped = [], []
-    for name in sorted(blocks):
-        new, did = migrate_block(blocks[name])
-        if not did:
-            continue
-        if not new["text"].strip():
-            skipped.append(name)
-            continue
-        new_blocks[name] = new
-        changed.append(name)
-    return new_blocks, changed, skipped

@@ -21,7 +21,7 @@ from . import adetailer, bans, storage, subrows, subs
 
 def data_key(blocks):
     """Short fingerprint of the saved data `blocks` (any JSON-shaped value), for the keys of two-step
-    confirms (Delete, Restore backup, Move LoRA tags in ALL blocks, section 23a): a confirmation is valid
+    confirms (Delete, Restore backup, section 23a): a confirmation is valid
     only while the data it warned about is unchanged, so no event has to reset it. Key order does not
     matter; never raises."""
     try:

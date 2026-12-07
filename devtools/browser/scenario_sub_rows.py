@@ -1,6 +1,7 @@
-"""Scenario: design notes section 37 in the real management tab - new rows start as Include (A), the
-"All Include | All Exclude | All Random" buttons of the open form (B) and the sub-block row classes by mode
-(C: an Exclude row is dimmed, the % box is dimmed unless the row is Random).
+"""Scenario: design notes section 37 in the real management tab - new rows start as Include (A) and the
+sub-block row classes by mode (C: an Exclude row is dimmed, the % box is dimmed unless the row is Random).
+Part B (the "All Include | All Exclude | All Random" buttons) was removed in section 50; the mode changes
+below are made by hand in the rows' Mode dropdowns instead.
 
 Starts preview_tab.py and a headless browser itself (both stopped at the end). Every wait is a condition
 wait (scenario_lib.idle / wait_for). Exit code 0 = all passed.
@@ -49,6 +50,12 @@ def sub_modes(name):
     return [s.get("mode") for s in disk()["blocks"][name].get("subs", [])]
 
 
+async def set_modes(b, label, count=3):
+    """Pick `label` in the Mode dropdown of the first `count` rows by hand (they send no Gradio event)."""
+    for i in range(count):
+        await pick_in(b, "#pb_sub_mode_%d" % i, label, event=False)
+
+
 async def main(b):
     await load_tab(b)
     # saber in the scratch data: armor include, dress include, sword random (preview_tab.py).
@@ -76,15 +83,14 @@ async def main(b):
     expect("C6 Reload: saved text back, not modified", await S(b), dirty=False)
     await rows(b, "C7 after Reload: classes match the saved modes again", ["include", "include", "random"])
 
+    # Hand changes of the three filled rows (no Gradio event: the Mode dropdowns have no listener).
     before = disk()
-    await press(b, "#pb_subs_all_exclude")
-    expect("B1 All Exclude: status, Save dirty", await S(b), dirty=True,
-           status="Set 3 sub-blocks to Exclude. Press Save to keep it.")
+    await set_modes(b, "Exclude")
+    expect("C11 three hand changes to Exclude: Save dirty", await S(b), dirty=True)
     after = disk()
     check(after["mtime"] == before["mtime"] and after["backups"] == before["backups"],
-          "B2 All Exclude writes nothing to disk", {"modes": sub_modes("saber")})
-    await rows(b, "B3 after All Exclude: the 3 filled rows Exclude, blank rows unchanged",
-               ["exclude", "exclude", "exclude"])
+          "C12 hand changes write nothing to disk", {"modes": sub_modes("saber")})
+    await rows(b, "C13 the 3 filled rows Exclude, blank rows unchanged", ["exclude", "exclude", "exclude"])
 
     # The open option list of a dimmed row must lie above the dimmed rows below it (style.css :focus-within).
     await b.click("#pb_sub_mode_0 input")
@@ -97,38 +103,28 @@ async def main(b):
     await b.js("document.activeElement && document.activeElement.blur(); return 1;")
     await idle(b)
 
-    await press(b, "#pb_subs_all_exclude")
-    expect("B4 All Exclude again: nothing to change", await S(b), dirty=True,
-           status="Nothing to change: all 3 filled sub-block rows are already Exclude.")
-
-    await press(b, "#pb_subs_all_random")
-    expect("B5 All Random: status", await S(b), dirty=True,
-           status="Set 3 sub-blocks to Random. Press Save to keep it.")
-    await rows(b, "B6 after All Random: % boxes of the filled rows full", ["random", "random", "random"])
-    check(sub_modes("saber") == ["include", "include", "random"], "B7 still nothing on disk", sub_modes("saber"))
+    await set_modes(b, "Random")
+    await rows(b, "C14 after three hand changes to Random: % boxes of the filled rows full",
+               ["random", "random", "random"])
+    check(sub_modes("saber") == ["include", "include", "random"], "C15 still nothing on disk", sub_modes("saber"))
 
     # Auto-save on a block switch saves the new modes (section 26).
     await tile(b, "rin")
-    expect("B8 switch to rin auto-saved saber", await S(b), name="rin", dirty=False)
-    check(sub_modes("saber") == ["random", "random", "random"], "B9 saved modes on disk", sub_modes("saber"))
+    expect("C16 switch to rin auto-saved saber", await S(b), name="rin", dirty=False)
+    check(sub_modes("saber") == ["random", "random", "random"], "C17 saved modes on disk", sub_modes("saber"))
     await rows(b, "C8 rin (no sub-blocks): blank Include rows", [])
-
-    await press(b, "#pb_subs_all_exclude")
-    expect("B10 All Exclude without filled rows: message, not dirty", await S(b), dirty=False,
-           status="No filled sub-block rows.")
-    await rows(b, "B11 blank rows keep Include", [])
 
     await tile(b, "saber")
     await rows(b, "C9 saber reloaded with its saved Random modes", ["random", "random", "random"])
 
-    # Reload restores the stored modes after an All <mode> press.
-    await press(b, "#pb_subs_all_include")
-    expect("B12 All Include", await S(b), dirty=True, status="Set 3 sub-blocks to Include. Press Save to keep it.")
-    await rows(b, "B13 after All Include", ["include", "include", "include"])
+    # Reload restores the stored modes after hand changes.
+    await set_modes(b, "Include")
+    expect("C18 hand changes to Include: Save dirty", await S(b), dirty=True)
+    await rows(b, "C19 after the hand changes to Include", ["include", "include", "include"])
     await press(b, "#pb_reload_btn")
-    expect("B14 Reload after All Include: not modified", await S(b), dirty=False)
-    await rows(b, "B15 Reload restored the saved Random modes", ["random", "random", "random"])
-    check(sub_modes("saber") == ["random", "random", "random"], "B16 Reload wrote nothing", sub_modes("saber"))
+    expect("C20 Reload after the hand changes: not modified", await S(b), dirty=False)
+    await rows(b, "C21 Reload restored the saved Random modes", ["random", "random", "random"])
+    check(sub_modes("saber") == ["random", "random", "random"], "C22 Reload wrote nothing", sub_modes("saber"))
 
     await press(b, "#pb_new_btn")
     expect("A3 New after Reload: blank, not modified", await S(b), name="", dirty=False)

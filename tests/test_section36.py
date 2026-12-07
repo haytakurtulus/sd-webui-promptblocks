@@ -1,12 +1,11 @@
-"""Design notes section 36: new rows start as subs.NEW_ROW_MODE (A; Random in 36, Include again since 37 A), "Set sub-blocks of shown blocks" (B),
-up to 6 sub-blocks per block (C)."""
+"""Design notes section 36: new rows start as subs.NEW_ROW_MODE (A; Random in 36, Include again since 37 A), "Set sub-blocks of shown blocks" (B,
+removed in section 50), up to 6 sub-blocks per block (C)."""
 
-import json
 import random
 
 import pytest
 
-from pb_core import browser, bulk, formsave, guard, health, parser, storage, subrows, subs
+from pb_core import formsave, guard, health, parser, storage, subrows, subs
 
 N = subrows.ROW_COUNT
 NF = len(subrows.FORM_FIELDS)
@@ -100,172 +99,6 @@ def test_stored_sub_without_mode_loaded_form_not_modified():
     values = subrows.form_values(subrows.block_form(blocks, "p"), with_chance=True)
     assert values[row(2, 0)] == "include"
     assert not guard.is_modified(blocks, "p", values)
-
-
-# ---------------------------------------------------------------- B. bulk.set_sub_modes
-
-def data():
-    return {
-        "saber": {"category": "PChar", "text": "saber",
-                  "subs": [{"name": "armor", "text": "ARMOR", "mode": "include", "slot": "outfit"},
-                           {"name": "dress", "text": "DRESS", "mode": "random", "chance": 30},
-                           {"name": "hat", "text": "HAT", "mode": "exclude", "extra": "kept"}]},
-        "rin": {"category": "PChar", "text": "rin",
-                "subs": [{"name": "bow", "text": "BOW"},                          # no mode = include
-                         {"name": "cape", "text": "CAPE", "mode": "Random"}]},   # stored capitalised
-        "beach": {"category": "PScene", "text": "beach",
-                  "subs": [{"name": "sun", "text": "SUN", "mode": "include"}]},
-        "plain": {"category": "PScene", "text": "plain"},
-    }
-
-
-def test_set_sub_modes_counts_and_only_mode_changes():
-    blocks = data()
-    before = json.loads(json.dumps(blocks))
-    new, changed, count = bulk.set_sub_modes(blocks, ["saber", "rin", "plain"], "random")
-    assert changed == ["saber", "rin"]
-    assert count == 3  # armor, hat, bow (dress and the stored "Random" cape already are Random)
-    assert blocks == before  # input not mutated
-    assert new["saber"]["subs"] == [
-        {"name": "armor", "text": "ARMOR", "mode": "random", "slot": "outfit"},
-        {"name": "dress", "text": "DRESS", "mode": "random", "chance": 30},
-        {"name": "hat", "text": "HAT", "mode": "random", "extra": "kept"}]
-    assert new["rin"]["subs"] == [{"name": "bow", "text": "BOW", "mode": "random"},
-                                  {"name": "cape", "text": "CAPE", "mode": "Random"}]
-    assert new["beach"] is blocks["beach"] and new["plain"] is blocks["plain"]
-    # Every other block field unchanged.
-    for n in ("saber", "rin"):
-        assert {k: v for k, v in new[n].items() if k != "subs"} == {k: v for k, v in blocks[n].items()
-                                                                     if k != "subs"}
-
-
-def test_set_sub_modes_random_keeps_stored_chance():
-    new, _, _ = bulk.set_sub_modes(data(), ["saber"], "random")
-    assert subs.sub_chance(new["saber"]["subs"][1]) == 30
-    assert subs.sub_chance(new["saber"]["subs"][0]) == 50
-
-
-def test_set_sub_modes_include_missing_mode_is_no_change():
-    new, changed, count = bulk.set_sub_modes(data(), ["rin"], "include")
-    assert changed == ["rin"] and count == 1  # only cape; bow (no mode) already behaves as include
-    assert "mode" not in new["rin"]["subs"][0]
-    assert new["rin"]["subs"][1]["mode"] == "include"
-
-
-def test_set_sub_modes_nothing_to_change():
-    blocks = data()
-    new, changed, count = bulk.set_sub_modes(blocks, ["beach", "plain", "missing"], "include")
-    assert (changed, count) == ([], 0)
-    assert new == blocks
-
-
-def test_set_sub_modes_skips_missing_duplicate_and_non_dict():
-    blocks = dict(data(), broken="junk")
-    _, changed, count = bulk.set_sub_modes(blocks, ["missing", "broken", "beach", "beach"], "exclude")
-    assert changed == ["beach"] and count == 1
-
-
-def test_set_sub_modes_leaves_unusable_entries_untouched():
-    raw = ["junk", {"name": "1bad", "text": "x", "mode": "include"}, {"name": "ok", "text": "OK"},
-           {"name": "ok", "text": "dup", "mode": "include"}, {"name": "notext", "mode": "include"}]
-    raw += [{"name": f"s{i}", "text": "t", "mode": "include"} for i in range(subs.MAX_SUBS)]  # last is beyond
-    blocks = {"b": {"category": "C", "text": "b", "subs": raw}}
-    new, changed, count = bulk.set_sub_modes(blocks, ["b"], "exclude")
-    got = new["b"]["subs"]
-    assert count == subs.MAX_SUBS  # ok + s0..s4
-    assert got[0] == "junk" and got[1]["mode"] == "include" and got[3]["mode"] == "include"
-    assert got[4] == {"name": "notext", "mode": "include"}
-    assert got[2]["mode"] == "exclude"
-    assert [e["mode"] for e in got[5:]] == ["exclude"] * (subs.MAX_SUBS - 1) + ["include"]
-
-
-def test_set_sub_modes_case_insensitive_mode_and_invalid():
-    _, _, count = bulk.set_sub_modes(data(), ["beach"], " Exclude ")
-    assert count == 1
-    with pytest.raises(ValueError):
-        bulk.set_sub_modes(data(), ["beach"], "sometimes")
-    with pytest.raises(ValueError):
-        bulk.set_sub_modes(data(), ["beach"], None)
-
-
-def test_scope_respects_filter():
-    # The handler acts on the browser's listed names (the same list as Enable shown): a category filter
-    # or a search keeps the other blocks untouched.
-    blocks = data()
-    shown = browser.filter_names(blocks, "", "PScene")
-    assert shown == ["beach", "plain"]
-    new, changed, count = bulk.set_sub_modes(blocks, shown, "random")
-    assert changed == ["beach"] and count == 1
-    assert new["saber"] == blocks["saber"] and new["rin"] == blocks["rin"]
-    shown = browser.filter_names(blocks, "sab", browser.ALL_CATEGORIES)
-    _, changed, _ = bulk.set_sub_modes(blocks, shown, "random")
-    assert changed == ["saber"]
-    # No filter = all blocks.
-    _, changed, count = bulk.set_sub_modes(blocks, browser.filter_names(blocks), "random")
-    assert changed == ["beach", "rin", "saber"] and count == 1 + 1 + 2
-
-
-def test_confirm_message_and_status():
-    assert bulk.sub_modes_confirm("random", 5, 2) == (
-        "⚠ Set 5 sub-blocks in 2 blocks to Random? **Press Set sub-blocks of shown blocks again to confirm.**")
-    assert bulk.sub_modes_confirm("include", 1, 1).startswith("⚠ Set 1 sub-block in 1 block to Include?")
-    assert bulk.sub_modes_status("exclude", 3, 2) == "Set 3 sub-blocks in 2 blocks to Exclude."
-    assert bulk.sub_modes_status("random", 0, 0, 4).startswith("Nothing to change")
-    assert "No blocks are shown" in bulk.sub_modes_status("random", 0, 0, 0)
-    capped = bulk.sub_modes_confirm("random", 5, 2, shown=200, more=3)
-    assert "Only the 200 blocks shown would be changed; 3 more match the filter." in capped
-
-
-def test_confirm_key_same_plan_same_data_equal():
-    blocks = data()
-    _, changed, _ = bulk.set_sub_modes(blocks, ["saber", "rin"], "random")
-    k1 = bulk.sub_modes_key(blocks, changed, "random")
-    assert k1 == bulk.sub_modes_key(data(), list(changed), "random")
-
-
-def test_confirm_key_changes_with_data_mode_or_scope():
-    blocks = data()
-    _, changed, _ = bulk.set_sub_modes(blocks, ["saber", "rin"], "random")
-    k1 = bulk.sub_modes_key(blocks, changed, "random")
-    # A data change between the presses (even in a block outside the scope) asks again.
-    edited = dict(blocks, plain=dict(blocks["plain"], text="plain, edited"))
-    assert bulk.sub_modes_key(edited, changed, "random") != k1
-    # Another mode or another set of changed blocks asks again.
-    assert bulk.sub_modes_key(blocks, changed, "exclude") != k1
-    assert bulk.sub_modes_key(blocks, ["saber"], "random") != k1
-
-
-def test_two_press_flow_saves_once(tmp_path):
-    # The handler's flow on the pure parts: press 1 -> key, press 2 with the same key -> save.
-    storage.save_blocks(data())
-    blocks = storage.load_blocks()
-    new, changed, count = bulk.set_sub_modes(blocks, ["saber", "rin", "beach"], "random")
-    key = bulk.sub_modes_key(blocks, changed, "random")
-    # Second press on unchanged data: same key -> save.
-    again = storage.load_blocks()
-    new2, changed2, _ = bulk.set_sub_modes(again, ["saber", "rin", "beach"], "random")
-    assert bulk.sub_modes_key(again, changed2, "random") == key
-    storage.save_blocks(new2)
-    stored = json.loads((tmp_path / "blocks.json").read_text(encoding="utf-8"))["blocks"]
-    assert [s["mode"] for s in stored["saber"]["subs"]] == ["random", "random", "random"]
-    assert stored["saber"]["subs"][1]["chance"] == 30
-    # A third press: nothing left to change.
-    _, changed3, count3 = bulk.set_sub_modes(storage.load_blocks(), ["saber", "rin", "beach"], "random")
-    assert (changed3, count3) == ([], 0)
-
-
-def test_loaded_form_modified_detection_for_reload_rule():
-    # The handler reloads an unmodified form of a changed block and keeps a modified one: is_modified
-    # is evaluated against the data BEFORE the change.
-    blocks = data()
-    values = subrows.form_values(subrows.block_form(blocks, "saber"), with_chance=True)
-    assert not guard.is_modified(blocks, "saber", values)
-    edited = put(values, [(idx("text"), "saber, smile")])
-    assert guard.is_modified(blocks, "saber", edited)
-    new, changed, _ = bulk.set_sub_modes(blocks, ["saber"], "random")
-    reloaded = subrows.form_values(subrows.block_form(new, "saber"), with_chance=True)
-    assert reloaded[row(2, 0):row(2, 0) + 3] == ["random", "random", "random"]
-    assert not guard.is_modified(new, "saber", reloaded)
 
 
 # ---------------------------------------------------------------- C. up to 6 sub-blocks

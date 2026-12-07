@@ -228,7 +228,7 @@ def _lora_finding(name, block):
         return None
     return _finding("lora_in_text", name, None,
                     "Text contains " + ", ".join(_code(t) for t in tags)
-                    + "; use *Move LoRA tags* (under *More actions*) to move them to the LoRA box")
+                    + "; move them to this block's LoRA box")
 
 
 def _is_set(block, key):

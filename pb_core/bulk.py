@@ -1,17 +1,12 @@
 """Bulk edits across many blocks (design notes section 19): category rename / merge, the
-"Enable shown" / "Disable shown" active toggle of the block browser and "Set sub-blocks of shown blocks"
-(section 36 B).
+"Enable shown" / "Disable shown" active toggle of the block browser.
 
 Pure Python, no WebUI / gradio imports. Every function is non-mutating: the input dict and its block
 dicts are never changed; changed blocks are new dicts.
 """
 
-from . import guard, parser, subs, weights
+from . import parser, subs, weights
 from .text import plural
-
-# Initial choice (and fallback) of the "Set sub-blocks of shown blocks" mode dropdown (section 36 B). It stays
-# Random although new form rows start as Include again (section 37 A).
-BULK_INITIAL_MODE = "random"
 
 
 def category_size(blocks, category):
@@ -127,78 +122,3 @@ def active_status(active, changed, already, shown=0, more=0):
         msg += (f" Only the {plural(shown, 'block')} shown {verb}; {more} more "
                 f"match{'es' if more == 1 else ''} the filter.")
     return msg
-
-
-def set_sub_modes(blocks, names, mode):
-    """Section 36 B: set the mode of every usable sub-block (subs.usable_entries, i.e. the ones
-    normalize_subs uses) of the blocks in `names` to `mode` ("include" / "exclude" / "random",
-    case-insensitive; anything else raises ValueError).
-
-    Only "mode" changes: name, text, slot and chance stay; stored entries are copied as they are (no
-    normalisation), entries that are not usable are left untouched. A sub-block whose usable mode
-    already is `mode` (also a stored "Random", or a missing mode for "include") is not changed.
-    Names that do not exist (or are not dict blocks) are skipped; duplicate names count once.
-    Returns (new_blocks, changed_blocks, changed_sub_count), changed_blocks in the order of `names`.
-    """
-    target = mode.strip().lower() if isinstance(mode, str) else None
-    if target not in subs.MODES:
-        raise ValueError(f"invalid mode {mode!r}")
-    new_blocks = dict(blocks)
-    changed, count, seen = [], 0, set()
-    for n in names or []:
-        if n in seen:
-            continue
-        seen.add(n)
-        b = blocks.get(n)
-        if not isinstance(b, dict):
-            continue
-        raw = b.get("subs")
-        todo = [i for i, entry in subs.usable_entries(raw) if subs.norm_mode(entry.get("mode")) != target]
-        if not todo:
-            continue
-        new_raw = [dict(e) if isinstance(e, dict) else e for e in raw]
-        for i in todo:
-            new_raw[i]["mode"] = target
-        new_blocks[n] = dict(b, subs=new_raw)
-        changed.append(n)
-        count += len(todo)
-    return new_blocks, changed, count
-
-
-def sub_modes_key(blocks, changed, mode):
-    """Confirm key of "Set sub-blocks of shown blocks" (section 23a pattern): the blocks that would
-    change, the mode and guard.data_key of the saved data the warning was about. A second press is a
-    confirmation only while all three are unchanged, so no event has to reset it."""
-    return repr((list(changed), mode, guard.data_key(blocks)))
-
-
-def mode_label(mode):
-    """"Include" / "Exclude" / "Random" for a mode value (other values as given)."""
-    return mode.strip().capitalize() if isinstance(mode, str) else str(mode)
-
-
-def _capped_note(shown, more, verb):
-    if more <= 0:
-        return ""
-    return (f" Only the {plural(shown, 'block')} shown {verb}; {more} more "
-            f"match{'es' if more == 1 else ''} the filter.")
-
-
-def sub_modes_confirm(mode, sub_count, block_count, shown=0, more=0):
-    """First-press warning of "Set sub-blocks of shown blocks" (section 36 B)."""
-    return (f"⚠ Set {plural(sub_count, 'sub-block')} in {plural(block_count, 'block')} to {mode_label(mode)}? "
-            f"**Press Set sub-blocks of shown blocks again to confirm.**"
-            + _capped_note(shown, more, "would be changed"))
-
-
-def sub_modes_status(mode, sub_count, block_count, shown=0, more=0):
-    """Status line after the second press (sub_count > 0) or when nothing has to change (sub_count 0).
-    `shown` = number of blocks listed in the browser, `more` = matching blocks the capped gallery did not
-    list (see capped_more)."""
-    if not sub_count:
-        if not shown:
-            return "No blocks are shown in the browser; nothing to change."
-        return (f"Nothing to change: no sub-block of the {plural(shown, 'block')} shown needs to become "
-                f"{mode_label(mode)}." + _capped_note(shown, more, "were checked"))
-    return (f"Set {plural(sub_count, 'sub-block')} in {plural(block_count, 'block')} to {mode_label(mode)}."
-            + _capped_note(shown, more, "were changed"))

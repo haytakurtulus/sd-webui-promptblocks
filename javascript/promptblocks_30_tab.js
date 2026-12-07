@@ -478,7 +478,7 @@
         if (status) new MutationObserver(onSignal(false)).observe(status, {
             childList: true, subtree: true, characterData: true,
         });
-        // Safety net for other programmatic changes (e.g. Move LoRA tags): only while nobody is typing.
+        // Safety net for other programmatic changes: only while nobody is typing.
         setInterval(() => {
             if (typingTimer === null && left.offsetParent !== null) refresh(false);
         }, 1000);
@@ -657,9 +657,6 @@
             pb_reload_btn: "Reload: discard the changes in the form and show the saved version again (a new block: blank form)",
             pb_refresh_btn: "Refresh: reload the block list (e.g. after editing blocks.json by hand)",
             pb_duplicate_btn: "Copy this form under a new name; Save creates the copy",
-            pb_subs_all_include: "Set every filled sub-block row of this form to Include (press Save to keep it)",
-            pb_subs_all_exclude: "Set every filled sub-block row of this form to Exclude (press Save to keep it)",
-            pb_subs_all_random: "Set every filled sub-block row of this form to Random (press Save to keep it)",
             pb_lora_refresh_btn: "Refresh the LoRA list (new files, used marks)",
             pb_lora_put_btn: "Fill the form with a new block drafted from this LoRA (a changed form is saved first, like New)",
             pb_lora_open_next_btn: "Put the newest waiting draft into the form (like Put into form)",

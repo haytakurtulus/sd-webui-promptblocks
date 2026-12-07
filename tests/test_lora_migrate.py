@@ -1,12 +1,11 @@
-"""LoRA not in negative prompts + migration helper (design notes section 13)."""
-import copy
-import json
+"""LoRA not in negative prompts + split_lora_tags (design notes section 13; the migration helper was removed in
+section 50, split_lora_tags stays for the health check)."""
 import random
 
 import pytest
 
-from pb_core import parser, storage
-from pb_core.lora import merge_lora, migrate_all, migrate_block, split_lora_tags
+from pb_core import parser
+from pb_core.lora import split_lora_tags
 
 LORA = "<lora:saber_v2:0.8>"
 
@@ -124,83 +123,3 @@ def test_split_leaves_no_comma_runs_or_edges(text):
 
 def test_split_non_string():
     assert split_lora_tags(None) == ("", [])
-
-
-# ---- merge_lora ----
-
-def test_merge_lora():
-    assert merge_lora("", ["<lora:a:1>"]) == "<lora:a:1>"
-    assert merge_lora(None, ["<lora:a:1>", "<lora:a:1>"]) == "<lora:a:1>"
-    assert merge_lora("<lora:a:1>", ["<lora:a:1>", "<lora:b:1>"]) == "<lora:a:1>, <lora:b:1>"
-    assert merge_lora(" <lora:a:1> ", ["<lora:b:1>"]) == "<lora:a:1>, <lora:b:1>"
-    assert merge_lora("<lora:a:1>", ["<lora:a:1>"]) == "<lora:a:1>"
-    assert merge_lora("<lora:a:1>", []) == "<lora:a:1>"
-
-
-# ---- migrate_block / migrate_all ----
-
-def test_migrate_block_moves_main_text_only():
-    block = {"category": "C", "text": "x, <lora:a:1>", "lora": "<lora:z:1>",
-             "subs": [{"name": "s", "text": "y, <lora:sub:1>", "mode": "include"}]}
-    before = copy.deepcopy(block)
-    new, changed = migrate_block(block)
-    assert changed
-    assert new["text"] == "x"
-    assert new["lora"] == "<lora:z:1>, <lora:a:1>"
-    assert new["subs"] == before["subs"]  # sub-block texts untouched
-    assert block == before  # input not modified
-    again, changed2 = migrate_block(new)
-    assert not changed2 and again == new
-
-
-def test_migrate_block_without_tags_unchanged():
-    block = {"category": "C", "text": "x, y"}
-    assert migrate_block(block) == (block, False)
-    assert migrate_block({"category": "C"}) == ({"category": "C"}, False)
-    assert migrate_block({"category": "C", "text": 5}) == ({"category": "C", "text": 5}, False)
-
-
-def test_migrate_block_only_tag_gives_empty_text():
-    new, changed = migrate_block({"category": "C", "text": "<lora:a:1>"})
-    assert changed and new == {"category": "C", "text": "", "lora": "<lora:a:1>"}
-
-
-def test_migrate_block_tag_already_in_lora():
-    new, changed = migrate_block({"category": "C", "text": "x, <lora:a:1>", "lora": "<lora:a:1>"})
-    assert changed and new == {"category": "C", "text": "x", "lora": "<lora:a:1>"}
-
-
-def test_migrate_all_changes_only_blocks_with_tags_and_is_idempotent():
-    blocks = {
-        "saber": {"category": "P", "text": "1girl, <lora:saber:0.8>, blonde"},
-        "rin": {"category": "P", "text": "rin", "lora": "<lora:rin:1>"},
-        "subonly": {"category": "P", "text": "plain",
-                    "subs": [{"name": "s", "text": "<lora:s:1>", "mode": "include"}]},
-        "onlytag": {"category": "P", "text": "<lora:only:1>"},
-        "weird": {"category": "P", "text": 3},
-    }
-    before = copy.deepcopy(blocks)
-    new, changed, skipped = migrate_all(blocks)
-    assert changed == ["saber"]
-    assert skipped == ["onlytag"]
-    assert blocks == before  # input not modified
-    assert new["saber"] == {"category": "P", "text": "1girl, blonde", "lora": "<lora:saber:0.8>"}
-    for name in ("rin", "subonly", "onlytag", "weird"):
-        assert new[name] == before[name]
-    again, changed2, skipped2 = migrate_all(new)
-    assert again == new and changed2 == [] and skipped2 == ["onlytag"]
-
-
-def test_migrate_all_one_save_one_backup(tmp_path, monkeypatch):
-    monkeypatch.setattr(storage, "DATA_FILE", str(tmp_path / "blocks.json"))
-    monkeypatch.setattr(storage, "THUMB_DIR", str(tmp_path / "thumbs"))
-    storage.save_blocks({"a": {"category": "C", "text": "x, <lora:a:1>"},
-                         "b": {"category": "C", "text": "y, <lora:b:1>"}})
-    new, changed, _ = migrate_all(storage.load_blocks())
-    storage.save_blocks(new)
-    assert changed == ["a", "b"]
-    assert len(storage.list_backups()) == 1
-    data = json.loads((tmp_path / "blocks.json").read_text(encoding="utf-8"))
-    assert data["blocks"]["a"] == {"category": "C", "text": "x", "lora": "<lora:a:1>"}
-    # The migrated block expands to the same tags as before (now via the LoRA field).
-    assert parser.expand("~a", storage.load_blocks(), random.Random(0)) == "x, <lora:a:1>"

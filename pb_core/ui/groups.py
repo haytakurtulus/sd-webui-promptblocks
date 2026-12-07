@@ -4,7 +4,7 @@ Each list is the exact order of one handler's parameters (inputs) or return valu
 use these lists with common.out() to fill "only these outputs" responses; wiring.py turns them into
 components with Components.pick(). A list is defined once here and reused everywhere.
 """
-from .. import subrows, subs
+from .. import subrows
 
 
 def _rows(prefix):
@@ -77,24 +77,12 @@ RENAME_INPUTS = ["picker", "new_name", "loaded_block", "name"]
 RENAME_OUTPUTS = ["picker", "status", "new_name", "name", "loaded_block"]
 RESTORE_INPUTS = ["backups_dd", "pending_restore"]
 RESTORE_OUTPUTS = FORM_OUTPUTS + ["pending_restore", "backups_dd"]
-LORA_FORM_INPUTS = ["text", "lora_box"]
-LORA_FORM_OUTPUTS = ["text", "lora_box", "status", "form_epoch"]
-LORA_ALL_INPUTS = ["pending_lora_all"] + GUARD_INPUTS
 # Reload of an unmodified form after a bulk change (form.form_reload): the form, its signal and generation,
 # and the hint lines (section 24 fix 1: a category rename changes the category counts).
 RELOAD_OUTPUTS = FORM_INPUTS + ["pending_subs", "form_epoch"] + GEN_OUTPUTS + HINT_OUTPUTS
-LORA_ALL_OUTPUTS = ["picker", "status", "pending_lora_all"] + RELOAD_OUTPUTS
 CAT_RENAME_INPUTS = ["cat_from", "cat_to", "pending_cat_rename"] + GUARD_INPUTS
 CAT_RENAME_OUTPUTS = ["status", "pending_cat_rename", "cat_from", "cat_to"] + RELOAD_OUTPUTS
-# Set sub-blocks of shown blocks (section 36 B): the browser's listed names and filter, the mode, the
-# pending confirm key, then the form (reload / keep rule as Move LoRA tags in ALL blocks).
-SUB_MODES_INPUTS = ["browser_names", "sub_mode_bulk", "pending_sub_modes", "search", "cat_filter"] + GUARD_INPUTS
-SUB_MODES_OUTPUTS = ["status", "pending_sub_modes"] + RELOAD_OUTPUTS
 HEALTH_OUTPUTS = ["status", "health_md", "health_acc"]
-# "All Include | All Exclude | All Random" of the open form (section 37 B): form only, like LORA_FORM_*.
-SUB_ALL_BTNS = [f"sub_all_{m}" for m in subs.MODES]
-SUB_ALL_INPUTS = SUB_NAMES + SUB_TEXTS + SUB_MODES
-SUB_ALL_OUTPUTS = SUB_MODES + ["status", "form_epoch"]
 
 # Browser sidebar.
 BROWSER_INPUTS = ["search", "cat_filter"]

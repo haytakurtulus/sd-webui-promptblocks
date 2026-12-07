@@ -350,12 +350,27 @@ def disk():
     return {"mtime": os.stat(DATA_FILE).st_mtime_ns, "blocks": blocks, "backups": backups}
 
 
+# Section 50: the nested accordions of "More actions" and one component inside each (visible once it is open).
+MORE_SECTIONS = (("#pb_manage_block", "#pb_delete_btn"), ("#pb_manage_category", "#pb_cat_rename_btn"),
+                 ("#pb_manage_backups", "#pb_restore_btn"), ("#pb_manage_health", "#pb_health_btn"))
+
+
+def _visible(selector):
+    return "const e = document.querySelector('%s'); return !!e && e.offsetParent !== null;" % selector
+
+
 async def open_more(b):
-    """Open the "More actions" accordion if it is closed."""
-    shown = "const e = document.querySelector('#pb_cat_rename_btn'); return !!e && e.offsetParent !== null;"
-    if not await b.js(shown):
+    """Open the "More actions" accordion and every nested one (Block, Category, Backups, Check all blocks)
+    that is closed, so every tool inside can be clicked."""
+    if not await b.js(_visible("#pb_manage_block")):
         await b.click("#pb_manage .label-wrap")
-        assert await wait_for(b, shown, WAIT), "More actions did not open"
+        assert await wait_for(b, _visible("#pb_manage_block"), WAIT), "More actions did not open"
+    for acc, inner in MORE_SECTIONS:
+        if not await b.js(_visible(inner)):
+            # A DOM click, not a mouse click at the header's position: on a short page (e.g. no blocks) the
+            # last headers cannot be scrolled to the middle and lie under the floating Save button / toast.
+            await b.js("document.querySelector('%s .label-wrap').click(); return 1;" % acc)
+            assert await wait_for(b, _visible(inner), WAIT), "%s did not open" % acc
 
 
 # ------------------------------------------------------------------ JS harness helpers

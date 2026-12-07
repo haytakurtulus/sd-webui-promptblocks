@@ -15,7 +15,6 @@ the chance come only from the visible fields, never from meta.
 """
 
 from . import adetailer, bans, lora, parser, subs, suggest, weights
-from .text import plural
 
 ROW_COUNT = subs.MAX_SUBS
 
@@ -108,36 +107,6 @@ def row_mode(value):
     if value is None or isinstance(value, str):
         return subs.NEW_ROW_MODE
     return value
-
-
-def set_row_modes(names, texts, modes, mode):
-    """"All Include | All Exclude | All Random" of the open form (section 37 B): `mode` for every FILLED
-    row (name or text non-blank after strip, the is_empty_row rule); blank rows keep their value.
-    Returns (new modes list, changed count, filled count). changed = filled rows whose mode really
-    differs (case-insensitive; an empty mode reads as NEW_ROW_MODE). An unknown `mode` raises ValueError."""
-    if mode not in subs.MODES:
-        raise ValueError(f"unknown sub-block mode: {mode!r}")
-    new, changed, filled = [], 0, 0
-    for name, text, old in zip(names, texts, modes):
-        if is_empty_row({"name": name, "text": text}):
-            new.append(old)
-            continue
-        filled += 1
-        if row_mode(old) != mode:
-            changed += 1
-        new.append(mode)
-    return new, changed, filled
-
-
-def row_modes_status(mode, changed, filled):
-    """Status line of the section 37 B buttons (`changed` / `filled` as set_row_modes returns them)."""
-    label = mode.capitalize()
-    if not filled:
-        return "No filled sub-block rows."
-    if not changed:
-        return (f"Nothing to change: the filled sub-block row is already {label}." if filled == 1
-                else f"Nothing to change: all {filled} filled sub-block rows are already {label}.")
-    return f"Set {plural(changed, 'sub-block')} to {label}. Press Save to keep it."
 
 
 def blank_form(count=ROW_COUNT):

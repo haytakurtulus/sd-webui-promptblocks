@@ -4,21 +4,20 @@ wire(c) attaches the handlers of form / fields / sidebar / tools / refresh to th
 layout.build(), with the input / output lists of groups.py. Every listener is in the tab's single
 concurrency group (common.QUEUE, section 23a fix 6); background refreshes and the block switch also hide
 the progress overlay (common.BACKGROUND). The ORDER of the listeners below is part of the behaviour
-(Gradio numbers them in this order); keep it.
+(Gradio numbers them in this order); keep it. Section 50 removed the Move LoRA tags, Set sub-blocks of shown
+blocks and All Include / Exclude / Random listeners; the remaining ones kept their relative order.
 """
-from .. import lora_inbox, subs
+from .. import lora_inbox
 from . import fields, form, fromlora, inbox, refresh, sidebar, tools
 from .common import BACKGROUND, QUEUE, chance_preview
 from .groups import (BANS_HINT_INPUTS, BROWSER_INPUTS, BROWSER_OUTPUTS, BULK_ACTIVE_INPUTS, BULK_ACTIVE_OUTPUTS,
                      CAT_RENAME_INPUTS, CAT_RENAME_OUTPUTS, CATEGORIES_OUTPUTS, CATEGORY_CHANGED_INPUTS,
                      CATEGORY_CHANGED_OUTPUTS, CHANCE_INPUTS, DELETE_INPUTS, DOWN_BTNS, DUPLICATE_OUTPUTS,
                      DISMISS_ALL_INPUTS, DISMISS_INPUTS, FORM_OUTPUTS, HEALTH_OUTPUTS, HINT_INPUTS, HINT_OUTPUTS,
-                     INBOX_ACTION_OUTPUTS, INBOX_GALLERIES, INBOX_OUTPUTS, LORA_ALL_INPUTS, LORA_ALL_OUTPUTS,
-                     LORA_FORM_INPUTS, LORA_FORM_OUTPUTS, LORA_PUT_INPUTS, LORA_PUT_OUTPUTS, LORA_SCAN_INPUTS,
-                     LORA_SCAN_OUTPUTS, OPEN_NEXT_OUTPUTS, TAB_REFRESH_OUTPUTS,
+                     INBOX_ACTION_OUTPUTS, INBOX_GALLERIES, INBOX_OUTPUTS, LORA_PUT_INPUTS, LORA_PUT_OUTPUTS,
+                     LORA_SCAN_INPUTS, LORA_SCAN_OUTPUTS, OPEN_NEXT_OUTPUTS, TAB_REFRESH_OUTPUTS,
                      PICK_INPUTS, RENAME_INPUTS, RENAME_OUTPUTS, RESTORE_INPUTS, RESTORE_OUTPUTS, SAVE_INPUTS,
-                     SAVE_OUTPUTS, SLOT_DROPDOWNS, SUB_ALL_BTNS, SUB_ALL_INPUTS, SUB_ALL_OUTPUTS, SUB_COMPONENTS,
-                     SUB_MODES_INPUTS, SUB_MODES_OUTPUTS, SUB_SLOTS, SWITCH_INPUTS, SWITCH_OUTPUTS,
+                     SAVE_OUTPUTS, SLOT_DROPDOWNS, SUB_COMPONENTS, SUB_SLOTS, SWITCH_INPUTS, SWITCH_OUTPUTS,
                      THUMB_TOUCHED_OUTPUTS, TILE_INPUTS, UP_BTNS, USE_LAST_OUTPUTS, inbox_tile_outputs)
 
 
@@ -84,9 +83,6 @@ def wire(c):
                                               outputs=p(TAB_REFRESH_OUTPUTS), **QUEUE), hints=True)
     inbox_after.append(_after_data_change(c, c.restore_btn.click(tools.on_restore, inputs=p(RESTORE_INPUTS),
                                                                  outputs=p(RESTORE_OUTPUTS), **QUEUE)))
-    c.lora_form_btn.click(tools.on_lora_form, inputs=p(LORA_FORM_INPUTS), outputs=p(LORA_FORM_OUTPUTS), **QUEUE)
-    _after_data_change(c, c.lora_all_btn.click(tools.on_lora_all, inputs=p(LORA_ALL_INPUTS),
-                                               outputs=p(LORA_ALL_OUTPUTS), **QUEUE))
     c.health_btn.click(tools.on_health, outputs=p(HEALTH_OUTPUTS), **QUEUE)
     _after_data_change(c, c.cat_rename_btn.click(tools.on_cat_rename, inputs=p(CAT_RENAME_INPUTS),
                                                  outputs=p(CAT_RENAME_OUTPUTS), **QUEUE))
@@ -103,16 +99,6 @@ def wire(c):
         dd.change(fields.on_row_slots_changed, inputs=p(SUB_SLOTS), outputs=c.sub_slot_hint, **BACKGROUND)
     c.weight.input(chance_preview, inputs=p(CHANCE_INPUTS), outputs=c.chance, **BACKGROUND)
     c.active.input(chance_preview, inputs=p(CHANCE_INPUTS), outputs=c.chance, **BACKGROUND)
-    # Set sub-blocks of shown blocks (section 36 B), added last so the listeners above keep their numbers.
-    # Sub-block modes change no category or slot, so no choices refresh.
-    _after_data_change(c, c.sub_mode_bulk_btn.click(tools.on_sub_modes, inputs=p(SUB_MODES_INPUTS),
-                                                    outputs=p(SUB_MODES_OUTPUTS), **QUEUE),
-                       choices=False)
-    # All Include | All Exclude | All Random of the open form (section 37 B): form only, no data change, so no
-    # follow-up chain. Added after everything above so the existing listeners keep their numbers.
-    for key, mode in zip(SUB_ALL_BTNS, subs.MODES):
-        getattr(c, key).click(tools.make_sub_all(mode), inputs=p(SUB_ALL_INPUTS), outputs=p(SUB_ALL_OUTPUTS),
-                              **QUEUE)
     # Bans hint while typing (section 38), added last so the listeners above keep their numbers.
     c.bans.input(fields.on_bans_input, inputs=p(BANS_HINT_INPUTS), outputs=c.bans_hint, **BACKGROUND)
     # Create from LoRA (section 47 step 2), added last so the listeners above keep their numbers. Picking a LoRA
