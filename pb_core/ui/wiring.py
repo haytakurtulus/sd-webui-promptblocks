@@ -5,18 +5,20 @@ layout.build(), with the input / output lists of groups.py. Every listener is in
 concurrency group (common.QUEUE, section 23a fix 6); background refreshes and the block switch also hide
 the progress overlay (common.BACKGROUND). The ORDER of the listeners below is part of the behaviour
 (Gradio numbers them in this order); keep it. Section 50 removed the Move LoRA tags, Set sub-blocks of shown
-blocks and All Include / Exclude / Random listeners; the remaining ones kept their relative order.
+blocks and All Include / Exclude / Random listeners and the Block dropdown's pick listener (step 2: the loaded
+block is the gr.State loaded_block); the remaining ones kept their relative order.
 """
 from .. import lora_inbox
 from . import fields, form, fromlora, inbox, refresh, sidebar, tools
 from .common import BACKGROUND, QUEUE, chance_preview
 from .groups import (BANS_HINT_INPUTS, BROWSER_INPUTS, BROWSER_OUTPUTS, BULK_ACTIVE_INPUTS, BULK_ACTIVE_OUTPUTS,
                      CAT_RENAME_INPUTS, CAT_RENAME_OUTPUTS, CATEGORIES_OUTPUTS, CATEGORY_CHANGED_INPUTS,
-                     CATEGORY_CHANGED_OUTPUTS, CHANCE_INPUTS, DELETE_INPUTS, DOWN_BTNS, DUPLICATE_OUTPUTS,
-                     DISMISS_ALL_INPUTS, DISMISS_INPUTS, FORM_OUTPUTS, HEALTH_OUTPUTS, HINT_INPUTS, HINT_OUTPUTS,
+                     CATEGORY_CHANGED_OUTPUTS, CHANCE_INPUTS, DELETE_INPUTS, DOWN_BTNS, DUPLICATE_INPUTS,
+                     DUPLICATE_OUTPUTS, DISMISS_ALL_INPUTS, DISMISS_INPUTS, FORM_OUTPUTS, HEALTH_OUTPUTS,
+                     HINT_INPUTS, HINT_OUTPUTS,
                      INBOX_ACTION_OUTPUTS, INBOX_GALLERIES, INBOX_OUTPUTS, LORA_PUT_INPUTS, LORA_PUT_OUTPUTS,
                      LORA_SCAN_INPUTS, LORA_SCAN_OUTPUTS, OPEN_NEXT_OUTPUTS, TAB_REFRESH_OUTPUTS,
-                     PICK_INPUTS, RENAME_INPUTS, RENAME_OUTPUTS, RESTORE_INPUTS, RESTORE_OUTPUTS, SAVE_INPUTS,
+                     RENAME_INPUTS, RENAME_OUTPUTS, RESTORE_INPUTS, RESTORE_OUTPUTS, SAVE_INPUTS,
                      SAVE_OUTPUTS, SLOT_DROPDOWNS, SUB_COMPONENTS, SUB_SLOTS, SWITCH_INPUTS, SWITCH_OUTPUTS,
                      THUMB_TOUCHED_OUTPUTS, TILE_INPUTS, UP_BTNS, USE_LAST_OUTPUTS, inbox_tile_outputs)
 
@@ -44,17 +46,16 @@ def _after_data_change(c, dep, hints=False, choices=True):
 
 def wire(c):
     p = c.pick
-    # Block switch (section 26): dropdown pick (input = user selections only), tile click, New. No
-    # follow-up chain: an auto-save brings its refreshes in the same response (refresh.data_refresh).
+    # Block switch (section 26): New, tile click (section 50: no Block dropdown any more). No follow-up
+    # chain: an auto-save brings its refreshes in the same response (refresh.data_refresh).
     # No progress overlay (BACKGROUND): the gallery is one of the outputs (refresh after an auto-save,
     # unselect after a tile click), and its overlay swallowed a tile click made while New was still
     # running (found with slowed handlers, the "first tile click after New does nothing" case of
     # section 24).
-    c.picker.input(form.on_pick, inputs=p(PICK_INPUTS), outputs=p(SWITCH_OUTPUTS), **BACKGROUND)
     c.new_btn.click(form.on_new, inputs=p(SWITCH_INPUTS), outputs=p(SWITCH_OUTPUTS), **BACKGROUND)
     c.gallery.select(form.on_gallery_select, inputs=p(TILE_INPUTS), outputs=p(SWITCH_OUTPUTS), **BACKGROUND)
     c.reload_btn.click(form.on_reload, inputs=c.loaded_block, outputs=p(FORM_OUTPUTS), **QUEUE)
-    c.duplicate_btn.click(tools.on_duplicate, inputs=c.name, outputs=p(DUPLICATE_OUTPUTS), **QUEUE)
+    c.duplicate_btn.click(tools.on_duplicate, inputs=p(DUPLICATE_INPUTS), outputs=p(DUPLICATE_OUTPUTS), **QUEUE)
     c.search.change(sidebar.on_browser, inputs=p(BROWSER_INPUTS), outputs=p(BROWSER_OUTPUTS), **QUEUE)
     c.cat_filter.change(sidebar.on_browser, inputs=p(BROWSER_INPUTS), outputs=p(BROWSER_OUTPUTS), **QUEUE)
     for i, (up_btn, down_btn) in enumerate(zip(p(UP_BTNS), p(DOWN_BTNS))):

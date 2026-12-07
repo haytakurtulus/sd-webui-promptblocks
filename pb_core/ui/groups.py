@@ -44,37 +44,39 @@ def form_fields(values):
 HINT_OUTPUTS = ["category_hint", "block_slot_hint", "sub_slot_hint", "bans_hint"]
 GEN_OUTPUTS = ["form_gen", "form_gen_seen"]
 # Outputs of every handler that loads a block into the form or blanks it (block switch, New,
-# Reload, Delete, Restore): see form.form_load. Every such load also ends the LoRA draft state
-# (lora_draft, section 47), so the draft state needs no handler of its own. The hint lines and the form generation are part of
-# the same response as the form, so nothing lags behind a load (section 23a fixes 2, 4).
+# Reload, Delete, Restore): see form.form_load. loaded_block is THE loaded block (section 50: Delete / Rename /
+# Duplicate act on it); "editing" is its visible line at the top of the form, always written together with it.
+# Every such load also ends the LoRA draft state (lora_draft, section 47), so the draft state needs no handler of
+# its own. The hint lines and the form generation are part of the same response as the form, so nothing lags
+# behind a load (section 23a fixes 2, 4).
 FORM_OUTPUTS = (FORM_COMPONENTS + SUB_COMPONENTS
                 + ["thumb", "loaded_block", "thumb_touched", "pending_subs", "pending_delete", "new_name",
                    "form_epoch"]
-                + GEN_OUTPUTS + HINT_OUTPUTS + ["picker", "status", "lora_draft"])
+                + GEN_OUTPUTS + HINT_OUTPUTS + ["editing", "status", "lora_draft"])
 # Refreshes a block switch brings in its own response when its auto-save wrote data (see
 # refresh.data_refresh); the other data-changing handlers chain them instead (wiring.after_data_change).
 REFRESH_INPUTS = ["search", "cat_filter", "cat_from", "backups_dd"]
 REFRESH_OUTPUTS = ["gallery", "browser_names", "browser_note", "cat_filter", "cat_from", "backups_dd"]
 
-# Block switch (section 26): tile click, dropdown pick, New.
+# Block switch (section 26): tile click, New (and Put into form / Open next, below).
 SWITCH_INPUTS = ["lora_draft", "loaded_block", "thumb_touched", "form_gen_seen", "form_gen", "thumb"] + REFRESH_INPUTS + FORM_INPUTS
 SWITCH_OUTPUTS = FORM_OUTPUTS + REFRESH_OUTPUTS
-PICK_INPUTS = ["picker"] + SWITCH_INPUTS
 TILE_INPUTS = ["browser_names"] + SWITCH_INPUTS
 
 SAVE_INPUTS = ["loaded_block", "pending_subs", "form_gen_seen", "form_gen", "thumb"] + FORM_INPUTS
-SAVE_OUTPUTS = (["picker", "status", "chance", "pending_subs"] + SUB_COMPONENTS
+SAVE_OUTPUTS = (["editing", "status", "chance", "pending_subs"] + SUB_COMPONENTS
                 + ["loaded_block", "thumb_touched", "form_epoch"] + HINT_OUTPUTS + ["lora_draft"])
-DUPLICATE_OUTPUTS = ["picker", "name", "status", "pending_delete", "pending_subs", "new_name", "loaded_block",
+DUPLICATE_INPUTS = ["loaded_block", "name"]
+DUPLICATE_OUTPUTS = ["editing", "name", "status", "pending_delete", "pending_subs", "new_name", "loaded_block",
                      "form_epoch"]
 USE_LAST_OUTPUTS = ["thumb", "status", "thumb_touched", "form_epoch"]
 THUMB_TOUCHED_OUTPUTS = ["thumb_touched", "form_epoch"]
 
 # "More actions".
 GUARD_INPUTS = ["loaded_block", "thumb_touched"] + FORM_INPUTS
-DELETE_INPUTS = ["picker", "pending_delete"]
-RENAME_INPUTS = ["picker", "new_name", "loaded_block", "name"]
-RENAME_OUTPUTS = ["picker", "status", "new_name", "name", "loaded_block"]
+DELETE_INPUTS = ["loaded_block", "pending_delete"]
+RENAME_INPUTS = ["loaded_block", "new_name", "name"]
+RENAME_OUTPUTS = ["editing", "status", "new_name", "name", "loaded_block"]
 RESTORE_INPUTS = ["backups_dd", "pending_restore"]
 RESTORE_OUTPUTS = FORM_OUTPUTS + ["pending_restore", "backups_dd"]
 # Reload of an unmodified form after a bulk change (form.form_reload): the form, its signal and generation,
@@ -103,7 +105,6 @@ BANS_HINT_INPUTS = ["name", "category", "bans"]
 # Create from LoRA (section 47 step 2): the LoRA dropdown's choices (its ↻ button and the tab's Refresh), the
 # preview of a picked LoRA, and "Put into form" (a block switch to a new drafted block, plus the draft banner).
 LORA_LIST_OUTPUTS = ["lora_pick", "lora_preview"]
-REFRESH_BTN_OUTPUTS = ["picker"] + LORA_LIST_OUTPUTS
 LORA_PUT_INPUTS = ["lora_pick"] + SWITCH_INPUTS
 LORA_PUT_OUTPUTS = SWITCH_OUTPUTS + ["draft_banner"]
 
@@ -116,7 +117,7 @@ INBOX_ACTION_OUTPUTS = ["status"] + INBOX_OUTPUTS
 # A scan: the accordion's ↻ and the tab's Refresh (inputs: the LoRA dropdown's value, the Show dismissed box).
 LORA_SCAN_INPUTS = ["lora_pick", "lora_show_dismissed"]
 LORA_SCAN_OUTPUTS = LORA_LIST_OUTPUTS + INBOX_OUTPUTS
-TAB_REFRESH_OUTPUTS = REFRESH_BTN_OUTPUTS + INBOX_OUTPUTS
+TAB_REFRESH_OUTPUTS = LORA_LIST_OUTPUTS + INBOX_OUTPUTS
 DISMISS_INPUTS = ["lora_pick", "lora_show_dismissed"]
 DISMISS_ALL_INPUTS = ["lora_inbox_names", "lora_show_dismissed"]
 # "Open next" = Put into form of the first waiting draft; on success the LoRA dropdown and preview show it.

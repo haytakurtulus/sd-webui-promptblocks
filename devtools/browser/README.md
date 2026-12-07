@@ -26,7 +26,7 @@ queued round trip, which only a real browser shows.
 | `devenv.py` | paths, ports, executable lookup, process cleanup (standard library only); `extension_js_files()` = the extension's `javascript/*.js` in Forge's load order |
 | `scenario_lib.py` | shared boilerplate: server start / stop, page helpers, PASS / FAIL, exit code |
 | `scenario_autosave.py` | auto-save + Reload on block switches (§26; proves writes on the scratch data) |
-| `scenario_small_fixes.py` | gallery highlight, rename-category reload, tile cleanup (§21) |
+| `scenario_small_fixes.py` | gallery highlight (from the Editing line's `data-pb-loaded`, §50), rename-category reload, tile cleanup (§21) |
 | `scenario_tab_fixes.py` | management tab fixes with slowed saves (§23a) |
 | `scenario_accordion.py` | accordion / popup JS, light and dark theme (§23b); dice button and "seed fixed" mark, harness + real Gradio page (§42) |
 | `scenario_second_round.py` | §24: tab at normal speed, tab with slowed handlers, harness |
@@ -34,7 +34,7 @@ queued round trip, which only a real browser shows.
 | `scenario_bans_popup.py` | §39: autocomplete popup in the Bans box (`<input>`), no sub-block list there; prompt box unchanged |
 | `scenario_browser.py` | §40: dimmed inactive tiles, tile hover summaries, block counts in the category filter labels, content search / quick filters, after Enable / Disable shown and Save |
 | `scenario_weights.py` | §44: weight chart panel (slices, list, hover card, grey grid, separate mode, refresh after Save / Disable shown), `:weight` filter; 156 blocks; screenshots dark / light |
-| `scenario_lora_links.py` | §48: Civitai buttons under the LoRA field (page / search / missing), order across fields, tile / dropdown / New / typing, HTML-like names; `preview_tab.py` serves `/promptblocks/lora_links` over a fake LoRA folder in the scratch data; screenshots dark / light |
+| `scenario_lora_links.py` | §48: Civitai buttons under the LoRA field (page / search / missing), order across fields, tile / New / typing, HTML-like names; `preview_tab.py` serves `/promptblocks/lora_links` over a fake LoRA folder in the scratch data; screenshots dark / light |
 | `scenario_from_lora.py` | §47 step 2: "Create from LoRA" (used marks, preview, Put into form as a block switch, unsaved-draft refusal, banner, Civitai buttons of the draft, HTML-like file names) over a fake LoRA folder |
 | `scenario_lora_inbox.py` | §47 step 3: LoRA draft inbox (first-scan question, drafts gallery, Put into form / Open next, Dismiss / Restore, new LoRA after Refresh, " (n)" on the tab button) |
 | `scenario_broken_file.py` | §49 A: tab with an unreadable `blocks.json` (`PB_BROKEN_BLOCKS=1`): error in the status line, Save / New refused with the file unchanged, `/promptblocks/blocks` answers with `error`, Restore in two presses keeps `blocks.broken-*.json` |

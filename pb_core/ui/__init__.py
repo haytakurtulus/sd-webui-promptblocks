@@ -4,7 +4,7 @@ Where things are:
   layout.py     every component, in DOM order (Components: one key per component)
   groups.py     the input / output key lists of every listener (named once, reused)
   wiring.py     every .click / .input / .change / .then, with the shared concurrency group
-  form.py       form load, block switch (tile / dropdown / New), Reload, Save
+  form.py       form load, block switch (tile / New), Reload, Save
   fields.py     in-form reactions that save nothing (row moves, thumbnail, hint and chance lines)
   sidebar.py    block browser: search / filter, Enable shown / Disable shown
   tools.py      "More actions": Duplicate, Rename, Delete, Rename category, Restore, Health

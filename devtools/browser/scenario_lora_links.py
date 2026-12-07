@@ -1,7 +1,7 @@
 """Scenario: design notes section 48 in the real management tab - one Civitai button per LoRA of the form
 (LoRA field, Text, sub-block texts, ADetailer texts, in that order): kinds page / search / missing look
 different, links open in a new tab (target _blank, rel noopener noreferrer), HTML-like names stay text;
-the row follows tile / dropdown switches, New, and typing (after the 400 ms debounce).
+the row follows tile switches, New, and typing (after the 400 ms debounce).
 
 preview_tab.py serves POST /promptblocks/lora_links over a fake LoRA folder in the scratch data
 (preview_tab.FAKE_LORAS). Writes lora_links_dark.png / lora_links_light.png into the scratch screenshots
@@ -12,7 +12,7 @@ import json
 import time
 
 import devenv
-from scenario_lib import (TAB_URL, check, check_page_errors, dropdown_pick, finish, idle, load_tab, press, run_part,
+from scenario_lib import (TAB_URL, check, check_page_errors, finish, idle, load_block, load_tab, press, run_part,
                           tile, type_real, wait_for)
 
 HTML_NAME = "&lt;b&gt;x&lt;/b&gt; \"q\" 'a' & y"
@@ -83,8 +83,9 @@ async def main(b):
     check(it.get("target") == "_blank" and it.get("rel") == "noopener noreferrer", "L1b target _blank + rel", it)
     check(it.get("label") == "saber_v2" and it.get("title", "").startswith("saber_v2\n"), "L1c label + tooltip", it)
 
-    # 2. Dropdown switch: LoRA field, Text, sub-block, ADetailer - in that order, repeats once.
-    await dropdown_pick(b, "inkgirl")
+    # 2. Switch to another block (section 50: a tile; this was the Block dropdown): LoRA field, Text, sub-block,
+    #    ADetailer - in that order, repeats once.
+    await load_block(b, "inkgirl")
     order = ["plain lora & co #1", "InkAlias", "ghost_lora", "broken_info"]
     st = await links(b, order)
     k = dict(kinds(st))
@@ -140,7 +141,7 @@ async def main(b):
     check(not st["shown"], "L6c Reload of the new form clears the buttons", st)
 
     # 6. HTML-like names are text, long names shortened (full name in the tooltip).
-    await dropdown_pick(b, "htmlname")
+    await load_block(b, "htmlname")
     st = await links(b, [HTML_NAME, LONG_NAME, "zero_ids"])
     h = st["items"][0]
     check(h["label"] == HTML_NAME and h["title"].startswith(HTML_NAME + "\n") and st["tags"] == 0
@@ -160,7 +161,7 @@ async def look(b):
         await b.goto(TAB_URL + "?__theme=" + theme, wait_for="#pb_gallery img")
         await wait_for(b, "return !!window.__pb && !!document.querySelector('#pb_save_btn').title;", 30)
         await idle(b)
-        await dropdown_pick(b, "inkgirl")
+        await load_block(b, "inkgirl")
         await links(b, ["plain lora & co #1", "InkAlias", "ghost_lora", "broken_info"])
         await b.js("document.activeElement && document.activeElement.blur(); return 1;")
         await shot(b, "lora_links_%s.png" % theme)

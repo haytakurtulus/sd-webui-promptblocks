@@ -13,7 +13,7 @@ import os
 import shutil
 
 import devenv
-from scenario_lib import (DATA_FILE, TAB_URL, after_event, check, check_page_errors, ctrl_s, disk, dropdown_pick, idle,
+from scenario_lib import (DATA_FILE, TAB_URL, after_event, check, check_page_errors, ctrl_s, disk, load_block, idle,
                           key, load_tab, press, run_part, sent, settle, finish, wait_for)
 
 XSS_CAT = "<img src=x onerror=window.__xss=1>"
@@ -340,7 +340,7 @@ async def main(b):
     await choose(b, "PCharacter")
     p = await panel(b)
     check(slice_keys(p) == ["b:rin", "grey"], "W8 PCharacter: rin + grey", slice_keys(p))
-    await dropdown_pick(b, "rin")
+    await load_block(b, "rin")
     await b.click("#pb_pick_settings > .label-wrap")
     await wait_for(b, "return document.querySelector('#pb_weight input').offsetParent !== null;", 10)
     for value, pct in (("4", "80%"), ("9", "90%"), ("19", "95%")):
@@ -393,7 +393,7 @@ async def main(b):
     p = await wait_panel(b, lambda q: q["cat"] != "PCharacter")
     check(p["cat"] == "Big", "W11c category gone: initial rule (form category not listed -> largest)", p["cat"])
     await choose(b, "Equal")
-    await dropdown_pick(b, "swimsuit")
+    await load_block(b, "swimsuit")
     check((await panel(b))["cat"] == "Equal", "W11d opening a block keeps the choice")
 
     # 12. :weight quick filter in the browser.
@@ -553,7 +553,7 @@ async def dark(b):
     await b.goto(TAB_URL + "?__theme=dark", wait_for="#pb_gallery img")
     await wait_for(b, "return !!window.__pb && !!document.querySelector('#pb_save_btn').title;", 30)
     await idle(b)
-    await dropdown_pick(b, "saber")
+    await load_block(b, "saber")
     await toggle_panel(b, True)
     p = await panel(b)
     check(p["cat"] == "PCharacter", "W13 the form's category is the initial choice", p["cat"])

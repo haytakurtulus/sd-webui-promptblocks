@@ -238,10 +238,9 @@
 
 /* ---------- Management tab (design notes section 11). Every rule is scoped to pb_ ids / pb- classes. ---------- */
 
-/* Action bar at the top of the tab (not sticky: .gradio-container has overflow: hidden): block picker,
-   New, Save, Refresh + status line. The buttons sit on the bottom line of the row, so they line up with
-   the picker's input box (the picker has container=False, so its box is the bottom of its column), and
-   all have the same height as that box. */
+/* Action bar at the top of the tab (not sticky: .gradio-container has overflow: hidden): New, Save,
+   Reload, Refresh + status line. The buttons sit on the bottom line of the row and all have the same
+   height. */
 #pb_actionbar {
     --pb-bar-h: 42px;
     border-bottom: 1px solid var(--border-color-primary);
@@ -251,9 +250,6 @@
     align-items: flex-end;
     flex-wrap: nowrap;
     gap: 8px;
-}
-#pb_picker .wrap {
-    min-height: var(--pb-bar-h);
 }
 #pb_actionbar_row > button.pb-bar-btn {
     align-self: flex-end;
@@ -362,6 +358,14 @@
     padding-left: 4px;
     padding-right: 4px;
     white-space: nowrap;
+}
+
+/* "Editing: name" / "New block - not saved yet" line at the top of the form (section 50; a pb-hintline). */
+#pb_editing p.pb-editing {
+    margin: 0 0 4px 0;
+}
+#pb_editing p.pb-editing-new {
+    font-style: italic;
 }
 
 /* Muted hint lines (category / slot hints, chance line). */

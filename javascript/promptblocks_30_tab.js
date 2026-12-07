@@ -225,10 +225,11 @@
     // ---------- Management tab: highlight the loaded block's tile (design notes section 21) ----------
     // Cosmetic only, done here instead of the gallery's selected_index: Gradio fires "select" only when
     // that index changes, so a server-side highlight would swallow the next click on the loaded tile. The
-    // tile whose caption (block name, optionally followed by " (off)") equals the Block dropdown's value
-    // gets the class pb-loaded. The dropdown is the source: a block switch sets it (and puts it back after
-    // a refused switch), it is emptied by New / Delete / Duplicate, and follows Save / Rename. Re-evaluated
-    // on gallery rebuilds, form signals, status changes and dropdown blur, with a slow poll as a safety net.
+    // tile whose caption (block name, optionally followed by " (off)") equals the loaded block gets the class
+    // pb-loaded. The source is the Editing line's data-pb-loaded attribute (section 50; the server writes it
+    // with loaded_block): a block switch sets it (a refused switch leaves it), New / Delete / Duplicate / Put
+    // into form empty it, Save / Rename follow. Re-evaluated on gallery rebuilds, Editing line changes, form
+    // signals and status changes, with a slow poll as a safety net.
 
     // Section 40: inactive tiles are dimmed (class pb-tile-off) and every tile gets a hover summary
     // (title). Inactive = the caption ends with the server's " (off)" suffix (pb_core.browser.INACTIVE_SUFFIX,
@@ -276,17 +277,23 @@
         return lines.join("\n");
     }
 
+    // The loaded block (section 50): the data-pb-loaded attribute of the "Editing: name" line above the form
+    // (#pb_editing, written by the server together with its loaded_block state; "" = a new block). Only our own
+    // attribute is read, no Gradio-internal DOM.
+    function loadedName(editing) {
+        const el = editing.querySelector("[data-pb-loaded]");
+        return el ? (el.getAttribute("data-pb-loaded") || "").trim() : "";
+    }
+
     function setupLoadedHighlight() {
         const gallery = gradioApp().querySelector("#pb_gallery");
-        const picker = gradioApp().querySelector("#pb_picker input");
-        if (!gallery || !picker) {
-            console.warn("[PromptBlocks] gallery / Block dropdown not found; no tile highlight");
+        const editing = gradioApp().querySelector("#pb_editing");
+        if (!gallery || !editing) {
+            console.warn("[PromptBlocks] gallery / Editing line not found; no tile highlight");
             return;
         }
-        let current = "";
         const apply = () => {
-            // While the dropdown is focused its input holds the typed filter text: keep the old name.
-            if (document.activeElement !== picker) current = (picker.value || "").trim();
+            const current = loadedName(editing);
             for (const btn of gallery.querySelectorAll("button.thumbnail-item")) {
                 const name = tileName(btn);
                 const on = !!current && name === current;
@@ -326,7 +333,10 @@
             const el = gradioApp().querySelector(`#${id}`);
             if (el) new MutationObserver(onChange).observe(el, { childList: true, subtree: true, characterData: true });
         }
-        picker.addEventListener("blur", schedule);
+        // A new loaded block (tile, New, Save of a new block, Rename, Delete, Restore, ...): highlight only.
+        new MutationObserver(schedule).observe(editing, {
+            childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["data-pb-loaded"],
+        });
         setInterval(() => {
             if (gallery.offsetParent === null) return;
             apply();
@@ -668,8 +678,6 @@
             const el = gradioApp().querySelector(`#${id}`);
             if (el) el.title = tip;
         }
-        const pickerInput = gradioApp().querySelector("#pb_picker input");
-        if (pickerInput) pickerInput.placeholder = "Select a block to edit, or press New";
         setupToast();
         setupDirtyMarker();
         setupSubRowClasses();

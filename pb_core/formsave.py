@@ -3,7 +3,7 @@
 Pure Python, no gradio, no file access. One function, plan_form_save(), holds the whole rule of the Save
 button: validation (name, category, block slot, weight, empty text, sub-block rows, chance, cycle check),
 the new blocks dict and the status text. The Save button and the auto-save of a block switch (tile,
-dropdown, New) both use it, so they can never drift apart. Only one thing differs: removing a sub-block
+New, Put into form) both use it, so they can never drift apart. Only one thing differs: removing a sub-block
 that other blocks reference asks for a second press on the Save button (confirm=True) and only adds a
 warning to the status in an auto-save (confirm=False).
 

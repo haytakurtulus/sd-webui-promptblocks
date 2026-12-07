@@ -119,7 +119,7 @@ def blank_form(count=ROW_COUNT):
 
 
 def block_form(blocks, name, count=ROW_COUNT):
-    """Form state for block `name` as stored in `blocks` (picking it in the dropdown).
+    """Form state for block `name` as stored in `blocks` (opening it in the tab).
     A missing name / non-dict block gives blank_form(). LoRA is the normalised text ("" for none), the
     ADetailer texts the normalised four texts (section 31a), bans the normalised list as box text (section 38)."""
     block = blocks.get(name) if isinstance(blocks, dict) and isinstance(name, str) else None
@@ -170,8 +170,8 @@ def plan_save(rows, stored_block, track_identity):
     """Work out what saving the panel rows means for a block.
 
     `stored_block`: the block as currently stored under the name being saved (None for a new block).
-    `track_identity`: True when the rows were loaded from that same block (Name field == dropdown
-    selection); then a row whose name differs from its "orig" is a rename. Otherwise rows are all new.
+    `track_identity`: True when the rows were loaded from that same block (Name field == loaded
+    block); then a row whose name differs from its "orig" is a rename. Otherwise rows are all new.
 
     Returns (plan, None) or (None, error). plan = {
         "subs": cleaned sub list for subs.set_subs (compacted, slot and chance kept per row),

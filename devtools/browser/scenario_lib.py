@@ -172,10 +172,17 @@ def run_part(kind, main, env=None):
 
 # ------------------------------------------------------------------ management tab helpers
 
+# Section 50: the loaded block = the data-pb-loaded attribute of the "Editing: name" line above the form ("" = a new
+# block); `editing` = that line's text.
+LOADED = """(() => { const e = document.querySelector('#pb_editing [data-pb-loaded]');
+                  return e ? e.getAttribute('data-pb-loaded') : null; })()"""
+EDITING = """(() => { const e = document.querySelector('#pb_editing .pb-editing');
+                   return e ? e.innerText.trim() : null; })()"""
+
 STATE = """const val = s => { const e = document.querySelector(s); return e ? e.value : null; };
 const ep = document.querySelector('#pb_form_epoch');
 const r = ep ? ep.getBoundingClientRect() : null;
-return {name: val('#pb_name textarea, #pb_name input'), picker: val('#pb_picker input'),
+return {name: val('#pb_name textarea, #pb_name input'), loaded: """ + LOADED + """, editing: """ + EDITING + """,
         text: val('#pb_text textarea'), status: document.querySelector('#pb_status')?.innerText.trim(),
         dirty: document.querySelector('#pb_save_btn').classList.contains('pb-dirty'),
         fabDirty: document.querySelector('#pb_save_fab').classList.contains('pb-dirty'),
@@ -187,17 +194,17 @@ return {name: v('#pb_name textarea, #pb_name input'), category: v('#pb_category 
         text: v('#pb_text textarea'), lora: v('#pb_lora textarea, #pb_lora input'),
         subs: [...document.querySelectorAll('[id^="pb_sub_name_"]')].map(e => {
             const f = e.querySelector('textarea, input'); return f ? f.value : null; }),
-        picker: v('#pb_picker input'), status: t('#pb_status'),
+        loaded: """ + LOADED + """, editing: """ + EDITING + """, status: t('#pb_status'),
         hint: t('#pb_block_group .pb-hintline'), health: t('#pb_health_report')};"""
 
 
 async def S(b):
-    """Switch state: name, picker, text, status, Save markers, form epoch."""
+    """Switch state: name, loaded block + Editing line, text, status, Save markers, form epoch."""
     return await b.js(STATE)
 
 
 async def F(b):
-    """Form state: name, category, text, lora, sub names, picker, status, hint, health."""
+    """Form state: name, category, text, lora, sub names, loaded block + Editing line, status, hint, health."""
     return await b.js(FORM)
 
 
@@ -260,12 +267,22 @@ async def ctrl_s(b):
     await after_event(b, before)
 
 
+def _tile_js(name, tail):
+    """JS: `img` = the image of block `name`'s tile in the block browser (or undefined), then `tail`."""
+    return ("const img = [...document.querySelectorAll('#pb_gallery img')]"
+            ".find(i => new RegExp('/%s(_\\\\d+)?\\\\.(png|webp)').test(decodeURIComponent(i.src)));" % name) + tail
+
+
+async def has_tile(b, name):
+    """Whether the block browser shows a tile of block `name` now."""
+    return await b.js(_tile_js(name, "return !!img;"))
+
+
 async def tile_now(b, name):
     """Real click on the gallery tile of block `name`, no wait."""
-    ok = await b.js("const img = [...document.querySelectorAll('#pb_gallery img')]"
-                    ".find(i => new RegExp('/%s(_\\\\d+)?\\\\.(png|webp)').test(decodeURIComponent(i.src)));"
-                    "if (!img) return false; document.querySelectorAll('#pbtile').forEach(e => e.removeAttribute('id'));"
-                    "img.closest('button').id = 'pbtile'; return true;" % name)
+    ok = await b.js(_tile_js(name, "if (!img) return false;"
+                                   "document.querySelectorAll('#pbtile').forEach(e => e.removeAttribute('id'));"
+                                   "img.closest('button').id = 'pbtile'; return true;"))
     assert ok, "no tile " + name
     await b.click("#pbtile")
 
@@ -304,7 +321,7 @@ _OPTION = ("const li = [...document.querySelectorAll('%s ul.options li')]"
 
 
 async def pick_in(b, root, name, event=True):
-    """Choose `name` in the dropdown `root` (e.g. "#pb_picker") by typing it and clicking the option;
+    """Choose `name` in the dropdown `root` (e.g. "#pb_cat_from") by typing it and clicking the option;
     then wait until the event it sends has finished (event=False: the pick sends none, e.g. the value
     is already selected; then only wait until idle)."""
     await b.click(root + " input")
@@ -322,8 +339,26 @@ async def pick_in(b, root, name, event=True):
         await settle(b)
 
 
-async def dropdown_pick(b, name):
-    await pick_in(b, "#pb_picker", name)
+SEARCH = "#pb_search textarea, #pb_search input"
+EXPECT_NEW = "New block — not saved yet"
+
+
+def editing(name):
+    """The Editing line's text for loaded block `name` (None / "" = a new block), as in guard.editing_line."""
+    return "Editing: %s" % name if name else EXPECT_NEW
+
+
+async def load_block(b, name):
+    """Open block `name` the way a user does (section 50: there is no Block dropdown any more): a real click on
+    its tile in the block browser, then wait until its event has finished. When the current search / category
+    filter hides the tile, the search box is first set to the name (real typing; it is left like that)."""
+    if not await has_tile(b, name):
+        await b.click(SEARCH)
+        await b.js("const e = document.querySelector(%s); e.focus(); e.select(); return 1;" % json.dumps(SEARCH))
+        await b.cmd("Input.insertText", text=name)
+        await settle(b)
+        assert await wait_for(b, _tile_js(name, "return !!img;"), WAIT), "no tile %s after searching it" % name
+    await tile(b, name)
 
 
 async def load_tab(b):

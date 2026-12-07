@@ -126,10 +126,6 @@ def chance_preview(n, c, w, active):
     return weights.chance_line(blocks, n, c)
 
 
-def block_names(blocks):
-    return sorted(blocks.keys())
-
-
 def category_names(blocks):
     return sorted(suggest.category_counts(blocks).keys())
 

@@ -154,12 +154,12 @@ async def item2(b):
         st_new, mid, after = await new_then_click(b, edit, target, fast)
         if fast:
             # The reproduction condition: the click happened before New's response had arrived.
-            check(mid.get("picker") == "rin", label + ": click made before the blank form arrived", mid.get("picker"))
+            check(mid.get("loaded") == "rin", label + ": click made before the blank form arrived", mid.get("loaded"))
         else:
             check("Saved rin" in (st_new.get("status") or ""), label + ": New saved the modified form",
                   st_new.get("status"))
-            check(mid.get("name") == "" and mid.get("picker") == "", label + ": blank before the click", mid)
-        check(after.get("name") == target and after.get("picker") == target
+            check(mid.get("name") == "" and mid.get("loaded") == "", label + ": blank before the click", mid)
+        check(after.get("name") == target and after.get("loaded") == target
               and "Unsaved" not in (after.get("status") or ""),
               label + ": the FIRST click loads the block", after)
     errors = await b.js("return window.__errors;")

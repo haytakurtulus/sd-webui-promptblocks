@@ -2,8 +2,9 @@
 
 Pure Python, no gradio. "Modified" is decided without a stored snapshot: the current form values are
 compared with the block the form belongs to, as it is saved on disk now (or with the blank form for a
-new block). A switch to another block (tile, dropdown) or New first auto-saves a modified form
-(switch_action); see ui.py.
+new block). A switch to another block (tile) or New first auto-saves a modified form
+(switch_action); see pb_core/ui/form.py. editing_line() is the "Editing: name" line that shows which block the
+form belongs to (section 50: the loaded block is the target of Delete / Rename / Duplicate).
 
 `values` everywhere is the flat list in the management tab's component order, i.e. the layout of
 subrows.form_values(form, with_chance=True): FORM_FIELDS (name, category, block_slot, weight, active,
@@ -13,6 +14,7 @@ thumbnail changes are passed separately as a "touched" flag.
 """
 
 import hashlib
+import html
 import json
 import math
 
@@ -135,7 +137,7 @@ def is_modified(blocks, loaded, values, thumb_touched=False, count=subrows.ROW_C
 
 
 def switch_action(stale, modified, save_error, draft=False):
-    """What a block switch (tile, dropdown pick, New, Put into form) does (section 26):
+    """What a block switch (tile, New, Put into form, Open next) does (section 26):
     "load" (the form is not modified, or it is stale: it was replaced after the event was triggered, so
     the values sent with the event are not the form on screen and must not be saved), "save" (modified
     and valid: save it, then load / blank) or "refuse" (modified and invalid: keep the form).
@@ -170,3 +172,20 @@ def refusal_message(error):
     if "Reload" in error:
         return error
     return f"{error} Fix it or press Reload to discard."
+
+
+# Section 50: the attribute that carries the loaded block's name for the JS (tile highlight); "" = no block loaded.
+LOADED_ATTR = "data-pb-loaded"
+
+
+def editing_line(loaded):
+    """HTML of the line at the top of the form (section 50): "Editing: <b>name</b>" for the block the form
+    belongs to (the loaded block, the target of Delete / Rename / Duplicate), or "New block - not saved yet"
+    when none is loaded (None / ""). The name is HTML-escaped, in the text and in the LOADED_ATTR attribute
+    that the tile highlight reads (promptblocks_30_tab.js); the wrapper is a <p> so the pb-hintline CSS
+    shows it (an empty hint line without <p> is hidden)."""
+    name = loaded.strip() if isinstance(loaded, str) else ""
+    attr = html.escape(name, quote=True)
+    if not name:
+        return f'<p class="pb-editing pb-editing-new" {LOADED_ATTR}="">New block — not saved yet</p>'
+    return f'<p class="pb-editing" {LOADED_ATTR}="{attr}">Editing: <b>{attr}</b></p>'

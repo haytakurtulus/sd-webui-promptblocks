@@ -6,7 +6,7 @@ on_* handlers are the chained steps of wiring.after_data_change and the ↻ butt
 import gradio as gr
 
 from .. import bans, guard, lora_draft, lora_inbox, storage, suggest
-from .common import block_names, browser_values, category_names, keep_or_clear, slot_choices
+from .common import browser_values, category_names, keep_or_clear, slot_choices
 from .groups import INBOX_OUTPUTS, SLOT_DROPDOWNS
 
 
@@ -21,10 +21,9 @@ def data_refresh(blocks, search_text, cat, cur_from, cur_backup):
 
 def on_refresh(lora_current, show_dismissed=False):
     # ↻ button, outputs TAB_REFRESH_OUTPUTS (inputs LORA_SCAN_INPUTS: the Create from LoRA dropdown's value, the
-    # inbox's Show dismissed box): fresh block names (hand-edited data), fresh LoRA choices (section 47: new files,
-    # used marks) and a scan of the LoRA draft inbox (section 47 step 3); the rest is chained.
-    return ((gr.update(choices=block_names(storage.load_blocks())), *lora_list_values(lora_current))
-            + inbox_values(show_dismissed, scan=True)[0])
+    # inbox's Show dismissed box): fresh LoRA choices (section 47: new files, used marks) and a scan of the LoRA
+    # draft inbox (section 47 step 3); the rest (block browser, hint lines, choices: hand-edited data) is chained.
+    return lora_list_values(lora_current) + inbox_values(show_dismissed, scan=True)[0]
 
 
 def ask_again_visible(data):

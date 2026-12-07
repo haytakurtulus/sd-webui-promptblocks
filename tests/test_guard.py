@@ -222,3 +222,28 @@ def test_refusal_message():
     assert guard.refusal_message("⚠ already warned.").startswith("⚠ already warned.")
     assert not guard.refusal_message("⚠ already warned.").startswith("⚠ ⚠")
     assert "again" not in msg.lower()
+
+
+# ---- section 50: the "Editing: name" line (the loaded block, read by the tile highlight) ----
+
+def test_editing_line_loaded_block():
+    line = guard.editing_line("saber")
+    assert 'data-pb-loaded="saber"' in line
+    assert "Editing: <b>saber</b>" in line
+    assert line.startswith("<p ") and line.endswith("</p>")
+
+
+def test_editing_line_new_block():
+    for value in (None, "", "   ", 5):
+        line = guard.editing_line(value)
+        assert 'data-pb-loaded=""' in line
+        assert "New block — not saved yet" in line
+        assert "Editing" not in line
+
+
+def test_editing_line_strips_and_escapes():
+    assert 'data-pb-loaded="saber"' in guard.editing_line("  saber ")
+    line = guard.editing_line('a"b<c>&d\'e')
+    assert 'data-pb-loaded="a&quot;b&lt;c&gt;&amp;d&#x27;e"' in line
+    assert "<b>a&quot;b&lt;c&gt;&amp;d&#x27;e</b>" in line
+    assert "<c>" not in line

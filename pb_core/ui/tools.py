@@ -3,41 +3,50 @@ Rename, Delete, Rename category, Backups / Restore, Check all blocks.
 
 Two-step confirms (Delete, Restore, Rename category merge) keep their key in a gr.State; the key holds the
 data the warning was about, so no reset event is needed (section 23a fix 1).
+
+Duplicate, Rename and Delete act on the LOADED block (gr.State loaded_block, shown as "Editing: name" above the
+form; section 50), never on the Name field: the Name field is only for Save (CLAUDE.md 2b).
 """
 import gradio as gr
 
 from .. import browser, bulk, guard, health, parser, storage, subrows, subs, suggest
 from ..text import plural
-from .common import block_names, category_names, chance_preview, hint_values, out, signal
+from .common import category_names, chance_preview, hint_values, out, signal
 from .form import form_load, form_reload
 from .groups import CAT_RENAME_OUTPUTS, FORM_OUTPUTS, HINT_OUTPUTS, RENAME_OUTPUTS, RESTORE_OUTPUTS, form_fields
 
 
-def on_duplicate(n):
-    # Outputs: DUPLICATE_OUTPUTS (picker, name, status, pending_delete, pending_subs, new_name,
-    # loaded_block, form_epoch).
-    # All other form fields (incl. thumbnail and sub-block rows) are left as they are. The form
-    # becomes a NEW form (loaded_block None): it differs from the blank form, so it is modified,
-    # which is correct (a block switch saves the copy, like Save). The dropdown is cleared so
-    # Delete / Rename no longer target the original; a value set by a handler fires no input
-    # event.
+# Status of Rename / Delete while no block is loaded (a new, never saved form).
+NOTHING_LOADED = ("No block is open: click a block in the browser first (Rename / Delete act on the block shown "
+                  "as *Editing*).")
+
+
+def on_duplicate(loaded, form_name):
+    # Outputs: DUPLICATE_OUTPUTS (editing, name, status, pending_delete, pending_subs, new_name,
+    # loaded_block, form_epoch). Inputs: DUPLICATE_INPUTS (loaded_block, name).
+    # The copy's name comes from the loaded block; a new (never saved) form has none, so its Name field
+    # is used. All other form fields (incl. thumbnail and sub-block rows) are left as they are. The form
+    # becomes a NEW form (loaded_block None, Editing line "New block"): it differs from the blank form, so
+    # it is modified, which is correct (a block switch saves the copy, like Save). Delete / Rename no
+    # longer target the original.
     blocks = storage.load_blocks()
+    n = loaded or form_name
     copy = subrows.duplicate_name(n, blocks)
     source = (n or "").strip() or "this form"
     msg = (f"Duplicate of `{source}`: Name set to `{copy}`. Edit anything, then press **Save** to "
            f"create the new block (the original stays unchanged).")
-    return gr.update(value=None), copy, msg, None, None, "", None, signal("dirty")
+    return guard.editing_line(None), copy, msg, None, None, "", None, signal("dirty")
 
 
 def on_delete(n, pending):
-    # Outputs: FORM_OUTPUTS (pending_delete is part of it). Inputs: DELETE_INPUTS. A successful delete
-    # blanks the form.
+    # Outputs: FORM_OUTPUTS (pending_delete is part of it). Inputs: DELETE_INPUTS (loaded_block, pending_delete):
+    # `n` is the loaded block, never the Name field. A successful delete blanks the form (loaded_block None).
     def keep(msg, pending_value=None):
         return out(FORM_OUTPUTS, ("status", msg), ("pending_delete", pending_value))
 
     n = (n or "").strip()
     if not n:
-        return keep("Select a block in the dropdown first.")
+        return keep(NOTHING_LOADED)
     blocks = storage.load_blocks()
     if n not in blocks:
         return keep(f"No block named `{n}`.")
@@ -54,19 +63,19 @@ def on_delete(n, pending):
     return form_load(blocks, None, f"Deleted `{n}`.")
 
 
-def on_rename(old, new, loaded, form_name):
-    # Outputs: RENAME_OUTPUTS (picker, status, new_name, name, loaded_block). Inputs: RENAME_INPUTS
-    # (picker, new_name, loaded_block, name).
-    # The rename is saved data; the form is left as it is (with any edits). If the form belongs
-    # to the renamed block, loaded_block follows it, and so does a Name field showing the old
-    # name (so the form is not "modified" by the rename alone). The hint lines need no refresh
-    # (no category / slot count changes).
+def on_rename(old, new, form_name):
+    # Outputs: RENAME_OUTPUTS (editing, status, new_name, name, loaded_block). Inputs: RENAME_INPUTS
+    # (loaded_block, new_name, name): `old` is the loaded block, never the Name field.
+    # The rename is saved data; the form is left as it is (with any edits). loaded_block (and the
+    # Editing line) follow the renamed block, and so does a Name field showing the old name (so the
+    # form is not "modified" by the rename alone). The hint lines need no refresh (no category / slot
+    # count changes).
     def fail(msg):
         return out(RENAME_OUTPUTS, ("status", msg))
 
     old, new = (old or "").strip(), (new or "").strip()
     if not old:
-        return fail("Select a block in the dropdown first.")
+        return fail(NOTHING_LOADED)
     blocks = storage.load_blocks()
     if old not in blocks:
         return fail(f"No block named `{old}`.")
@@ -85,11 +94,8 @@ def on_rename(old, new, loaded, form_name):
     msg = f"Renamed `{old}` → `{new}`."
     if updated:
         msg += f" Updated references in: {', '.join(sorted(updated))}."
-    if loaded != old:
-        return out(RENAME_OUTPUTS, ("picker", gr.update(choices=block_names(blocks), value=loaded)),
-                   ("status", msg), ("new_name", ""))
     name_update = new if (form_name or "").strip() == old else gr.update()
-    return gr.update(choices=block_names(blocks), value=new), msg, "", name_update, new
+    return guard.editing_line(new), msg, "", name_update, new
 
 
 def on_cat_rename(old, new, pending, loaded, touched, *vals):

@@ -43,7 +43,7 @@ def on_select(rel):
 
 def _draft_load(result, blocks, msg):
     # FORM_OUTPUTS values of a NEW block drafted from the read LoRA against `blocks` (the data after the
-    # switch's auto-save, so the drafted name is still free): form_load's blank form of New (dropdown empty,
+    # switch's auto-save, so the drafted name is still free): form_load's blank form of New (no loaded block,
     # new form generation, Rename's New name cleared) with the draft's fields and their hint lines, the LoRA
     # preview as Thumbnail (touched: the block has no such image on disk) and a "dirty" form signal (the Save
     # marker shows the form as modified). lora_draft = the drafted Name: from now on every switch is refused

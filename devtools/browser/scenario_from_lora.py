@@ -3,7 +3,7 @@
 The LoRA list shows the used marks; picking a LoRA shows its preview and leaves the form alone; "Put into form"
 is a block switch like New (a modified valid form is auto-saved first, an invalid one refuses and keeps both
 the form and the LoRA choice) and fills every field + the thumbnail; while the unsaved draft is in the form every
-switch away (tile, dropdown, New, a second Put) is refused (user decision), and the banner stays until the form is
+switch away (tile, New, a second Put) is refused (user decision), and the banner stays until the form is
 saved (block saved with its thumbnail; a failed Save keeps the draft) or Reload discards it; the Civitai buttons (section 48)
 appear for the drafted LoRA; HTML-like file names stay text.
 
@@ -16,8 +16,8 @@ import json
 import os
 
 import devenv
-from scenario_lib import (TAB_URL, F, S, check, check_page_errors, ctrl_s, disk, finish, idle, load_tab, pick_in, press,
-                          run_part, settle, tile, type_into, wait_for)
+from scenario_lib import (TAB_URL, F, S, check, check_page_errors, ctrl_s, disk, editing, finish, idle, load_tab,
+                          pick_in, press, run_part, settle, tile, type_into, wait_for)
 
 TEXT = "#pb_text textarea"
 NAME = "#pb_name textarea, #pb_name input"
@@ -132,8 +132,9 @@ async def main(b):
           "F3 modified saber auto-saved before the draft (one backup)", d2["blocks"]["saber"]["text"])
     f, sw, pn = await F(b), await S(b), await P(b)
     check(f["name"] == "HeroX" and f["category"] == "PCharacter" and f["text"] == "hero x, red hair,\nschool uniform"
-          and f["lora"] == "<lora:hero_x:0.7>" and f["subs"] == [""] * len(f["subs"]) and f["picker"] in ("", None),
-          "F3b Put fills Name / Category / Text / LoRA, no sub-blocks, dropdown empty (as after New)", f)
+          and f["lora"] == "<lora:hero_x:0.7>" and f["subs"] == [""] * len(f["subs"]) and f["loaded"] == ""
+          and f["editing"] == editing(None),
+          "F3b Put fills Name / Category / Text / LoRA, no sub-blocks, no loaded block (as after New)", f)
     check(pn["thumb"] and pn["weight"] == "1" and pn["active"] is True and not pn["slot"] and not pn["bans"]
           and pn["ad"] == ["", "", "", ""], "F3c thumbnail from the preview; weight 1, active, no slot / bans / AD", pn)
     check(pn["banner"] == banner_for(HERO) and sw["dirty"] is True and "Saved saber" in (sw["status"] or ""),
@@ -152,6 +153,8 @@ async def main(b):
     check(hero.get("lora") == "<lora:hero_x:0.7>" and hero.get("category") == "PCharacter"
           and os.path.isfile(THUMB_DIR / "HeroX.webp"), "F4 Save writes the block and its thumbnail", hero)
     check(pn["banner"] == "" and sw["dirty"] is False, "F4b banner gone after Save", pn["banner"])
+    check(sw["loaded"] == "HeroX" and sw["editing"] == editing("HeroX"), "F4f the saved draft is the loaded block",
+          [sw["loaded"], sw["editing"]])
     try:
         from PIL import Image
         with Image.open(THUMB_DIR / "HeroX.webp") as im:
@@ -167,8 +170,8 @@ async def main(b):
     pn = await P(b)
     check((pn["pick"] or "").startswith(HERO) and "HeroX" in pn["preview"], "F4d ↻ keeps the listed choice and its preview", pn["pick"])
 
-    # 5. User decision: while an unsaved draft is in the form, every switch away is refused (tile, dropdown, New,
-    #    a second Put): nothing written, form + banner kept, status says what to do.
+    # 5. User decision: while an unsaved draft is in the form, every switch away is refused (tile, another tile,
+    #    New, a second Put): nothing written, form + banner kept, status says what to do.
     await put(b)
     pn, f = await P(b), await F(b)
     check(f["name"] == "HeroX_2" and pn["banner"] == banner_for(HERO), "F5 Put on a saved form: unique name, banner",
@@ -179,13 +182,13 @@ async def main(b):
     async def still_draft(label):
         f, pn = await F(b), await P(b)
         check(f["name"] == "HeroX_2" and f["text"] == "hero x, red hair,\nschool uniform" and f["status"] == refused
-              and pn["banner"] == banner_for(HERO) and f["picker"] in ("", None) and disk() == d5,
+              and pn["banner"] == banner_for(HERO) and f["loaded"] == "" and disk() == d5,
               label + ": refused, nothing written, form + banner kept", {"form": f, "banner": pn["banner"]})
 
     await tile(b, "rin")
     await still_draft("F5a draft + tile click")
-    await pick_in(b, "#pb_picker", "saber")
-    await still_draft("F5b draft + Block dropdown")
+    await tile(b, "saber")  # section 50: was the Block dropdown
+    await still_draft("F5b draft + another tile")
     await press(b, "#pb_new_btn")
     await still_draft("F5c draft + New")
     await put(b)

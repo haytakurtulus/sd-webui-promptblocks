@@ -9,7 +9,7 @@ import json
 import os
 import time
 
-from scenario_lib import (BLANK_SUBS, DATA_FILE, F, after_event, check_page_errors, expect, fail, finish, idle,
+from scenario_lib import (BLANK_SUBS, DATA_FILE, F, after_event, check_page_errors, editing, expect, fail, finish, idle,
                           load_tab, open_more, pick_in, press, run_part, sent, settle, tile, type_real, wait_for)
 
 SLOW = os.environ.get("PB_SLOW_SAVE", "0.6")
@@ -49,8 +49,8 @@ async def main(b):
     if not ok:
         fail("6 hint never showed the count")
     await press(b, "#pb_save_btn")
-    expect("7 after Save: hint counts the new block", await F(b), status_has="Saved zzA", picker="zzA",
-           hint="Existing category (4 blocks).")
+    expect("7 after Save: hint counts the new block", await F(b), status_has="Saved zzA", loaded="zzA",
+           editing=editing("zzA"), hint="Existing category (4 blocks).")
 
     # Fix 5: health report lists a block that calls its own category (written into the SCRATCH data file).
     with open(DATA_FILE, encoding="utf-8") as f:
@@ -95,7 +95,7 @@ async def main(b):
         st["hit"] = hit
         expect("10.%d Save(%s%s) then New, then typing: blank form, typed text intact"
                % (i, start_block, " edited" if edit else ""), st,
-               name="zz%d" % i, category="Foo", text="", lora="", subs=BLANK_SUBS, picker="")
+               name="zz%d" % i, category="Foo", text="", lora="", subs=BLANK_SUBS, loaded="")
         if not blank:
             fail("10.%d form never blank" % i)
         # Discard the typed (invalid: no Text) new form for the next round.
@@ -119,7 +119,7 @@ async def main(b):
     st = await F(b)
     st["events"] = events
     expect("10.3 Save, New, Save: stale second Save leaves the blank form", st,
-           name="", category="", text="", lora="", subs=BLANK_SUBS, picker="", status_has="Saved saber")
+           name="", category="", text="", lora="", subs=BLANK_SUBS, loaded="", status_has="Saved saber")
     await tile(b, "rin")
     expect("10.4 after the stale Save the form is the blank new form: a tile loads, nothing auto-saved",
            await F(b), name="rin", status="")

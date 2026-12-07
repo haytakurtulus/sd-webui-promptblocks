@@ -1,14 +1,14 @@
 """LAYOUT of the management tab: creates every component, in DOM order, and nothing else.
 
 build() must run inside the tab's `gr.Blocks` context. It returns a Components object: every component
-under a key (the attribute name, e.g. `c.picker`, `c.sub_name_0`). The keys are the names used by
+under a key (the attribute name, e.g. `c.name`, `c.sub_name_0`). The keys are the names used by
 groups.py; no event listener is attached here (see wiring.py).
 """
 import gradio as gr
 
-from .. import adetailer, browser, lora_draft, lora_inbox, storage, subrows, subs
+from .. import adetailer, browser, guard, lora_draft, lora_inbox, storage, subrows, subs
 from . import refresh as ui_refresh
-from .common import MODE_CHOICES, N_SUBS, block_names, browser_gallery, category_names, rows_to_values
+from .common import MODE_CHOICES, N_SUBS, browser_gallery, category_names, rows_to_values
 from .groups import AD_TEXTS
 from .help_text import CHEAT_SHEET
 
@@ -50,8 +50,8 @@ def build():
         initial_blocks, initial_status = {}, "⚠ " + str(e)
     initial_browser = browser_gallery(initial_blocks, "", browser.ALL_CATEGORIES)
 
-    # 1. Action bar (top, not sticky) + status line. The floating Save button is at the end.
-    _action_bar(c, initial_blocks, initial_status)
+    # 1. Action bar (top, not sticky: New, Save, Reload, ↻) + status line. The floating Save button is at the end.
+    _action_bar(c, initial_status)
 
     # 2. Cheat sheet.
     with gr.Accordion("How it works", open=False, elem_id="pb_help"):
@@ -79,9 +79,10 @@ def _states(c):
     c.add("pending_restore", gr.State(None))
     # Key of the category merge that was announced by the first Rename category press.
     c.add("pending_cat_rename", gr.State(None))
-    # The block the form belongs to (None = a new / blank / duplicated form). "Modified" (section 26)
-    # compares the form with this block as saved on disk; it cannot be derived from the dropdown,
-    # whose browser value is the user's NEW pick when the dropdown's input event runs.
+    # The block the form belongs to (None = a new / blank / duplicated form): THE loaded block (section 50).
+    # "Modified" (section 26) compares the form with this block as saved on disk, and Duplicate / Rename /
+    # Delete act on it (never on the Name field, CLAUDE.md 2b). Every handler that writes it also writes the
+    # visible "Editing: name" line (component "editing", guard.editing_line).
     c.add("loaded_block", gr.State(None))
     # Whether the user changed the thumbnail since the form was loaded / saved / blanked: the image
     # itself is not compared with the file on disk.
@@ -95,12 +96,9 @@ def _states(c):
     c.add("lora_draft", gr.State(None))
 
 
-def _action_bar(c, blocks, status=""):
+def _action_bar(c, status=""):
     with gr.Column(elem_id="pb_actionbar"):
         with gr.Row(elem_id="pb_actionbar_row"):
-            c.add("picker", gr.Dropdown(label="Block", choices=block_names(blocks),
-                                        value=None, interactive=True, scale=4, container=False,
-                                        elem_id="pb_picker"))
             c.add("new_btn", gr.Button("New", scale=0, min_width=90, elem_id="pb_new_btn",
                                        elem_classes=["pb-bar-btn"]))
             c.add("save_btn", gr.Button("Save", variant="primary", scale=0, min_width=90,
@@ -142,6 +140,9 @@ def _browser_column(c, blocks, initial_browser):
 
 def _form_column(c, blocks):
     with gr.Column(scale=4, elem_id="pb_left"):
+        # Section 50: which block the form belongs to (loaded_block), i.e. the target of Delete / Rename /
+        # Duplicate. Its data-pb-loaded attribute drives the tile highlight (promptblocks_30_tab.js).
+        c.add("editing", gr.HTML(guard.editing_line(None), elem_id="pb_editing", elem_classes=["pb-hintline"]))
         # Section 47: "⚙ Draft from LoRA ..." marker of a form filled by "Put into form" (fromlora.on_put). The
         # JS hides it once the form is saved or replaced (a "clean" form signal); empty = takes no room.
         c.add("draft_banner", gr.HTML("", elem_id="pb_draft_banner"))
@@ -258,7 +259,7 @@ def _right_column(c, blocks):
                 c.add("duplicate_btn", gr.Button("Duplicate", elem_id="pb_duplicate_btn"))
                 gr.Markdown("Duplicate copies the form under a new name; Save creates the copy.",
                             elem_classes=["pb-hintline"])
-                gr.Markdown("Rename / Delete act on the block selected in the *Block* dropdown.",
+                gr.Markdown("Rename / Delete act on the block shown as *Editing* above the form.",
                             elem_classes=["pb-hintline"])
                 c.add("new_name", gr.Textbox(label="New name",
                                              info="Rename also updates ~old references in other blocks",

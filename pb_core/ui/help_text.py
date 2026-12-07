@@ -37,11 +37,11 @@ by its own bans. The preview lists what a ban changed (⛔ lines). A banned bloc
 ADetailer text.
 
 **Saving**: Save (top, or the floating button at the bottom right) or **Ctrl+S** / **Ctrl+Enter** inside
-this tab. Opening another block (tile or dropdown) or pressing *New* first saves a modified form; a form
+this tab. Opening another block (click its tile) or pressing *New* first saves a modified form; a form
 that cannot be saved (e.g. empty Text) stays open with the error. *Reload* discards the changes and shows
 the saved version again. A changed Name saves a new block (the original stays). *New* clears the form;
 *Duplicate* (under *More actions* → *Block*) keeps the form under a new name. Rename / Delete act on the block
-selected in the *Block* dropdown.
+shown as *Editing* above the form (not on the Name field).
 
 **Browser** (left): filter by category (the counts show blocks, and active blocks when some are off),
 click a tile to open that block. **Search** looks into the name and the content (text, LoRA, slot,
