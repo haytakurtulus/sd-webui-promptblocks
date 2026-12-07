@@ -238,37 +238,51 @@
 
 /* ---------- Management tab (design notes section 11). Every rule is scoped to pb_ ids / pb- classes. ---------- */
 
-/* Action bar at the top of the tab (not sticky: .gradio-container has overflow: hidden): New, Save,
-   Reload, Refresh + status line. The buttons sit on the bottom line of the row, all have the same
-   height and are pushed to the right edge (justify-content; their scale=0 keeps them at min-width, so
-   the row has free space on the left; Gradio's own .row rule sets no justify-content). */
-#pb_actionbar {
-    --pb-bar-h: 42px;
-    border-bottom: 1px solid var(--border-color-primary);
-    padding: 6px 0;
-}
-#pb_actionbar_row {
+/* Top of the form column (#pb_left): "Editing: name" on the left, New / Save / Reload / ↻ on the right, on one
+   row (#pb_topline), vertically centred; the status line follows under it. When the column is too narrow the
+   button group wraps onto its own line (flex-wrap), right-aligned; the Editing text keeps at least 12em and a
+   long name wraps (overflow-wrap) instead of overflowing. Gradio's Row gives every child `flex: 1 1 0%`, and
+   Gradio writes inline `min-width: min(Npx, 100%)` on #pb_editing and the buttons; a percentage min-width
+   inside the auto-sized button group made the group narrower than its buttons (they spilled over the
+   Editing text), hence the fixed !important min-widths. */
+#pb_topline {
+    --pb-bar-h: 38px;
+    flex-wrap: wrap;
+    align-items: center;
     justify-content: flex-end;
-    align-items: flex-end;
-    flex-wrap: nowrap;
-    gap: 8px;
+    gap: 6px 12px;
 }
-#pb_actionbar_row > button.pb-bar-btn {
-    align-self: flex-end;
+#pb_topline > #pb_editing {
+    flex: 1 1 12em;
+    min-width: 12em !important;
+    overflow-wrap: anywhere;
+}
+#pb_topline > #pb_topline_btns {
+    flex: 0 0 auto;
+    width: auto;
+    min-width: 0;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+}
+#pb_topline_btns > button.pb-bar-btn {
+    flex: 0 0 auto;
+    min-width: 76px !important;
     height: var(--pb-bar-h);
     min-height: var(--pb-bar-h);
     max-height: var(--pb-bar-h);
     padding-top: 0;
     padding-bottom: 0;
 }
-#pb_actionbar_row > button.pb-icon-btn {
+#pb_topline_btns > button.pb-icon-btn {
     width: var(--pb-bar-h);
     min-width: var(--pb-bar-h) !important;
     max-width: var(--pb-bar-h);
     padding-left: 0;
     padding-right: 0;
     font-size: 20px;
-    flex-grow: 0 !important;
 }
 #pb_status {
     min-height: 1.2em;
@@ -364,7 +378,7 @@
 
 /* "Editing: name" / "New block - not saved yet" line at the top of the form (section 50; a pb-hintline). */
 #pb_editing p.pb-editing {
-    margin: 0 0 4px 0;
+    margin: 0;
 }
 #pb_editing p.pb-editing-new {
     font-style: italic;

@@ -50,20 +50,18 @@ def build():
         initial_blocks, initial_status = {}, "⚠ " + str(e)
     initial_browser = browser_gallery(initial_blocks, "", browser.ALL_CATEGORIES)
 
-    # 1. Action bar (top, not sticky: New, Save, Reload, ↻) + status line. The floating Save button is at the end.
-    _action_bar(c, initial_status)
-
-    # 2. Cheat sheet.
+    # 1. Cheat sheet. (The action bar - New, Save, Reload, ↻ - and the status line sit at the top of the form
+    # column, next to the "Editing: name" line; the floating Save button is at the end.)
     with gr.Accordion("How it works", open=False, elem_id="pb_help"):
         gr.Markdown(CHEAT_SHEET)
 
-    # 3. Three columns: block browser | form | thumbnail + actions.
+    # 2. Three columns: block browser | form | thumbnail + actions.
     with gr.Row(elem_id="pb_main"):
         _browser_column(c, initial_blocks, initial_browser)
-        _form_column(c, initial_blocks)
+        _form_column(c, initial_blocks, initial_status)
         _right_column(c, initial_blocks)
 
-    # 3b. Health report (section 18): full width under the three columns, filled by Check all blocks.
+    # 2b. Health report (section 18): full width under the three columns, filled by Check all blocks.
     with gr.Accordion("Health report", open=False, elem_id="pb_health") as health_acc:
         c.add("health_acc", health_acc)
         c.add("health_md", gr.Markdown("Press *Check all blocks* (under *More actions*) to run the check.",
@@ -97,17 +95,23 @@ def _states(c):
 
 
 def _action_bar(c, status=""):
-    with gr.Column(elem_id="pb_actionbar"):
-        with gr.Row(elem_id="pb_actionbar_row"):
-            c.add("new_btn", gr.Button("New", scale=0, min_width=90, elem_id="pb_new_btn",
+    """Top of the form column: the "Editing: name" line (left) and New / Save / Reload / ↻ (right) on one
+    row that wraps the buttons onto their own line when the column is narrow (style.css, #pb_topline), then
+    the status line. elem_ids are fixed: the JS and the browser scenarios look them up."""
+    with gr.Row(elem_id="pb_topline", equal_height=False):
+        # Section 50: which block the form belongs to (loaded_block), i.e. the target of Delete / Rename /
+        # Duplicate. Its data-pb-loaded attribute drives the tile highlight (promptblocks_30_tab.js).
+        c.add("editing", gr.HTML(guard.editing_line(None), elem_id="pb_editing", elem_classes=["pb-hintline"]))
+        with gr.Row(elem_id="pb_topline_btns"):
+            c.add("new_btn", gr.Button("New", scale=0, min_width=80, elem_id="pb_new_btn",
                                        elem_classes=["pb-bar-btn"]))
-            c.add("save_btn", gr.Button("Save", variant="primary", scale=0, min_width=90,
+            c.add("save_btn", gr.Button("Save", variant="primary", scale=0, min_width=80,
                                         elem_id="pb_save_btn", elem_classes=["pb-bar-btn"]))
-            c.add("reload_btn", gr.Button("Reload", scale=0, min_width=90, elem_id="pb_reload_btn",
+            c.add("reload_btn", gr.Button("Reload", scale=0, min_width=80, elem_id="pb_reload_btn",
                                           elem_classes=["pb-bar-btn"]))
-            c.add("refresh_btn", gr.Button("↻", scale=0, min_width=44, elem_id="pb_refresh_btn",
+            c.add("refresh_btn", gr.Button("↻", scale=0, min_width=38, elem_id="pb_refresh_btn",
                                            elem_classes=["pb-bar-btn", "pb-icon-btn"]))
-        c.add("status", gr.Markdown(status, elem_id="pb_status"))
+    c.add("status", gr.Markdown(status, elem_id="pb_status"))
 
 
 def _browser_column(c, blocks, initial_browser):
@@ -138,11 +142,10 @@ def _browser_column(c, blocks, initial_browser):
         c.add("browser_names", gr.State(initial_browser["names"]))
 
 
-def _form_column(c, blocks):
+def _form_column(c, blocks, status=""):
     with gr.Column(scale=4, elem_id="pb_left"):
-        # Section 50: which block the form belongs to (loaded_block), i.e. the target of Delete / Rename /
-        # Duplicate. Its data-pb-loaded attribute drives the tile highlight (promptblocks_30_tab.js).
-        c.add("editing", gr.HTML(guard.editing_line(None), elem_id="pb_editing", elem_classes=["pb-hintline"]))
+        # "Editing: name" + action buttons, then the status line.
+        _action_bar(c, status)
         # Section 47: "⚙ Draft from LoRA ..." marker of a form filled by "Put into form" (fromlora.on_put). The
         # JS hides it once the form is saved or replaced (a "clean" form signal); empty = takes no room.
         c.add("draft_banner", gr.HTML("", elem_id="pb_draft_banner"))
