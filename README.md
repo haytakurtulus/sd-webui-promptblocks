@@ -16,10 +16,13 @@ hand-edited wildcard `.txt` files.
 `PBackground` and one of the `PAmbiance` category, in the order written.
 
 ![Autocomplete popup in the prompt box](assets/popup.webp)
-*Type `~` or `%` in the prompt box: the popup lists matching blocks with thumbnails and shows the highlighted block's text.*
+*Type `~` or `%` in a prompt box: the popup lists matching blocks (with thumbnails) or categories (with their block counts) and shows what the highlighted item contains.*
 
 ![PromptBlocks management tab](assets/tab.webp)
-*The PromptBlocks tab: block browser with search and thumbnails, the block form with sub-blocks and ADetailer text.*
+*The PromptBlocks tab: block browser with search and thumbnails, the Weights chart, the block form with sub-blocks, and Create from LoRA.*
+
+![A block drafted from a LoRA file](assets/from-lora.webp)
+*Create from LoRA: the draft is put into the form for you to check; nothing is saved until you press Save.*
 
 <p align="center">
   <img src="assets/example-knight.webp" width="49%" alt="Example image: a kneeling knight and a giant crow">
