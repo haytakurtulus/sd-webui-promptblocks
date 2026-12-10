@@ -294,7 +294,8 @@ def _right_column(c, blocks):
 def _from_lora(c, blocks):
     # Section 47 step 2: draft a new block from a LoRA file. The folder comes from lora_draft.set_source
     # (scripts/promptblocks.py); the list is built here once and again on its ↻ / the tab's Refresh.
-    root = lora_draft.source_root()
+    # Section 51: several folders; the placeholder names all of them.
+    root = lora_draft.source_roots()
     choices = lora_draft.current_choices(blocks) if root else []
     with gr.Accordion("Create from LoRA", open=False, elem_id="pb_from_lora"):
         _lora_inbox(c)

@@ -1,11 +1,13 @@
 """'Create from LoRA' in the management tab, step 2 (design notes section 47, "Step 2 design"): the pure part.
 
-No gradio, no WebUI imports. The LoRA folder and Forge's alias table are not known here: the WebUI side
-(scripts/promptblocks.py: `shared.cmd_opts.lora_dir`, the in-memory networks tables) hands them in once
-through set_source(); the devtools preview servers hand in their fake folder the same way.
+No gradio, no WebUI imports. The LoRA folders and Forge's alias table are not known here: the WebUI side
+(scripts/promptblocks.py: `shared.cmd_opts.lora_dir` plus Forge Neo's `lora_dirs`, the in-memory networks
+tables) hands them in once through set_source(); the devtools preview servers hand in their fake folder the
+same way. Several folders (section 51): a LoRA keeps its path RELATIVE TO ITS FOLDER as identity; the same
+relative path in two folders is listed once, from the first folder.
 
 What is here:
-  set_source / source_root / source_aliases   the injection point (values or callables, read at call time)
+  set_source / source_roots / source_root / source_aliases   the injection point (values or callables)
   choice_label / dropdown_choices             LoRA dropdown: label = relative path + used marks, value = path
   read_draft / redraft                        one LoRA read (only listed files) -> kind, reason, draft
   draft_form                                  draft -> management form dict (subrows.blank_form layout)
@@ -39,7 +41,8 @@ _SOURCE = {"root": None, "aliases": None}
 # ---------------------------------------------------------------- injection point
 
 def set_source(root=None, aliases=None):
-    """Where the LoRA files are: `root` a folder path or a callable returning one; `aliases` a dict
+    """Where the LoRA files are: `root` a folder path, a list of folder paths (section 51: Forge Neo's
+    [lora_dir, *lora_dirs], in that order) or a callable returning either; `aliases` a dict
     {file stem: alias} or a callable returning one (Forge's networks tables change on a rescan, so the
     WebUI side passes callables). Called once by scripts/promptblocks.py (and by the devtools servers)."""
     _SOURCE["root"] = root
@@ -53,14 +56,80 @@ def _value(v):
         return None
 
 
-def source_root():
-    """The LoRA folder as a string, or None. Never raises."""
-    root = _value(_SOURCE["root"])
+def _one_root(root):
+    # A folder path as a non-empty string, or None.
     try:
         root = os.fspath(root) if root is not None else None
     except TypeError:
         return None
     return root if isinstance(root, str) and root and "\0" not in root else None
+
+
+def _folder_key(root):
+    try:
+        return os.path.normcase(os.path.realpath(os.path.abspath(root)))
+    except (OSError, ValueError, TypeError):
+        return os.path.normcase(root)
+
+
+def _isdir(root):
+    try:
+        return os.path.isdir(root)
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def clean_roots(value):
+    """Section 51: the LoRA folders of `value` (a path, or a list / tuple of paths) as strings, in order:
+    broken entries dropped, duplicates (same realpath, case-insensitive on Windows) dropped, folders that do not
+    exist (or are no folder) skipped. If NONE of them exists, all (deduplicated) are kept, so one missing folder
+    behaves as before section 51 ("No LoRA files in <folder>"). Never raises."""
+    items = list(value) if isinstance(value, (list, tuple)) else [value]
+    roots, keys = [], set()
+    for item in items:
+        root = _one_root(item)
+        if root is None:
+            continue
+        key = _folder_key(root)
+        if key in keys:
+            continue
+        keys.add(key)
+        roots.append(root)
+    existing = [r for r in roots if _isdir(r)]
+    return existing or roots
+
+
+def forge_roots(cmd_opts):
+    """Section 51: the LoRA folders of Forge's command line options, the way its built-in Lora extension lists them
+    (sd_forge_lora/networks.py): `lora_dir`, then every `lora_dirs` entry (Forge Neo `--lora-dirs`; old Forge has
+    no such attribute -> only lora_dir). Raw values; set_source cleans them (clean_roots). Never raises."""
+    try:
+        extra = getattr(cmd_opts, "lora_dirs", None)
+        extra = list(extra) if isinstance(extra, (list, tuple)) else []
+        return [getattr(cmd_opts, "lora_dir", None), *extra]
+    except Exception:
+        return []
+
+
+def source_roots():
+    """Section 51: every injected LoRA folder (clean_roots), [] if none. Never raises."""
+    return clean_roots(_value(_SOURCE["root"]))
+
+
+def source_root():
+    """The first LoRA folder as a string, or None. Never raises."""
+    roots = source_roots()
+    return roots[0] if roots else None
+
+
+def roots_of(root):
+    """The folders of an explicit `root` argument (a path or a list of paths; None -> the injected ones)."""
+    return source_roots() if root is None else clean_roots(root)
+
+
+def folders_text(roots):
+    """The folders for texts that name "the folder": joined with "; " (a path may contain ", ")."""
+    return "; ".join(roots_of(roots) if roots else [])
 
 
 def source_aliases():
@@ -95,10 +164,29 @@ def dropdown_choices(entries):
 
 
 def list_entries(blocks, root=None, aliases=None):
-    """lora_info.list_loras over the injected folder (or `root`), with the injected aliases (or `aliases`)."""
-    root = source_root() if root is None else root
+    """lora_info.list_loras over the injected folders (or `root`: a path or a list of paths), with the injected
+    aliases (or `aliases`). Section 51: the folders are listed in order and merged; a relative path already
+    listed from an earlier folder is skipped; every entry gets its folder as entry["root"] (internal: where its
+    file is read); "duplicate_stem" is counted over the merged list (Forge loads one file per stem across all
+    folders). Sorted by path like list_loras."""
+    roots = roots_of(root)
     aliases = source_aliases() if aliases is None else aliases
-    return lora_info.list_loras(root, blocks, aliases) if root else []
+    merged, seen = [], set()
+    for folder in roots:
+        for entry in lora_info.list_loras(folder, blocks, aliases):
+            if entry["path"] in seen:
+                continue
+            seen.add(entry["path"])
+            entry["root"] = folder
+            merged.append(entry)
+    if len(roots) > 1:
+        stem_count = {}
+        for entry in merged:
+            stem_count[entry["stem"]] = stem_count.get(entry["stem"], 0) + 1
+        for entry in merged:
+            entry["duplicate_stem"] = stem_count[entry["stem"]] > 1
+        merged.sort(key=lambda e: (e["path"].lower(), e["path"]))
+    return merged
 
 
 def current_choices(blocks):
@@ -129,21 +217,34 @@ def entry_file(root, entry):
 
 # ---------------------------------------------------------------- draft
 
+def entry_path(entry, root=None):
+    """Section 51: absolute path of a list_entries entry inside ITS folder (entry["root"]; without one, the first
+    of `root` / the injected folders), or None if it would leave that folder (entry_file)."""
+    if not isinstance(entry, dict):
+        return None
+    folder = entry.get("root")
+    if not isinstance(folder, str) or not folder:
+        roots = roots_of(root)
+        folder = roots[0] if roots else None
+    return entry_file(folder, entry) if folder else None
+
+
 def read_draft(rel, blocks, root=None, aliases=None):
     """Read ONE LoRA (`rel` = a dropdown value) and draft a block from it against `blocks`.
+    `root`: a folder, a list of folders, or None (the injected ones).
     {"ok", "error", "rel", "path", "entry", "info", "kind", "reason", "draft"}; ok False with a short
     English error when there is no folder, the value is not a listed LoRA, or the file is gone. Never raises."""
     result = {"ok": False, "error": "", "rel": rel if isinstance(rel, str) else "", "path": None,
               "entry": None, "info": None, "kind": "unknown", "reason": "", "draft": None}
-    root = source_root() if root is None else root
-    if not root:
+    roots = roots_of(root)
+    if not roots:
         result["error"] = NO_FOLDER
         return result
     if not isinstance(rel, str) or not rel:
         result["error"] = "Choose a LoRA first."
         return result
-    entry = find_entry(list_entries(blocks, root, aliases), rel)
-    path = entry_file(root, entry) if entry else None
+    entry = find_entry(list_entries(blocks, roots, aliases), rel)
+    path = entry_path(entry, roots) if entry else None
     if path is None:
         result["error"] = "This LoRA is not in the LoRA folder any more. Press ↻ to refresh the list."
         return result
@@ -200,12 +301,14 @@ def banner_html(rel, serial):
 
 
 def preview_placeholder(root, count):
-    """The preview's text before a LoRA is chosen."""
-    if not root:
+    """The preview's text before a LoRA is chosen. `root`: a folder or a list of folders (section 51: all of
+    them are named, folders_text)."""
+    folders = folders_text(root) if root else ""
+    if not folders:
         return '<div class="pb-lora-preview-msg">%s</div>' % html.escape(NO_FOLDER)
     if not count:
         return ('<div class="pb-lora-preview-msg">No LoRA files (*.safetensors) in %s. Press ↻ after adding '
-                'some.</div>' % html.escape(root))
+                'some.</div>' % html.escape(folders))
     return ('<div class="pb-lora-preview-msg">Choose a LoRA to see the draft. Nothing is saved until you put it '
             'into the form and press Save.</div>')
 

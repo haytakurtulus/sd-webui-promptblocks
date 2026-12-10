@@ -82,7 +82,7 @@ def test_source_values_and_callables(tmp_path):
     assert calls == [1]
 
 
-@pytest.mark.parametrize("bad", [lambda: 1 / 0, 5, "", "a\0b", ["x"], object()])
+@pytest.mark.parametrize("bad", [lambda: 1 / 0, 5, "", "a\0b", [5, None, "", "a\0b"], object()])
 def test_source_broken_root_is_none(bad):
     ld.set_source(bad, lambda: 1 / 0)
     assert ld.source_root() is None and ld.source_aliases() == {}

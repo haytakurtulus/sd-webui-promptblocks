@@ -13,8 +13,8 @@ EXT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if EXT_ROOT not in sys.path:
     sys.path.insert(0, EXT_ROOT)
 
-from pb_core import (adetailer, api, bans, chance, create, generate, lora_inbox, lora_info, parser, picks, state,
-                     storage, subrows, ui)
+from pb_core import (adetailer, api, bans, chance, create, generate, lora_draft, lora_inbox, lora_info, parser, picks,
+                     state, storage, subrows, ui)
 
 DEBUG_OPTION = "promptblocks_debug"
 SEED_INFOTEXT_KEY = generate.SEED_INFOTEXT_KEY
@@ -155,9 +155,11 @@ def lora_resolver():
     return lora_info.forge_resolver(available, aliases, getattr(net, "forbidden_network_aliases", {}))
 
 
-def lora_root():
-    # Section 47: Forge's LoRA folder (--lora-dir, added by the built-in Lora extension's preload.py).
-    return getattr(shared.cmd_opts, "lora_dir", None)
+def lora_roots():
+    # Section 47 / 51: Forge's LoRA folders, the way the built-in Lora extension lists them: --lora-dir (added by its
+    # preload.py), then every --lora-dirs entry (Forge Neo only; old Forge has no such attribute -> one folder).
+    # Cleaning (missing folders, duplicates) happens in pb_core.lora_draft.clean_roots.
+    return lora_draft.forge_roots(shared.cmd_opts)
 
 
 def lora_aliases():
@@ -169,9 +171,9 @@ def lora_aliases():
     return {name: getattr(entry, "alias", None) for name, entry in list(available.items())}
 
 
-# "Create from LoRA" in the management tab gets the folder and the aliases through this injection point
+# "Create from LoRA" in the management tab gets the folders and the aliases through this injection point
 # (pb_core stays free of WebUI imports).
-ui.set_lora_source(lora_root, lora_aliases)
+ui.set_lora_source(lora_roots, lora_aliases)
 
 
 def on_app_started(demo, app):
@@ -248,7 +250,7 @@ def on_app_started(demo, app):
     @app.get("/promptblocks/lora_inbox")
     def lora_inbox_count():
         # Section 47 step 3: the tab button's " (n)" notice. Cheap: no folder walk, no LoRA file opened, no scan.
-        return lora_inbox.count_now(lora_root(), lora_aliases())
+        return lora_inbox.count_now(lora_roots(), lora_aliases())
 
     @app.post("/promptblocks/lora_links")
     def lora_links(req: LoraLinksRequest):

@@ -133,11 +133,27 @@ def unclaimed(listing, store=None):
     return [rel for rel, used in _listing(listing).items() if not used and rel not in known]
 
 
+def _roots(root):
+    # Section 51: a folder or a list of folders -> [folder, ...] (strings only, order kept). No disk access.
+    items = root if isinstance(root, (list, tuple)) else [root]
+    return [r for r in items if isinstance(r, str) and r]
+
+
 def lora_file(root, rel):
-    """Absolute path of the LoRA `rel` below `root`, or None (outside root, bad input)."""
-    if not isinstance(rel, str) or not rel or not isinstance(root, str) or not root:
+    """Absolute path of the LoRA `rel` below `root` (a folder, or a list of folders: section 51, the first folder
+    that has the file, else the first folder), or None (outside every folder, bad input)."""
+    roots = _roots(root)
+    if not isinstance(rel, str) or not rel or not roots:
         return None
-    return lora_draft.entry_file(root, {"path": rel})
+    paths = [p for p in (lora_draft.entry_file(r, {"path": rel}) for r in roots) if p]
+    if len(paths) > 1:
+        for path in paths:
+            try:
+                if os.path.isfile(path):
+                    return path
+            except (OSError, ValueError, TypeError):
+                continue
+    return paths[0] if paths else None
 
 
 def has_info(root, rel):
@@ -279,7 +295,7 @@ def count(store, blocks, root, aliases=None):
     Never raises."""
     try:
         store = normalize(store)
-        root_ok = isinstance(root, str) and bool(root) and os.path.isdir(root)
+        root_ok = any(os.path.isdir(r) for r in _roots(root))
         if not root_ok:
             return {"count": 0, "baseline_needed": False}
         if not store["baseline_done"]:
@@ -432,30 +448,31 @@ def build_tiles(groups, root, blocks, folder=None, limit=MAX_TILES):
 # ---------------------------------------------------------------- everything the UI shows
 
 def current(show_dismissed=False, scan_now=False):
-    """The inbox as the tab shows it now, for the LoRA folder of lora_draft.set_source:
-    {"root", "baseline_needed", "unclaimed", "view" (see view()), "tiles" (build_tiles of drafts, noinfo and,
-    only with show_dismissed, dismissed; the others []), "error" (None or a short English text)}.
+    """The inbox as the tab shows it now, for the LoRA folders of lora_draft.set_source:
+    {"root" (the first folder or None), "roots" (all of them, section 51), "baseline_needed", "unclaimed", "view"
+    (see view()), "tiles" (build_tiles of drafts, noinfo and, only with show_dismissed, dismissed; the others []),
+    "error" (None or a short English text)}.
     scan_now: scan first (lora_drafts.json is written only when the scan changed something). Without a folder
     nothing is read or written. Never raises."""
-    data = {"root": None, "baseline_needed": False, "unclaimed": 0, "view": {**{g: [] for g in GROUPS}, "ignored": 0},
-            "tiles": {g: [] for g in GROUPS}, "error": None}
+    data = {"root": None, "roots": [], "baseline_needed": False, "unclaimed": 0,
+            "view": {**{g: [] for g in GROUPS}, "ignored": 0}, "tiles": {g: [] for g in GROUPS}, "error": None}
     try:
-        root = lora_draft.source_root()
-        data["root"] = root
-        if not root:
+        roots = lora_draft.source_roots()
+        data.update(root=roots[0] if roots else None, roots=roots)
+        if not roots:
             return data
         blocks = storage.load_blocks()
-        listing = lora_draft.list_entries(blocks, root)
+        listing = lora_draft.list_entries(blocks, roots)
         store = load()
         if scan_now:
-            store, changed = scan(store, listing, folder_ok=os.path.isdir(root))
+            store, changed = scan(store, listing, folder_ok=any(os.path.isdir(r) for r in roots))
             if changed:
                 data["error"] = save(store)
-        v = view(store, listing, root)
+        v = view(store, listing, roots)
         groups = {"drafts": v["drafts"], "noinfo": v["noinfo"]}
         if show_dismissed is True:
             groups["dismissed"] = v["dismissed"]
-        tiles = build_tiles(groups, root, blocks)
+        tiles = build_tiles(groups, roots, blocks)
         for g in GROUPS:
             tiles.setdefault(g, [])
         data.update(baseline_needed=v["baseline_needed"], unclaimed=v["unclaimed"], view=v, tiles=tiles)
@@ -465,12 +482,12 @@ def current(show_dismissed=False, scan_now=False):
 
 
 def listing_now():
-    """(root, lora_info.list_loras listing) of the injected folder against the saved blocks; (None, []) without
-    a folder. For the first-scan answer."""
-    root = lora_draft.source_root()
-    if not root:
+    """(folders, lora_draft.list_entries listing) of the injected folders (section 51: a list) against the saved
+    blocks; (None, []) without a folder. For the first-scan answer."""
+    roots = lora_draft.source_roots()
+    if not roots:
         return None, []
-    return root, lora_draft.list_entries(storage.load_blocks(), root)
+    return roots, lora_draft.list_entries(storage.load_blocks(), roots)
 
 
 # ---------------------------------------------------------------- texts

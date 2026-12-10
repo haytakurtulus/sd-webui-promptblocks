@@ -57,7 +57,7 @@ def inbox_values(show_dismissed, scan=False):
 def lora_list_values(current):
     # Values for LORA_LIST_OUTPUTS (Create from LoRA, section 47): fresh choices (used marks from the saved
     # blocks); the value is kept while that LoRA is still listed (its preview too), else both are cleared.
-    root = lora_draft.source_root()
+    root = lora_draft.source_roots()  # section 51: every folder (the placeholder names all of them)
     choices = lora_draft.current_choices(storage.load_blocks()) if root else []
     values = [v for _, v in choices]
     if current is not None and current in values:
