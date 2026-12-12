@@ -22,11 +22,12 @@ therefore ImageInfotext callables that map the index first (image_index()). The 
 """
 import random
 
-from . import adetailer, bans, parser, picks, seeds, state, storage
+from . import adetailer, bans, couple, parser, picks, seeds, state, storage
 
 SEED_INFOTEXT_KEY = "PromptBlocks seed"
 PICKS_INFOTEXT_KEY = "PromptBlocks picks"
 TEMPLATE_INFOTEXT_KEY = "PromptBlocks template"
+REGIONS_INFOTEXT_KEY = "PromptBlocks regions"
 ADETAILER_INFOTEXT_KEY = adetailer.INFOTEXT_KEY
 LORA_SYNC_INFOTEXT_KEY = adetailer.LORA_SYNC_INFOTEXT_KEY
 
@@ -211,10 +212,38 @@ def _once(fn):
     return wrapper
 
 
-def process(p, tab, args, load_blocks, hook_ready, log=print, debug=_noop):
+def couple_regions(p, enabled, log=print, debug=_noop):
+    """Section 52 step B: the region settings of Forge Couple for this generation (couple.parse_args
+    shape) or None. None without a console line when the setting is off or Couple is not installed; a
+    problem with Couple's arguments gives one console line (process() runs once per generation), normal
+    states (Couple disabled, not Basic, Tile mode) go to the debug output only. Never raises."""
+    if not enabled:
+        return None
+    try:
+        reading = couple.read(p)
+    except Exception as e:  # couple.read() never raises; belt and braces
+        reading = couple.Reading(None, f"Forge Couple not readable ({type(e).__name__}: {e})", True)
+    if reading.reason:
+        if reading.warn:
+            log(f"[PromptBlocks] Forge Couple integration off for this generation: {reading.reason}")
+        else:
+            debug("forge couple   =", reading.reason)
+    if reading.settings is not None:
+        debug("forge couple   =", reading.settings)
+    return reading.settings
+
+
+def process(p, tab, args, load_blocks, hook_ready, log=print, debug=_noop, adetailer_enabled=True,
+            couple_enabled=False):
     """Expand all prompt lists of `p` (see CLAUDE.md "Architecture"). `args` = the Script args
     (block seed, add ADetailer text). `load_blocks()` returns the blocks dict; `hook_ready()` installs
-    the ADetailer hook and returns whether it is active."""
+    the ADetailer hook and returns whether it is active.
+    Section 52 step B (Settings -> PromptBlocks): `adetailer_enabled` False = no ADetailer additions, no
+    LoRA sync and hook_ready() is never called (the accordion checkboxes count as off).
+    `couple_enabled` True = read Forge Couple's settings from `p`; in Basic mode the positive prompts
+    and the hires positive prompts (always, even when Couple's Compatibility switches Couple off for the
+    hires pass, so hires picks match the main pass) are expanded region by region
+    (regions.expand_regions), with the same per-image seeds."""
     if already_processed(p):
         debug("process        = skipped (prompts already expanded by PromptBlocks)")
         return
@@ -222,7 +251,7 @@ def process(p, tab, args, load_blocks, hook_ready, log=print, debug=_noop):
     # Design notes 34 C: a run on the same p (Loopback, SD upscale) starts without the previous run's
     # values; each key below is written again only when this run produces it.
     for key in (ADETAILER_INFOTEXT_KEY, PICKS_INFOTEXT_KEY, TEMPLATE_INFOTEXT_KEY, SEED_INFOTEXT_KEY,
-                LORA_SYNC_INFOTEXT_KEY):
+                LORA_SYNC_INFOTEXT_KEY, REGIONS_INFOTEXT_KEY):
         p.extra_generation_params.pop(key, None)
     for attr in (adetailer.P_ATTR, adetailer.APPLIED_ATTR, adetailer.LORA_SYNC_ATTR):
         if getattr(p, attr, None) is not None:
@@ -231,6 +260,9 @@ def process(p, tab, args, load_blocks, hook_ready, log=print, debug=_noop):
     block_seed = args[0] if args else -1
     add_adetailer = bool(args[1]) if len(args) > 1 else True
     keep_loras = bool(args[2]) if len(args) > 2 else True
+    if not adetailer_enabled:
+        # Section 52 step B: ADetailer integration off in Settings -> nothing added, no hook installed.
+        add_adetailer = keep_loras = False
     hook_ready = _once(hook_ready)
     # Design notes 35: the LoRA sync is a general guard, set up before (and independent of) the blocks.
     setup_lora_sync(p, keep_loras, hook_ready, log, debug)
@@ -255,7 +287,16 @@ def process(p, tab, args, load_blocks, hook_ready, log=print, debug=_noop):
     base_seed, img_seeds = seeds.block_seeds(block_seed, len(p.all_prompts))
     debug("block seed     =", block_seed, "-> base", base_seed)
 
+    region_settings = couple_regions(p, couple_enabled, log, debug)
+    regions = None
+    if region_settings is not None:
+        regions = {"separator": region_settings["separator"], "background": region_settings["background"]}
+    # The hires prompts always use the main pass's regions, whatever Couple's Compatibility toggle says
+    # (CLAUDE.md: hires-fix passes pick the same blocks; same per-image seeds -> same picks).
+    hr_regions = regions
+
     original = p.prompt
+    original_pos = list(p.all_prompts)
     try:
         # Positive list also records the depth-0 picks and the sub-block trace per image (section 15)
         # and the block uses per image (section 31a, ADetailer texts).
@@ -263,11 +304,17 @@ def process(p, tab, args, load_blocks, hook_ready, log=print, debug=_noop):
         # positive / negative lists go to the debug console only (no infotext key).
         img_uses, pos_bans, neg_bans = [], [], []
         new_pos, img_picks, img_traces = picks.expand_recorded(p.all_prompts, img_seeds, blocks,
-                                                               uses=img_uses, ban_events=pos_bans)
+                                                               uses=img_uses, ban_events=pos_bans,
+                                                               regions=regions)
         new_neg = expand_list(p.all_negative_prompts, img_seeds, blocks, lora=False, ban_events=neg_bans)
         hr_pos = getattr(p, "all_hr_prompts", None)
         hr_neg = getattr(p, "all_hr_negative_prompts", None)
-        new_hr_pos = expand_list(hr_pos, img_seeds, blocks) if hr_pos else None
+        if not hr_pos:
+            new_hr_pos = None
+        elif hr_regions is not None:
+            new_hr_pos = picks.expand_recorded(hr_pos, img_seeds, blocks, regions=hr_regions)[0]
+        else:
+            new_hr_pos = expand_list(hr_pos, img_seeds, blocks)
         new_hr_neg = expand_list(hr_neg, img_seeds, blocks, lora=False) if hr_neg else None
     except parser.BlockCycleError as e:
         log(f"[PromptBlocks] ERROR: {e} - prompts left unchanged")
@@ -304,6 +351,9 @@ def process(p, tab, args, load_blocks, hook_ready, log=print, debug=_noop):
         p.extra_generation_params[TEMPLATE_INFOTEXT_KEY] = original
         # Design notes 42 A: the seed image i was expanded with (strings: seed 0 must be written).
         p.extra_generation_params[SEED_INFOTEXT_KEY] = ImageInfotext([str(s) for s in img_seeds])
+        # Section 52 step B: only when a positive prompt really had more than one region.
+        if regions is not None and any(regions["separator"] in pr for pr in original_pos):
+            p.extra_generation_params[REGIONS_INFOTEXT_KEY] = couple.infotext(region_settings)
 
     debug("changed        =", changed)
     debug("all_prompts    =", p.all_prompts)

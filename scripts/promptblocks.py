@@ -17,6 +17,9 @@ from pb_core import (adetailer, api, bans, chance, create, generate, lora_draft,
                      state, storage, subrows, ui)
 
 DEBUG_OPTION = "promptblocks_debug"
+# Section 52 step B: integrations, switchable in Settings -> PromptBlocks.
+COUPLE_OPTION = "promptblocks_couple"
+ADETAILER_OPTION = "promptblocks_adetailer"
 SEED_INFOTEXT_KEY = generate.SEED_INFOTEXT_KEY
 TABS = ("txt2img", "img2img")
 
@@ -31,6 +34,11 @@ except Exception:
 def debug(*args):
     if getattr(shared.opts, DEBUG_OPTION, False):
         print("[PromptBlocks]", *args)
+
+
+def option(name, default):
+    # A missing option (settings not registered yet) counts as its default.
+    return bool(getattr(shared.opts, name, default))
 
 
 def console(line):
@@ -113,9 +121,13 @@ class PromptBlocksScript(scripts.Script):
     def process(self, p, *args):
         tab = "img2img" if self.is_img2img else "txt2img"
         # pb_core.generate holds the whole step (testable); it skips a p it already handled (section 33 A).
+        # Section 52 step B: ADetailer integration off -> hook_ready is never called (no hook installed);
+        # Forge Couple integration on -> Couple's Basic-mode lines become regions.
         generate.process(p, tab, args, storage.load_blocks,
                          hook_ready=lambda: adetailer.install_all(adetailer_runners(p), warn=console),
-                         log=console, debug=debug)
+                         log=console, debug=debug,
+                         adetailer_enabled=option(ADETAILER_OPTION, True),
+                         couple_enabled=option(COUPLE_OPTION, False))
 
     def postprocess_image(self, p, pp, *args):
         state.last_image = pp.image.copy()
@@ -263,6 +275,16 @@ def on_ui_settings():
     shared.opts.add_option(
         DEBUG_OPTION,
         shared.OptionInfo(False, "Print debug info to console", section=section),
+    )
+    shared.opts.add_option(
+        COUPLE_OPTION,
+        shared.OptionInfo(False, "Forge Couple integration (Basic mode: blocks picked per Couple line)",
+                          section=section),
+    )
+    shared.opts.add_option(
+        ADETAILER_OPTION,
+        shared.OptionInfo(True, "ADetailer integration (Add ADetailer text, Keep main LoRAs in ADetailer)",
+                          section=section),
     )
 
 
