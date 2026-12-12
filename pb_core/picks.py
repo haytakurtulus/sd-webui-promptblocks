@@ -4,6 +4,7 @@ import random
 from collections import deque
 
 from . import parser
+from . import regions as region_rules
 from .subs import get_sub
 
 CATEGORY = "category"
@@ -14,20 +15,28 @@ def _slot_label(p):
     return p["name"] + parser.SLOT_DRAW_SEPARATOR + p["slot"]
 
 
-def expand_recorded(prompts, rng_seeds, blocks, uses=None, ban_events=None):
+def expand_recorded(prompts, rng_seeds, blocks, uses=None, ban_events=None, regions=None):
     """Like expanding each prompt with random.Random(seed) (LoRA on, positive prompts), but also
     recording per image the depth-0 picks and the sub-block trace. Returns three index-aligned lists
     (expanded, picks, traces). May raise parser.BlockCycleError.
     `uses`: if a list, one list of block uses per image (parser.expand(uses=...), section 31a) is
     appended to it, index-aligned with the returned lists.
-    `ban_events`: likewise, one parser.expand(ban_events=...) list per image (section 38)."""
+    `ban_events`: likewise, one parser.expand(ban_events=...) list per image (section 38).
+    `regions` (section 52): None = today's path (parser.expand). A dict {"separator": str, "background":
+    None | "first" | "last"} (missing keys: newline / None) expands each prompt with
+    regions.expand_regions(); picks / uses / ban events then carry a "region" index."""
     expanded, all_picks, traces = [], [], []
     for prompt, seed in zip(prompts, rng_seeds):
         pk, tr = [], []
         us = [] if uses is not None else None
         ev = [] if ban_events is not None else None
-        expanded.append(parser.expand(prompt, blocks, random.Random(seed), trace=tr, picks=pk, uses=us,
-                                      ban_events=ev))
+        if regions is None:
+            expanded.append(parser.expand(prompt, blocks, random.Random(seed), trace=tr, picks=pk, uses=us,
+                                          ban_events=ev))
+        else:
+            expanded.append(region_rules.expand_regions(
+                prompt, blocks, random.Random(seed), separator=regions.get("separator", "\n"),
+                background=regions.get("background"), trace=tr, picks=pk, uses=us, ban_events=ev))
         all_picks.append(pk)
         traces.append(tr)
         if uses is not None:
