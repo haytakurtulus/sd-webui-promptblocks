@@ -40,8 +40,14 @@ HOOK_MARKER = "_promptblocks_ad_hook"   # on the ADetailer script instance: the 
 FAILED = "failed"
 WARN_PREFIX = "[PromptBlocks] ADetailer hook disabled: "
 
+# Section 52 step C: on the processing object {job-wide image index: ad_regions.ImagePlan} for the images
+# whose ADetailer prompts are routed per Forge Couple region ([SEP] part k = region k); None = no routing.
+REGIONS_ATTR = "_promptblocks_ad_regions"
+
 # Infotext (design notes 33 F): per-image list of what is appended, information only (not pasted back).
 INFOTEXT_KEY = "PromptBlocks ADetailer"
+PART_JOINER = " [SEP] "   # section 52 step C: routed tabs list their parts like an ADetailer prompt
+NO_PART_TEXT = "(none)"   # a routed part that got nothing
 
 # Design notes 35 "Keep main LoRAs in ADetailer": on the processing object a LoraSync (checkbox on and an
 # ADetailer instance hooked) or None. Independent of P_ATTR: it also works without any block.
@@ -334,15 +340,31 @@ def _one_line(text):
     return re.sub(r"\s*[\r\n]+\s*", " ", text.strip())
 
 
+class PartAdditions(list):
+    """Section 52 step C: the record of one ADetailer tab whose additions were routed per [SEP] part
+    (Forge Couple regions): one list of (block name, text) per part, in part order."""
+
+
+def _joined(items):
+    return JOINER.join(_one_line(t) for _, t in items or [] if isinstance(t, str) and t.strip())
+
+
 def infotext_summary(row):
     """One image's additions (a list of TABS lists of (block name, text)) as one line, e.g.
     "1st: (blue skin), (closed eyes); 2nd: long hair": per tab that has additions, its label and the
-    texts joined with ", " (the same joining as assign()). "" when nothing is added."""
+    texts joined with ", " (the same joining as assign()). "" when nothing is added.
+    Section 52 step C: a tab routed per region (a PartAdditions entry) lists its parts joined with
+    " [SEP] ", a part without additions as "(none)", e.g. "1st: blue eyes [SEP] (none) [SEP] red eyes"."""
     parts = []
     for k, items in enumerate(row or []):
-        texts = [_one_line(t) for _, t in items or [] if isinstance(t, str) and t.strip()]
-        if texts:
-            parts.append(f"{tab_label(k)}: " + JOINER.join(texts))
+        if isinstance(items, PartAdditions):
+            texts = [_joined(part) for part in items]
+            if any(texts):
+                parts.append(f"{tab_label(k)}: " + PART_JOINER.join(t or NO_PART_TEXT for t in texts))
+            continue
+        text = _joined(items)
+        if text:
+            parts.append(f"{tab_label(k)}: " + text)
     return "; ".join(parts)
 
 
@@ -383,6 +405,31 @@ def image_index(p):
     return p.iteration * p.batch_size + p.batch_index
 
 
+# Section 52 step C: only ADetailer tabs whose model name contains one of these words (case-insensitive)
+# are routed per region; ADetailerArgs.ad_model (ADetailer adetailer/args.py line 57, default "None"; e.g.
+# "face_yolov8n.pt", "mediapipe_face_full", "person_yolov8n-seg.pt", "hand_yolov8n.pt").
+ROUTED_MODEL_WORDS = ("face", "person")
+
+
+def routed_model(ad_args):
+    """True when the ADetailer tab `ad_args` detects faces / persons (its ad_model name contains "face" or
+    "person", case-insensitive). Any other model, "None" or unreadable args -> False (today's assign())."""
+    model = getattr(ad_args, "ad_model", None)
+    return isinstance(model, str) and any(w in model.lower() for w in ROUTED_MODEL_WORDS)
+
+
+def region_plan_for(p, ad_args=None):
+    """Section 52 step C: the routing plan (ad_regions.ImagePlan, anything with a route() method) stored
+    on `p` for the current image, or None (no Couple regions / not Horizontal / integration or "Add
+    ADetailer text" off / the tab `ad_args` is not a face or person model, routed_model)."""
+    if not routed_model(ad_args):
+        return None
+    plans = getattr(p, REGIONS_ATTR, None)
+    if not isinstance(plans, dict) or not plans:
+        return None
+    return plans.get(image_index(p))
+
+
 def additions_for(p, n):
     """The [(name, text)] list stored on `p` for the current image and ADetailer tab n ([] if none)."""
     table = getattr(p, P_ATTR, None)
@@ -418,7 +465,9 @@ def record_applied(p, n, additions):
     if not isinstance(record, dict) or not (0 <= n < TABS):
         return
     row = record.setdefault(image_index(p), [[] for _ in range(TABS)])
-    row[n] = list(additions)
+    # A PartAdditions record (section 52 step C) keeps its type: infotext_summary writes it per part.
+    row[n] = PartAdditions(list(x) for x in additions) if isinstance(additions, PartAdditions) \
+        else list(additions)
 
 
 def make_get_prompt_wrapper(original, state, warn=print):
@@ -427,6 +476,10 @@ def make_get_prompt_wrapper(original, state, warn=print):
     parts go through assign() and what was appended is recorded on `p` (record_applied, for the
     infotext); negatives are untouched. Then (design notes 35) when `p` carries a LoraSync, the parts'
     LoRA tags are replaced by the main prompt's (apply_lora_sync), also for a tab without additions.
+    Section 52 step C: when `p` carries a region plan for the current image and the tab uses a face /
+    person model (region_plan_for), the plan
+    routes instead of assign(): plan.route(n, the tab's raw ad_prompt, parts) builds the automatic
+    per-face parts (empty ADetailer prompt) or adds each region's additions to its own [SEP] part.
     Calls without n (ADetailer's process() with an X/Y/Z prompt S/R) are passed through. Any exception
     in the additions part: one console line, the hook of this instance switches off, and the original
     result is returned. Any exception in the sync: one console line, the sync of this instance switches
@@ -438,15 +491,21 @@ def make_get_prompt_wrapper(original, state, warn=print):
         n = state.n
         if n is None or state.disabled:
             return result
+        ad_args = args[0] if args else kwargs.get("args")
         try:
-            adds = additions_for(p, n)
+            plan = region_plan_for(p, ad_args)
+            adds = additions_for(p, n) if plan is None else []
             sync = not state.sync_disabled and isinstance(getattr(p, LORA_SYNC_ATTR, None), LoraSync)
-            if not adds and not sync:
+            if not adds and plan is None and not sync:
                 return result
             parts, negatives = result
             if not isinstance(parts, list) or not all(isinstance(x, str) for x in parts):
                 raise TypeError(f"unexpected prompt parts {type(parts).__name__}")
-            if adds:
+            if plan is not None:
+                new_parts, applied = plan.route(n, getattr(ad_args, "ad_prompt", None), parts)
+                if applied:
+                    record_applied(p, n, applied)
+            elif adds:
                 new_parts = assign(parts, adds)
                 record_applied(p, n, adds)
             else:
@@ -457,7 +516,6 @@ def make_get_prompt_wrapper(original, state, warn=print):
             return result
         if sync:
             try:
-                ad_args = args[0] if args else kwargs.get("args")
                 new_parts = apply_lora_sync(p, ad_args, new_parts)
             except Exception as e:
                 state.sync_disabled = True

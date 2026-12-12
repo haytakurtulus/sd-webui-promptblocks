@@ -22,7 +22,7 @@ therefore ImageInfotext callables that map the index first (image_index()). The 
 """
 import random
 
-from . import adetailer, bans, couple, parser, picks, seeds, state, storage
+from . import ad_regions, adetailer, bans, couple, parser, picks, seeds, state, storage
 
 SEED_INFOTEXT_KEY = "PromptBlocks seed"
 PICKS_INFOTEXT_KEY = "PromptBlocks picks"
@@ -178,6 +178,34 @@ def store_adetailer_additions(p, enabled, blocks, img_uses, img_seeds, hook_read
         return None
 
 
+def store_region_plans(p, enabled, blocks, templates, expanded, img_uses, img_seeds, regions, keep_loras,
+                       hook_ready, log=print, debug=_noop):
+    """Section 52 step C: when `enabled` (regions used, Couple Horizontal, ADetailer integration and "Add
+    ADetailer text" on), build
+    the per-image ADetailer routing plans (ad_regions.build_plans) and, if any image has one and
+    hook_ready() hooked an ADetailer instance, store them on `p` (adetailer.REGIONS_ATTR). Without a plan
+    nothing is set on `p` (today's behaviour). Returns the stored plans ({} = none). Never raises."""
+    try:
+        if not enabled:
+            return {}
+        errors = []
+        plans = ad_regions.build_plans(blocks, templates, expanded, img_uses, img_seeds,
+                                       separator=regions["separator"], background=regions["background"],
+                                       keep_loras=keep_loras, errors=errors)
+        if not plans or not hook_ready():
+            return {}
+        if errors:  # the same texts as store_adetailer_additions(), which already printed the console line
+            debug("adetailer regions: skipped texts =", errors)
+        setattr(p, adetailer.REGIONS_ATTR, plans)
+        if ad_regions.has_additions(plans) and getattr(p, adetailer.APPLIED_ATTR, None) is None:
+            setattr(p, adetailer.APPLIED_ATTR, {})
+        debug("adetailer regions =", plans)
+        return plans
+    except Exception as e:
+        log(f"[PromptBlocks] ADetailer region routing off: {type(e).__name__}: {e}")
+        return {}
+
+
 def _lora_sync_value(changed):
     return adetailer.LORA_SYNC_VALUE if changed else None
 
@@ -243,7 +271,12 @@ def process(p, tab, args, load_blocks, hook_ready, log=print, debug=_noop, adeta
     `couple_enabled` True = read Forge Couple's settings from `p`; in Basic mode the positive prompts
     and the hires positive prompts (always, even when Couple's Compatibility switches Couple off for the
     hires pass, so hires picks match the main pass) are expanded region by region
-    (regions.expand_regions), with the same per-image seeds."""
+    (regions.expand_regions), with the same per-image seeds.
+    Section 52 step C: with regions, Couple direction Horizontal and the ADetailer integration on, the
+    images whose prompt really had regions get an ad_regions.ImagePlan on `p` (store_region_plans): the
+    hook routes each region's ADetailer text to its own [SEP] part and builds automatic per-face prompts
+    for an empty ADetailer prompt. Only with "Add ADetailer text" on, and only for ADetailer tabs with a
+    face / person model (adetailer.routed_model); other tabs get today's assign()."""
     if already_processed(p):
         debug("process        = skipped (prompts already expanded by PromptBlocks)")
         return
@@ -253,7 +286,7 @@ def process(p, tab, args, load_blocks, hook_ready, log=print, debug=_noop, adeta
     for key in (ADETAILER_INFOTEXT_KEY, PICKS_INFOTEXT_KEY, TEMPLATE_INFOTEXT_KEY, SEED_INFOTEXT_KEY,
                 LORA_SYNC_INFOTEXT_KEY, REGIONS_INFOTEXT_KEY):
         p.extra_generation_params.pop(key, None)
-    for attr in (adetailer.P_ATTR, adetailer.APPLIED_ATTR, adetailer.LORA_SYNC_ATTR):
+    for attr in (adetailer.P_ATTR, adetailer.APPLIED_ATTR, adetailer.LORA_SYNC_ATTR, adetailer.REGIONS_ATTR):
         if getattr(p, attr, None) is not None:
             setattr(p, attr, None)
 
@@ -325,10 +358,17 @@ def process(p, tab, args, load_blocks, hook_ready, log=print, debug=_noop, adeta
         debug(line)
 
     table = store_adetailer_additions(p, add_adetailer, blocks, img_uses, img_seeds, hook_ready, log, debug)
+    # Section 52 step C: with Couple regions (Horizontal) each region's ADetailer text goes to its own [SEP]
+    # part, and an empty ADetailer prompt becomes one automatic part per region.
+    # Only with "Add ADetailer text" on (add_adetailer is already False when the integration is off).
+    route = (add_adetailer and regions is not None
+             and region_settings.get("direction") == couple.DIRECTIONS["Horizontal"])
+    plans = store_region_plans(p, route, blocks, original_pos, new_pos, img_uses, img_seeds, regions,
+                               keep_loras, hook_ready, log, debug)
     # Sections 33 F / 34 B: what the hook really appended to ADetailer's prompts, per image (information
     # only, not pasted). Images the hook did not touch (ADetailer Enable off, tab off) get no key.
     applied = getattr(p, adetailer.APPLIED_ATTR, None)
-    if table and isinstance(applied, dict):
+    if (table or ad_regions.has_additions(plans)) and isinstance(applied, dict):
         p.extra_generation_params[ADETAILER_INFOTEXT_KEY] = ImageInfotext(applied, adetailer.infotext_summary)
 
     state.last_picks[tab] = img_picks[0] if img_picks else []
