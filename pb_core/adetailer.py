@@ -18,6 +18,7 @@ import functools
 import inspect
 import random
 import re
+import types
 
 from . import bans as ban_rules, lora, parser
 
@@ -416,6 +417,37 @@ def routed_model(ad_args):
     "person", case-insensitive). Any other model, "None" or unreadable args -> False (today's assign())."""
     model = getattr(ad_args, "ad_model", None)
     return isinstance(model, str) and any(w in model.lower() for w in ROUTED_MODEL_WORDS)
+
+
+def face_tab_enabled(p):
+    """Section 52 step D: does ADetailer run a face / person tab in this generation? Reads ADetailer's
+    script args from p.script_args[args_from:args_to] the way ADetailer's is_ad_enabled does
+    (scripts/!adetailer.py line 179, ADetailer-Neo scripts/adetailer.py line 145): the first arg is the
+    Enable flag when it is a bool, every dict is one tab; a tab counts when its "ad_tab_enable" is not
+    False and its "ad_model" (default "None") is a face / person model (routed_model).
+    True / False; False also when ADetailer is not found in p.scripts or is disabled; None when its
+    args cannot be read. Never raises."""
+    try:
+        found = find_scripts([getattr(p, "scripts", None)])
+        if not found:
+            return False
+        script = found[0]
+        start, end = script.args_from, script.args_to
+        if any(isinstance(x, bool) or not isinstance(x, int) for x in (start, end)):
+            return None
+        all_args = p.script_args
+        if not isinstance(all_args, (list, tuple)) or not (0 <= start <= end <= len(all_args)):
+            return None
+        args = list(all_args[start:end])
+        tabs = [a for a in args if isinstance(a, dict)]
+        if not tabs:
+            return None
+        if isinstance(args[0], bool) and not args[0]:
+            return False
+        return any(t.get("ad_tab_enable", True) is not False and t.get("ad_model", "None") != "None"
+                   and routed_model(types.SimpleNamespace(ad_model=t.get("ad_model"))) for t in tabs)
+    except Exception:
+        return None
 
 
 def region_plan_for(p, ad_args=None):

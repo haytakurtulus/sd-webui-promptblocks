@@ -32,7 +32,9 @@ BACKGROUNDS = {"None": None, "First Line": region_rules.FIRST, "Last Line": regi
 # settings: dict or None. reason: why there are no regions (None when settings is set, or Couple is not
 # installed). warn: True when the reason is a problem worth one console line (unreadable / unexpected
 # arguments); False for normal states (Couple disabled, not Basic, Tile mode), which go to debug output.
-Reading = namedtuple("Reading", "settings reason warn")
+# mode (section 52 step D): Couple's mode ("Basic" / "Advanced" / "Mask") when Couple is enabled for this
+# generation outside Tile mode and the mode is known; None otherwise.
+Reading = namedtuple("Reading", "settings reason warn mode", defaults=(None,))
 NOT_INSTALLED = Reading(None, None, False)
 
 
@@ -82,7 +84,8 @@ def parse_args(args):
         if use_tile:
             return Reading(None, "Forge Couple Tile mode (no PromptBlocks regions)", False)
         if mode != BASIC:
-            return Reading(None, f"Forge Couple {mode} mode (PromptBlocks regions: Basic mode only)", False)
+            return Reading(None, f"Forge Couple {mode} mode (PromptBlocks regions: Basic mode only)", False,
+                           mode)
         if not isinstance(separator, str):
             return Reading(None, f"unexpected Forge Couple separator {separator!r}", True)
         if direction not in DIRECTIONS:
@@ -95,7 +98,7 @@ def parse_args(args):
             "direction": DIRECTIONS[direction],
             "mode": "basic",
             "hires": not disable_hr,
-        }, None, False)
+        }, None, False, mode)
     except Exception as e:
         return Reading(None, f"Forge Couple arguments not readable ({type(e).__name__}: {e})", True)
 
@@ -140,6 +143,108 @@ def read(p):
         return parse_args(list(all_args[start:end]))
     except Exception as e:
         return Reading(None, f"Forge Couple arguments not readable ({type(e).__name__}: {e})", True)
+
+
+# ---- console warnings (section 52 step D) ----
+# ASCII, without the "[PromptBlocks] " prefix (the caller adds it). Each distinct text is printed at most
+# once per Forge session (generate.warn_once).
+
+# ADetailer's setting "Sort bounding boxes by" (shared.opts key "ad_bbox_sortby", choices BBOX_SORTBY in
+# ADetailer adetailer/args.py line 266 / ADetailer-Neo lib_adetailer/args.py line 283; registered with
+# default "None" in scripts/!adetailer.py line 1015 / scripts/adetailer.py line 891; read per detection with
+# opts.data.get("ad_bbox_sortby", "None") in sort_bboxes, scripts/!adetailer.py line 603 /
+# scripts/adetailer.py line 517).
+AD_SORT_OPTION = "ad_bbox_sortby"
+AD_SORT_DEFAULT = "None"
+AD_SORT_LEFT_TO_RIGHT = "Position (left to right)"
+
+WARN_MODE = ("Forge Couple {mode} mode: PromptBlocks regions only work in Basic mode;"
+             " blocks are picked for the whole prompt.")
+WARN_VERTICAL = ("Basic Vertical: per-face ADetailer routing needs Horizontal;"
+                 " ADetailer texts go to every face.")
+WARN_SORT = ("ADetailer 'Sort bounding boxes by' is '{value}': faces may get the wrong character's"
+             " ADetailer text. Fix: Settings -> ADetailer -> Sort bounding boxes by -> "
+             + AD_SORT_LEFT_TO_RIGHT + ".")
+WARN_BATCH = ("Forge Couple uses only the first prompt of a batch for its regions;"
+              " images 2+ may not match their lines.")
+WARN_SEPARATOR = "Forge Couple: a block text contains the Couple separator; regions may shift."
+
+
+def _ascii(value):
+    return str(value).encode("ascii", "backslashreplace").decode("ascii")
+
+
+def regions_used(settings, templates):
+    """True when Couple Basic `settings` apply and at least one template prompt contains the separator
+    (expand_regions really split it into regions)."""
+    if not settings:
+        return False
+    sep = settings.get("separator")
+    return isinstance(sep, str) and bool(sep) and any(isinstance(t, str) and sep in t for t in templates or ())
+
+
+def batch_differs(expanded, batch_size):
+    """True when some batch (consecutive slices of `batch_size` prompts) holds prompts that differ from the
+    batch's first one: Forge Couple builds the regions of the whole batch from that first prompt
+    (after_extra_networks_activate: kwargs["prompts"][0], prompts = p.prompts of the batch). An unreadable
+    or < 2 batch size -> False."""
+    if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size < 2:
+        return False
+    expanded = list(expanded or ())
+    for start in range(0, len(expanded), batch_size):
+        chunk = expanded[start:start + batch_size]
+        if any(x != chunk[0] for x in chunk[1:]):
+            return True
+    return False
+
+
+def pieces_changed(separator, templates, expanded):
+    """True when an expanded prompt splits into a different number of separator pieces than its template
+    (a block text contains the separator)."""
+    for tpl, exp in zip(templates or (), expanded or ()):
+        if isinstance(tpl, str) and isinstance(exp, str) and \
+                len(tpl.split(separator)) != len(exp.split(separator)):
+            return True
+    return False
+
+
+def warnings(reading, templates=(), expanded=(), batch_size=None, ad_text=False, face_tab=None,
+             routed=False, sort_by=None):
+    """Console warning texts for one generation (section 52 step D), in a fixed order. `reading`: this
+    generation's Reading, or None when the "Forge Couple integration" setting is off (-> []). Couple not
+    installed / disabled / Tile mode / arguments not readable -> [].
+    - Advanced / Mask mode: WARN_MODE (nothing else).
+    - Basic mode, only when regions are used (regions_used):
+      WARN_VERTICAL when the direction is vertical, `ad_text` (ADetailer integration and "Add ADetailer
+      text" on) and `face_tab` is not False (True = an enabled ADetailer tab with a face / person model,
+      None = not known);
+      WARN_SORT when `routed` (step C plans stored) and `sort_by` (ADetailer's ad_bbox_sortby value; None =
+      not readable -> no warning) is not "Position (left to right)";
+      WARN_BATCH when batch_differs(expanded, batch_size);
+      WARN_SEPARATOR when pieces_changed(separator, templates, expanded).
+    Never raises."""
+    try:
+        if reading is None:
+            return []
+        if reading.settings is None:
+            if reading.mode in MODES and reading.mode != BASIC:
+                return [WARN_MODE.format(mode=reading.mode)]
+            return []
+        settings = reading.settings
+        if not regions_used(settings, templates):
+            return []
+        result = []
+        if settings.get("direction") == DIRECTIONS["Vertical"] and ad_text and face_tab is not False:
+            result.append(WARN_VERTICAL)
+        if routed and sort_by is not None and sort_by != AD_SORT_LEFT_TO_RIGHT:
+            result.append(WARN_SORT.format(value=_ascii(sort_by)))
+        if batch_differs(expanded, batch_size):
+            result.append(WARN_BATCH)
+        if pieces_changed(settings["separator"], templates, expanded):
+            result.append(WARN_SEPARATOR)
+        return result
+    except Exception:
+        return []
 
 
 def infotext(settings):

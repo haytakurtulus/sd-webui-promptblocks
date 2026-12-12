@@ -294,7 +294,11 @@ def test_one_console_line_only_for_problems():
     _, logs, _ = run(FakeP(installed=False))
     assert logs == []
     _, logs, debugs = run(FakeP(cargs=couple_args(mode="Advanced")))
-    assert logs == [] and any("Advanced" in str(d) for d in debugs)
+    # Section 52 step D: Advanced mode now gives its one (once per session) warning line.
+    assert logs == ["[PromptBlocks] " + couple.WARN_MODE.format(mode="Advanced")]
+    assert any("Advanced" in str(d) for d in debugs)
+    _, logs, _ = run(FakeP(cargs=couple_args(mode="Advanced")))
+    assert logs == []
     _, logs, _ = run(FakeP(cargs=couple_args(background="??")))
     assert len(logs) == 1 and "Forge Couple integration off" in logs[0] and logs[0].isascii()
     _, logs, _ = run(FakeP(cargs=couple_args(background="??")), couple_enabled=False)

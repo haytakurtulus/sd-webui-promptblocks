@@ -240,11 +240,12 @@ def _once(fn):
     return wrapper
 
 
-def couple_regions(p, enabled, log=print, debug=_noop):
-    """Section 52 step B: the region settings of Forge Couple for this generation (couple.parse_args
-    shape) or None. None without a console line when the setting is off or Couple is not installed; a
-    problem with Couple's arguments gives one console line (process() runs once per generation), normal
-    states (Couple disabled, not Basic, Tile mode) go to the debug output only. Never raises."""
+def couple_reading(p, enabled, log=print, debug=_noop):
+    """Section 52 step B: Forge Couple's couple.Reading for this generation (its `settings` = the region
+    settings in couple.parse_args shape, or None), or None when the setting is off. No console line when
+    Couple is not installed; a problem with Couple's arguments gives one console line (process() runs once
+    per generation), normal states (Couple disabled, not Basic, Tile mode) go to the debug output only.
+    Never raises."""
     if not enabled:
         return None
     try:
@@ -258,11 +259,38 @@ def couple_regions(p, enabled, log=print, debug=_noop):
             debug("forge couple   =", reading.reason)
     if reading.settings is not None:
         debug("forge couple   =", reading.settings)
-    return reading.settings
+    return reading
+
+
+def warn_once(lines, log=print, debug=_noop):
+    """Section 52 step D: print each warning text with the "[PromptBlocks] " prefix, but each distinct text
+    at most once per Forge session (state.warned); the debug output gets every one, every time."""
+    for line in lines:
+        debug("warning        =", line)
+        if line in state.warned:
+            continue
+        state.warned.add(line)
+        log("[PromptBlocks] " + line)
+
+
+def couple_warnings(p, reading, templates, expanded, ad_text, routed, sort_by):
+    """couple.warnings() for this generation; reads p.batch_size and (only for Basic Vertical with
+    `ad_text`) ADetailer's face / person tabs from `p`. Never raises."""
+    try:
+        if reading is None:
+            return []
+        settings = reading.settings or {}
+        face_tab = None
+        if ad_text and settings.get("direction") == couple.DIRECTIONS["Vertical"]:
+            face_tab = adetailer.face_tab_enabled(p)
+        return couple.warnings(reading, templates, expanded, getattr(p, "batch_size", None), ad_text=ad_text,
+                               face_tab=face_tab, routed=routed, sort_by=sort_by)
+    except Exception:
+        return []
 
 
 def process(p, tab, args, load_blocks, hook_ready, log=print, debug=_noop, adetailer_enabled=True,
-            couple_enabled=False):
+            couple_enabled=False, adetailer_sort=None):
     """Expand all prompt lists of `p` (see CLAUDE.md "Architecture"). `args` = the Script args
     (block seed, add ADetailer text). `load_blocks()` returns the blocks dict; `hook_ready()` installs
     the ADetailer hook and returns whether it is active.
@@ -272,6 +300,9 @@ def process(p, tab, args, load_blocks, hook_ready, log=print, debug=_noop, adeta
     and the hires positive prompts (always, even when Couple's Compatibility switches Couple off for the
     hires pass, so hires picks match the main pass) are expanded region by region
     (regions.expand_regions), with the same per-image seeds.
+    Section 52 step D: with `couple_enabled` and Couple enabled for this generation, couple.warnings()
+    lines go to the console, each distinct text once per session (warn_once). `adetailer_sort` = ADetailer's
+    "Sort bounding boxes by" value (shared.opts "ad_bbox_sortby", read by the caller; None = unknown).
     Section 52 step C: with regions, Couple direction Horizontal and the ADetailer integration on, the
     images whose prompt really had regions get an ad_regions.ImagePlan on `p` (store_region_plans): the
     hook routes each region's ADetailer text to its own [SEP] part and builds automatic per-face prompts
@@ -320,7 +351,8 @@ def process(p, tab, args, load_blocks, hook_ready, log=print, debug=_noop, adeta
     base_seed, img_seeds = seeds.block_seeds(block_seed, len(p.all_prompts))
     debug("block seed     =", block_seed, "-> base", base_seed)
 
-    region_settings = couple_regions(p, couple_enabled, log, debug)
+    reading = couple_reading(p, couple_enabled, log, debug)
+    region_settings = reading.settings if reading is not None else None
     regions = None
     if region_settings is not None:
         regions = {"separator": region_settings["separator"], "background": region_settings["background"]}
@@ -365,6 +397,9 @@ def process(p, tab, args, load_blocks, hook_ready, log=print, debug=_noop, adeta
              and region_settings.get("direction") == couple.DIRECTIONS["Horizontal"])
     plans = store_region_plans(p, route, blocks, original_pos, new_pos, img_uses, img_seeds, regions,
                                keep_loras, hook_ready, log, debug)
+    # Section 52 step D: Couple / ADetailer combinations that do not work as the user may expect.
+    warn_once(couple_warnings(p, reading, original_pos, new_pos, add_adetailer, bool(plans), adetailer_sort),
+              log, debug)
     # Sections 33 F / 34 B: what the hook really appended to ADetailer's prompts, per image (information
     # only, not pasted). Images the hook did not touch (ADetailer Enable off, tab off) get no key.
     applied = getattr(p, adetailer.APPLIED_ATTR, None)

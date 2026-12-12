@@ -13,8 +13,8 @@ EXT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if EXT_ROOT not in sys.path:
     sys.path.insert(0, EXT_ROOT)
 
-from pb_core import (adetailer, api, bans, chance, create, generate, lora_draft, lora_inbox, lora_info, parser, picks,
-                     state, storage, subrows, ui)
+from pb_core import (adetailer, api, bans, chance, couple, create, generate, lora_draft, lora_inbox, lora_info,
+                     parser, picks, state, storage, subrows, ui)
 
 DEBUG_OPTION = "promptblocks_debug"
 # Section 52 step B: integrations, switchable in Settings -> PromptBlocks.
@@ -44,6 +44,15 @@ def option(name, default):
 def console(line):
     # Console output must stay ASCII (Windows console encoding).
     print(str(line).encode("ascii", "backslashreplace").decode("ascii"))
+
+
+def adetailer_sort():
+    # Section 52 step D: ADetailer's "Sort bounding boxes by", read like ADetailer itself does
+    # (opts.data.get("ad_bbox_sortby", "None"), adetailer scripts/!adetailer.py line 603). None = not readable.
+    try:
+        return shared.opts.data.get(couple.AD_SORT_OPTION, couple.AD_SORT_DEFAULT)
+    except Exception:
+        return None
 
 
 def adetailer_runners(p):
@@ -123,11 +132,13 @@ class PromptBlocksScript(scripts.Script):
         # pb_core.generate holds the whole step (testable); it skips a p it already handled (section 33 A).
         # Section 52 step B: ADetailer integration off -> hook_ready is never called (no hook installed);
         # Forge Couple integration on -> Couple's Basic-mode lines become regions.
+        # Section 52 step D: Couple warnings once per session (ADetailer's sort setting passed in as a value).
         generate.process(p, tab, args, storage.load_blocks,
                          hook_ready=lambda: adetailer.install_all(adetailer_runners(p), warn=console),
                          log=console, debug=debug,
                          adetailer_enabled=option(ADETAILER_OPTION, True),
-                         couple_enabled=option(COUPLE_OPTION, False))
+                         couple_enabled=option(COUPLE_OPTION, False),
+                         adetailer_sort=adetailer_sort())
 
     def postprocess_image(self, p, pp, *args):
         state.last_image = pp.image.copy()

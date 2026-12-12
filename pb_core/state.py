@@ -11,3 +11,6 @@ last_picks = {"txt2img": [], "img2img": []}
 # (design notes 23b: lets "Pin last picks" tell "not generated yet" from "no random picks").
 last_generated = {"txt2img": False, "img2img": False}
  
+# Section 52 step D: console warning texts already printed in this Forge session (each at most once).
+# Tests reset it with monkeypatch.setattr(state, "warned", set()).
+warned = set()
