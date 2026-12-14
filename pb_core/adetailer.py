@@ -167,7 +167,7 @@ def category_picks(uses):
 
 
 def resolve_text(text, blocks, seed, forced, bans=None, ban_events=None, *, block, tab, region=None,
-                 occupied=None):
+                 occupied=None, marker=None):
     """One ADetailer text with its tokens expanded (section 31a): %Category -> the block of that category
     the image's prompt used first (`forced`, engine.first_uses, section 54 O6), everything else drawn
     with the image's Block seed `seed` in the text's own key scope (expansion.ad_text: block `block`,
@@ -176,15 +176,17 @@ def resolve_text(text, blocks, seed, forced, bans=None, ban_events=None, *, bloc
     reached, so no ADetailer text is added recursively. May raise parser.BlockCycleError.
     Section 38 step 4: `bans` ({banner: tokens}, the image's ban set) is active from the start, so banned
     ~b / ~b.sub / ~b*slot / %C tokens are silenced (separators cleaned) and a banned forced pick silences
-    its %C token; bans of blocks reached by the text itself apply as in the main prompt. No bans at all
+    its %C token; bans of blocks reached by the text itself apply as in the main prompt. `marker`: the
+    region marker setting (expansion.ad_text; written as a new line in block texts). No bans at all
     -> exactly the plain expansion. `ban_events`: as in parser.expand.
     Section 43: a %Category?NN token rolls when it is reached (no roll for a forced category), inserts its
     pick or nothing and never occupies a slot."""
     return expansion.ad_text(text, blocks, seed, block=block, tab=tab, region=region, forced=forced,
-                             occupied=occupied, bans=bans, ban_events=ban_events)
+                             occupied=occupied, bans=bans, ban_events=ban_events, marker=marker)
 
 
-def image_additions(blocks, uses, seed, errors=None, ban_events=None, forced=None, occupied=None, region=None):
+def image_additions(blocks, uses, seed, errors=None, ban_events=None, forced=None, occupied=None, region=None,
+                    marker=None):
     """Additions of one image: a list of TABS lists, tab k = [(block name, resolved text), ...] for every
     block in `uses` (order of first use, each once) whose tab-k ADetailer text is non-empty and resolves
     to a non-empty text. `seed` is the image's block seed. A text whose expansion raises
@@ -197,7 +199,7 @@ def image_additions(blocks, uses, seed, errors=None, ban_events=None, forced=Non
     uses) (section 54 O6: first use per category in text order, via %Cat or ~block). ad_regions passes its
     own (a region's own uses before the common line's, review fix for section 52).
     `occupied`: the image's (or region's) positive occupied map, None = none. `region`: Couple region
-    index k for the key scope (None = not routed)."""
+    index k for the key scope (None = not routed). `marker`: the region marker setting (resolve_text)."""
     if forced is None:
         forced = engine.first_uses(blocks, uses)
     image_bans = ban_rules.used_bans(blocks, uses)
@@ -212,7 +214,7 @@ def image_additions(blocks, uses, seed, errors=None, ban_events=None, forced=Non
         for k, raw in texts:
             try:
                 text = resolve_text(raw, blocks, seed, forced, image_bans, ban_events, block=name, tab=k,
-                                    region=region, occupied=occupied)
+                                    region=region, occupied=occupied, marker=marker)
             except parser.BlockCycleError as e:
                 if errors is not None:
                     errors.append(f"{parser.BLOCK_SYMBOL}{name} ADetailer {tab_label(k)}: {e}")
@@ -222,12 +224,13 @@ def image_additions(blocks, uses, seed, errors=None, ban_events=None, forced=Non
     return result
 
 
-def all_additions(blocks, uses_per_image, seeds, errors=None, occupied=None):
+def all_additions(blocks, uses_per_image, seeds, errors=None, occupied=None, marker=None):
     """image_additions for every image (index-aligned lists of uses and block seeds; each image with its
     own ban set, section 38 step 4), or None when no image has any addition (nothing to store on `p`).
-    `occupied`: None or a list of per-image occupied maps (index-aligned; missing / None = none)."""
+    `occupied`: None or a list of per-image occupied maps (index-aligned; missing / None = none).
+    `marker`: the region marker setting (resolve_text)."""
     occ = list(occupied) if occupied is not None else []
-    table = [image_additions(blocks, u, s, errors, occupied=occ[i] if i < len(occ) else None)
+    table = [image_additions(blocks, u, s, errors, occupied=occ[i] if i < len(occ) else None, marker=marker)
              for i, (u, s) in enumerate(zip(uses_per_image, seeds))]
     return table if any(any(tab) for tab in table) else None
 

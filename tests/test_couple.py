@@ -1,11 +1,10 @@
 """Section 52 step B: Settings (Forge Couple / ADetailer integration) and reading Forge Couple's args
 (pb_core/couple.py, generate.process(adetailer_enabled=, couple_enabled=))."""
 import copy
-import random
 
 import pytest
 
-from pb_core import adetailer, couple, generate, regions, state, storage
+from pb_core import adetailer, couple, expansion, generate, state, storage
 
 BLOCKS = {
     "Alice": {"category": "PChar", "text": "alice", "lora": "<lora:alice:0.8>",
@@ -86,8 +85,9 @@ def snapshot(p):
 
 
 def expected_regions(prompt, seeds, background=None, separator="\n"):
-    return [regions.expand_regions(prompt, BLOCKS, random.Random(s), separator=separator, background=background)
-            for s in seeds]
+    # Section 54 step 3c: Generate's Couple path is engine v2 lines (expansion.expand_positive(couple=...)).
+    couple_settings = {"separator": separator, "background": background}
+    return [expansion.expand_positive(prompt, BLOCKS, s, couple=couple_settings).text for s in seeds]
 
 
 # ------------------------------------------------------------------------------------- separator rule
@@ -224,11 +224,23 @@ def test_regions_used_for_positive_and_negatives_unchanged():
 
 
 def test_hires_uses_regions_when_couple_active_in_hires():
-    p = FakeP(cargs=couple_args(disable_hr=False, background="First Line"))
+    # Section 54.6 (step 3c): with a background line Couple needs 3 lines, so the background line is added
+    # here (the 2-line PROMPT is below Couple's own threshold, see the next test).
+    prompt = "best\n" + PROMPT
+    p = FakeP(prompt=prompt, cargs=couple_args(disable_hr=False, background="First Line"))
     run(p)
-    assert p.all_prompts == expected_regions(PROMPT, [7, 8, 9], background="first")
+    assert p.all_prompts == expected_regions(prompt, [7, 8, 9], background="first")
     assert p.all_hr_prompts == p.all_prompts  # same seeds -> hires picks match the main pass
     assert p.extra_generation_params[generate.REGIONS_INFOTEXT_KEY] == "basic horizontal, background first"
+
+
+def test_fewer_lines_than_couple_needs_is_one_scope():
+    # Forge Couple switches itself off with fewer than 3 lines (2 without a background line), design notes
+    # 54.6: PromptBlocks mirrors it -> one scope, no regions key.
+    p = FakeP(cargs=couple_args(background="First Line"))
+    run(p)
+    assert p.all_prompts == [expansion.expand_positive(PROMPT, BLOCKS, s).text for s in (7, 8, 9)]
+    assert generate.REGIONS_INFOTEXT_KEY not in p.extra_generation_params
 
 
 @pytest.mark.parametrize("disable_hr", [True, False])
@@ -251,7 +263,7 @@ def test_custom_separator():
     assert "BELLA_DRESS" in p.all_prompts[0]
 
 
-def test_regions_key_only_with_a_separator_in_the_prompt():
+def test_regions_key_only_with_regions():
     p = FakeP(prompt="~Alice, %PEmo", hr=False)
     run(p)
     assert generate.REGIONS_INFOTEXT_KEY not in p.extra_generation_params

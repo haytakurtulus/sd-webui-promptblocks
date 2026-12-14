@@ -1,7 +1,8 @@
 """ADetailer [SEP] routing for Forge Couple regions (design notes section 52, step C).
 
-Pure Python, no WebUI imports. Applies only when the image's prompt was expanded region by region
-(regions.expand_regions, Couple Basic mode), Couple's direction is Horizontal and the ADetailer integration
+Pure Python, no WebUI imports. Applies only when the image's prompt has Forge Couple region lines (the
+final structure of engine.expand_lines, kind "regions", design notes 54.6 / 54.11 step 3c: lines may come
+from the template or from inside blocks), Couple's direction is Horizontal and the ADetailer integration
 setting is on; generate.process() decides that and stores one ImagePlan per such image on `p`
 (adetailer.REGIONS_ATTR, {job-wide image index: ImagePlan}). The ADetailer hook (adetailer.py) only calls
 ImagePlan.route(); it does not import this module.
@@ -15,14 +16,13 @@ has the same code in scripts/adetailer.py):
   than faces the LAST part is reused for every further face.
 - _postprocess_image_inner (line 867): a part that is only "[SKIP]" skips that face.
 
-Region k = index among the NON-common lines, left to right (the "region" key regions.expand_regions puts on
-block uses; None = the common / background line). With Horizontal tiles and ADetailer's "Position (left to
-right)" sort, part k is the k-th face from the left.
+Region k = index among the NON-common lines, left to right (the structure line's "region" value, also the
+"region" key on its records; None = the background line). With Horizontal tiles and ADetailer's "Position
+(left to right)" sort, part k is the k-th face from the left.
 """
 import re
 
-from . import adetailer, engine
-from . import regions as region_rules
+from . import adetailer
 from .lora import split_lora_tags, strip_lora_tags
 
 SEP = "[SEP]"
@@ -91,20 +91,6 @@ def face_text(common, region):
     return adetailer.JOINER.join(pieces)
 
 
-def region_uses(uses, k):
-    """The block uses of the common region and region k (in their recorded order)."""
-    return [u for u in uses or [] if isinstance(u, dict) and u.get(region_rules.REGION_KEY) in (None, k)]
-
-
-def region_forced(blocks, uses, k):
-    """{category: block} of the forced %Category picks for region k's ADetailer texts: the first use per
-    category (engine.first_uses, section 54 O6: via %Category or ~block, at any depth) over region k's
-    own uses first, then the common region's, whatever line the background is (review fix, section 52)."""
-    own = [u for u in uses or [] if isinstance(u, dict) and u.get(region_rules.REGION_KEY) == k]
-    common = [u for u in uses or [] if isinstance(u, dict) and u.get(region_rules.REGION_KEY) is None]
-    return engine.first_uses(blocks, own, common)
-
-
 class ImagePlan:
     """One image's routing data. `bases`: the automatic prompt base per region (face_text). `additions`:
     per ADetailer tab (adetailer.TABS) a list with one [(block name, text)] list per region. `main`: the
@@ -157,46 +143,76 @@ class ImagePlan:
         return result, (adetailer.PartAdditions(applied) if any(applied) else None)
 
 
-def image_plan(blocks, template, expanded, uses, seed, *, separator, background, with_additions=True,
-               keep_loras=True, errors=None):
-    """ImagePlan of one image, or None when the template has no region separator (expand_regions then
-    did a plain expansion), there is no non-common region, or the expanded prompt does not split into
-    the same number of lines as the template (a block text containing the separator; no routing then).
-    `uses`: the image's block uses with "region" keys; `seed`: its block seed (region k's ADetailer texts
-    are resolved with it in their own key scope ad/r{k}/{block}/tab{t}, section 54: two faces with the same
-    text draw independently; forced %Category picks: region_forced; no inherited occupied slots until
-    section 54 step 3c); `with_additions` False ->
-    no block ADetailer texts (only the automatic prompts). `keep_loras` False ("Keep main LoRAs in
-    ADetailer" off) -> the automatic parts get the LoRA tags of `expanded` (in order, no duplicates), as
-    ADetailer's own empty-prompt fallback would have them. `errors`: as adetailer.image_additions."""
-    if not isinstance(template, str) or not isinstance(expanded, str) or separator not in template:
+REGIONS = "regions"
+BACKGROUND_ROLE = "bg"
+
+
+def plan_lines(structure):
+    """(background line or None, [region lines in text order]) of an engine.expand_lines structure, or
+    None when it has no Couple regions (None / not kind "regions" / no line other than the background)."""
+    if not isinstance(structure, dict) or structure.get("kind") != REGIONS:
         return None
-    n_lines = len(template.split(separator))
-    lines = expanded.split(separator)
-    if len(lines) != n_lines:
-        return None
-    common = region_rules.common_index(n_lines, background)
-    others = [i for i in range(n_lines) if i != common]
+    lines = [line for line in structure.get("lines") or () if isinstance(line, dict)]
+    bg = next((line for line in lines if line.get("role") == BACKGROUND_ROLE), None)
+    others = [line for line in lines if line is not bg]
     if not others:
         return None
-    common_text = lines[common] if common is not None else None
-    bases = [face_text(common_text, lines[i]) for i in others]
-    per_region = [adetailer.image_additions(blocks, region_uses(uses, k), seed, errors,
-                                            forced=region_forced(blocks, uses, k), occupied=None, region=k)
-                  if with_additions
-                  else [[] for _ in range(adetailer.TABS)] for k in range(len(others))]
+    return bg, others
+
+
+def line_uses(line, bg):
+    """The block uses of region line `line` and the background line `bg` (None = none), in text order of
+    the final prompt (the background line's first when it comes first)."""
+    own = list(line.get("uses") or [])
+    if bg is None:
+        return own
+    common = list(bg.get("uses") or [])
+    return common + own if bg.get("index", 0) < line.get("index", 0) else own + common
+
+
+def image_plan(blocks, structure, expanded, seed, *, with_additions=True, keep_loras=True, errors=None,
+               marker=None):
+    """ImagePlan of one image from its final line structure (engine.expand_lines, picks.expand_one), or
+    None when it has no Couple regions (plan_lines). One part per region line, in text order:
+    - base: face_text(background line text, own line text);
+    - additions: the block ADetailer texts of the line's and the background line's uses (line_uses),
+      each resolved in its own key scope ad/r{k}/{block}/tab{t} with the image's Block seed `seed`
+      (expansion.ad_text), forced %Category picks = the line's "forced" (own line first, then the
+      background's), occupied slots = the line's "occupied" (own + background), bans = the bans of those
+      uses (bans.used_bans, inside adetailer.image_additions).
+    `with_additions` False -> no block ADetailer texts (only the automatic prompts). `keep_loras` False
+    ("Keep main LoRAs in ADetailer" off) -> the automatic parts get the LoRA tags of `expanded` (in order,
+    no duplicates), as ADetailer's own empty-prompt fallback would have them. `errors`: as
+    adetailer.image_additions. `marker`: the region marker setting (written as a new line in block texts
+    reached from ADetailer texts, expansion.ad_text)."""
+    found = plan_lines(structure)
+    if found is None or not isinstance(expanded, str):
+        return None
+    bg, others = found
+    bg_text = bg.get("text") if bg is not None else None
+    bases = [face_text(bg_text, line.get("text")) for line in others]
+    per_region = []
+    for k, line in enumerate(others):
+        if not with_additions:
+            per_region.append([[] for _ in range(adetailer.TABS)])
+            continue
+        region = line.get("region")
+        per_region.append(adetailer.image_additions(
+            blocks, line_uses(line, bg), seed, errors, forced=line.get("forced"),
+            occupied=line.get("occupied"), region=region if isinstance(region, int) else k, marker=marker))
     additions = [[per_region[k][t] for k in range(len(others))] for t in range(adetailer.TABS)]
     loras = [] if keep_loras else split_lora_tags(expanded)[1]
     return ImagePlan(bases, additions, expanded, loras)
 
 
-def build_plans(blocks, templates, expanded, uses_per_image, seeds, *, separator, background,
-                with_additions=True, keep_loras=True, errors=None):
-    """{job-wide image index: ImagePlan} for every image that has one (image_plan); {} when none."""
+def build_plans(blocks, structures, expanded, seeds, *, with_additions=True, keep_loras=True, errors=None,
+                marker=None):
+    """{job-wide image index: ImagePlan} for every image that has one (image_plan over the index-aligned
+    lists of structures, expanded prompts and Block seeds); {} when none."""
     result = {}
-    for i, (tpl, exp, uses, seed) in enumerate(zip(templates, expanded, uses_per_image, seeds)):
-        plan = image_plan(blocks, tpl, exp, uses, seed, separator=separator, background=background,
-                          with_additions=with_additions, keep_loras=keep_loras, errors=errors)
+    for i, (structure, exp, seed) in enumerate(zip(structures, expanded, seeds)):
+        plan = image_plan(blocks, structure, exp, seed, with_additions=with_additions, keep_loras=keep_loras,
+                          errors=errors, marker=marker)
         if plan is not None:
             result[i] = plan
     return result

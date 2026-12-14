@@ -10,30 +10,32 @@ errors, and there are no ADetailer ban lines or ADetailer-only unknown / all_ina
 - "Forge Couple integration" setting off -> the same body, plus "notes" when Couple's Enable is on
   (NOTE_INTEGRATION_OFF) and when its separator box holds the "/n" typo (NOTE_SEPARATOR).
 - setting on -> Couple's values go through couple.parse_args() (the generation's validation: Basic mode
-  only, Tile mode / Advanced / Mask -> no regions). When the prompt really splits into regions
-  (couple.regions_used), it is expanded with regions.expand_regions() like at Generate and the body gets
-  "regions" ([{"label", "text"}], the expanded pieces as Forge Couple splits them: the common line is
-  "Background", the others "Region 1..n" in text order), "region_slots" ([{"label", "slots"}], the slots
-  occupied per region, only regions that have some; present whenever "regions" is, possibly []; the
-  prompt-wide "occupied_slots" stays, the JS shows "region_slots" instead) and, for Basic Horizontal with
-  the ADetailer
-  integration and "Add ADetailer text" on, "ad_parts" ([{"label": "ADetailer face k", "text"}], what
-  ADetailer's 1st tab gets per face, from ad_regions.image_plan() / ImagePlan.route() as the hook does;
-  the 1st tab's "every face" entry of "adetailer" is then dropped).
-  couple.warnings() texts (Vertical, sort order, Advanced / Mask, separator inside a block) go to "notes".
+  only, Tile mode / Advanced / Mask -> no regions). In Basic mode the prompt is expanded as Couple lines
+  (engine.expand_lines, like at Generate); when its final structure has regions (kind "regions": lines
+  from the template or from inside blocks, design notes 54.6) the body gets "regions" ([{"label",
+  "text"}], one per final line, text = the structure line's text (stripped, 54.11 R7): the background
+  line is "Background", the others "Region 1..n" in text order), "region_slots" ([{"label", "slots"}],
+  the line's occupied slots (own + background line's, survivors at every depth), only lines that have
+  some; present whenever "regions" is, possibly []; the prompt-wide "occupied_slots" stays, the JS shows
+  "region_slots" instead) and, for Basic Horizontal with the ADetailer integration and "Add ADetailer
+  text" on, "ad_parts" ([{"label": "ADetailer face k", "text"}], what ADetailer's 1st tab gets per face,
+  from ad_regions.image_plan() / ImagePlan.route() as the hook does; the 1st tab's "every face" entry of
+  "adetailer" is then dropped).
+  couple.warnings() texts (Vertical, sort order, Advanced / Mask, batch, Common Prompts) go to "notes".
 Keys are added only when they have content, so a payload that changes nothing gives today's body.
 
-Section 54 step 3b: the prompt is expanded with picks.expand_one, the SAME call Generate makes for image
-0's positive prompt (engine v2 unless picks.uses_old_regions: the Couple-regions path, still the old
-engine until step 3c), and the ADetailer additions with the same arguments as at Generate (forced first
-uses, the occupied map), so the same seed gives the same text and records. "occupied_slots" on the v2
-path is the survivors' occupied map (every depth, design notes 54.11 R7).
+Section 54 steps 3b / 3c: the prompt is expanded with picks.expand_one, the SAME call Generate makes for
+image 0's positive prompt (with the same Couple regions dict and region marker setting), and the
+ADetailer additions with the same arguments as at Generate (forced first uses, the occupied map; with
+regions the whole prompt for the "every face" tabs, 54.11 R2), so the same seed gives the same text and
+records. "occupied_slots" is the survivors' occupied map (every depth, design notes 54.11 R7; with
+regions the union of every line's).
 """
 import random
 import re
 import types
 
-from . import ad_regions, adetailer, bans, chance, couple, parser, picks, regions as region_rules, storage, subrows
+from . import ad_regions, adetailer, bans, chance, couple, parser, picks, storage, subrows
 
 BACKGROUND_LABEL = "Background"
 REGION_LABEL = "Region {n}"
@@ -155,65 +157,50 @@ def face_parts(plan, ad, main, keep_loras):
     return list(parts)
 
 
-def region_lines(text, separator, background):
-    """[{"label", "text"}] of the expanded `text` split the way Forge Couple splits it."""
-    pieces = text.split(separator)
-    common = region_rules.common_index(len(pieces), background)
-    result, k = [], 0
-    for i, piece in enumerate(pieces):
-        if i == common:
-            label = BACKGROUND_LABEL
-        else:
-            k += 1
-            label = REGION_LABEL.format(n=k)
-        result.append({"label": label, "text": piece})
-    return result
+def line_label(line):
+    """Preview label of an engine.expand_lines structure line: role "bg" -> "Background", "rN" ->
+    "Region N+1"."""
+    role = line.get("role")
+    if role == ad_regions.BACKGROUND_ROLE:
+        return BACKGROUND_LABEL
+    region = line.get("region")
+    if isinstance(region, int):
+        return REGION_LABEL.format(n=region + 1)
+    return REGION_LABEL.format(n=int(str(role)[1:]) + 1)
 
 
-def region_slots(prompt, blocks, separator, background, chance_events):
-    """[{"label", "slots"}] of the template `prompt`'s lines (labels as region_lines), each with the sorted
-    slots occupied in that region the way regions.expand_regions counts them: the line's explicit calls
-    (parser.occupied_slots) plus the slots its won %Category?NN picks take, and for every non-common line
-    also the common line's. Lines without an occupied slot are left out."""
-    lines = prompt.split(separator)
-    common = region_rules.common_index(len(lines), background)
-    others = [i for i in range(len(lines)) if i != common]
-    region = {i: k for k, i in enumerate(others)}  # line index -> region index ("region" key of the events)
-    events = {}
-    for e in chance_events or []:
-        events.setdefault(e.get(region_rules.REGION_KEY), []).append(e)
-    common_slots = set()
-    if common is not None:
-        common_slots = set(chance.occupied_slots(parser.occupied_slots(lines[common], blocks), events.get(None)))
+def region_lines(structure):
+    """[{"label", "text"}] of the final lines of a structure with regions (text = the line's text)."""
+    return [{"label": line_label(line), "text": line.get("text", "")} for line in structure["lines"]]
+
+
+def region_slots(structure):
+    """[{"label", "slots"}] of the final lines (labels as region_lines), each with the sorted slots of its
+    "occupied" map (own survivors at every depth + the background line's for region lines). Lines without
+    an occupied slot are left out."""
     result = []
-    for entry, (i, line) in zip(region_lines(prompt, separator, background), enumerate(lines)):
-        if i == common:
-            slots = common_slots
-        else:
-            own = chance.occupied_slots(parser.occupied_slots(line, blocks), events.get(region[i]))
-            slots = set(own) | common_slots
+    for line in structure["lines"]:
+        slots = sorted(slot for slot, who in (line.get("occupied") or {}).items() if who)
         if slots:
-            result.append({"label": entry["label"], "slots": sorted(slots)})
+            result.append({"label": line_label(line), "slots": slots})
     return result
 
 
-def occupied_slot_list(result, prompt, blocks):
-    """Sorted slot names for "occupied_slots" of an expand_one() result: the survivors' occupied map on the
-    v2 path (design notes 54.11 R7: nested occupiers count too); on the old Couple-regions path (no map)
-    the explicit calls of `prompt` plus the slots its won %Category?NN picks take, as before."""
-    if result.occupied is None:
-        return chance.occupied_slots(parser.occupied_slots(prompt, blocks), result.chance_events)
-    return sorted(slot for slot, who in result.occupied.items() if who)
+def occupied_slot_list(result):
+    """Sorted slot names for "occupied_slots" of an expand_one() result: the survivors' occupied map
+    (design notes 54.11 R7: nested occupiers count too; with Couple lines the union of every line's)."""
+    return sorted(slot for slot, who in (result.occupied or {}).items() if who)
 
 
 def preview_response(prompt, seed=None, *, load=None, couple_payload=None, ad_payload=None,
                      add_adetailer=None, keep_loras=None, couple_enabled=False, adetailer_enabled=True,
-                     ad_sort=None, new_seed=_random_seed):
+                     ad_sort=None, marker=None, new_seed=_random_seed):
     """Whole body of POST /promptblocks/preview (module docstring). `seed` None / < 0 -> new_seed().
     `load()` returns the blocks (default storage.load_blocks; an unreadable blocks.json -> {"error"}).
     `add_adetailer` / `keep_loras`: the accordion's two checkboxes (None = not sent = on); with the
     ADetailer integration setting off both count as off (as at Generate). `ad_sort`: ADetailer's "Sort
-    bounding boxes by" value (None = not known)."""
+    bounding boxes by" value (None = not known). `marker`: Settings -> PromptBlocks "Region marker in blocks"
+    (None / blank = unset), as at Generate."""
     from_field = seed is not None and seed >= 0
     seed = seed if from_field else new_seed()
     try:
@@ -224,11 +211,11 @@ def preview_response(prompt, seed=None, *, load=None, couple_payload=None, ad_pa
     reading, notes = couple_state(couple_payload, couple_enabled)
     settings = reading.settings if reading is not None else None
     regions = picks.regions_of(settings)
-    # The same condition as at Generate (picks.expand_recorded), so both pick the same path.
-    use_regions = picks.uses_old_regions(prompt, regions)
+    marker = marker if isinstance(marker, str) and marker.strip() else None
 
     try:
-        result = picks.expand_one(prompt, blocks, seed, regions)
+        # The same call as at Generate (generate.process -> picks.expand_recorded).
+        result = picks.expand_one(prompt, blocks, seed, regions, marker)
     except parser.BlockCycleError as e:
         return {"error": str(e)}
     text, trace, uses = result.text, result.trace, result.uses
@@ -242,7 +229,7 @@ def preview_response(prompt, seed=None, *, load=None, couple_payload=None, ad_pa
     ad_errors, ad_ban_events, additions = [], [], []
     if ad_text:
         additions = adetailer.image_additions(blocks, uses, seed, ad_errors, ban_events=ad_ban_events,
-                                              occupied=result.occupied)
+                                              occupied=result.occupied, marker=marker)
         unknown, all_inactive = adetailer.preview_warnings(additions, blocks, unknown, all_inactive)
     body = {
         "text": text,
@@ -251,7 +238,7 @@ def preview_response(prompt, seed=None, *, load=None, couple_payload=None, ad_pa
         "unknown": unknown,
         "all_inactive": all_inactive,
         "subs_picked": subrows.api_trace(trace),
-        "occupied_slots": occupied_slot_list(result, prompt, blocks),
+        "occupied_slots": occupied_slot_list(result),
         # Section 43: one line per depth-0 %Category?NN token of the example.
         "chance": chance.chance_lines(chance_events),
         "adetailer": {"tabs": adetailer.preview_entries(additions), "errors": ad_errors},
@@ -265,15 +252,15 @@ def preview_response(prompt, seed=None, *, load=None, couple_payload=None, ad_pa
     sync = adetailer_enabled and keep_loras is not False
     ad = ad_state(ad_payload)
     routed = False
-    if use_regions:
-        body["regions"] = region_lines(text, settings["separator"], settings["background"])
+    structure = result.structure
+    used = ad_regions.plan_lines(structure) is not None
+    if used:
+        body["regions"] = region_lines(structure)
         # Review fix (section 52): slots are per region, the prompt-wide "occupied_slots" would mislead.
-        body["region_slots"] = region_slots(prompt, blocks, settings["separator"], settings["background"],
-                                            chance_events)
+        body["region_slots"] = region_slots(structure)
         # "Add ADetailer text" off: the tabs are already empty (no additions were computed above).
         if ad_text and settings.get("direction") == couple.DIRECTIONS["Horizontal"]:
-            plan = ad_regions.image_plan(blocks, prompt, text, uses, seed, separator=settings["separator"],
-                                         background=settings["background"], keep_loras=sync, errors=[])
+            plan = ad_regions.image_plan(blocks, structure, text, seed, keep_loras=sync, errors=[], marker=marker)
             routed = plan is not None
             parts = face_parts(plan, ad, text, sync) if plan is not None else None
             if parts:
@@ -283,7 +270,8 @@ def preview_response(prompt, seed=None, *, load=None, couple_payload=None, ad_pa
                 body["adetailer"]["tabs"] = [t for t in body["adetailer"]["tabs"] if t.get("tab") != 1]
     if reading is not None:
         notes += couple.warnings(reading, [prompt], [text], None, ad_text=ad_text,
-                                 face_tab=face_tab(ad) if ad_text else None, routed=routed, sort_by=ad_sort)
+                                 face_tab=face_tab(ad) if ad_text else None, routed=routed, sort_by=ad_sort,
+                                 used=used)
     if notes:
         body["notes"] = notes
     return body

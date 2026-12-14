@@ -1,7 +1,6 @@
 """Section 53: the accordion preview (POST /promptblocks/preview, pb_core/preview.py) shows Forge Couple
 regions and per-face ADetailer texts; without the "couple" payload the body is the pre-section-53 one."""
 import json
-import random
 
 import pytest
 
@@ -249,9 +248,11 @@ def test_automatic_face_parts_for_empty_ad_prompt():
 def test_face_parts_same_as_the_hook():
     # The preview's parts equal what ImagePlan.route gives at Generate for the same image (+ LoRA sync).
     got = run(H_BG_FIRST, couple_payload=couple_payload(), ad_payload=ad_payload(""))
-    text, uses = generated(H_BG_FIRST)
     from pb_core import ad_regions
-    plan = ad_regions.image_plan(load()(), H_BG_FIRST, text, uses, SEED, separator="\n", background="first")
+    r = picks.expand_one(H_BG_FIRST, load()(), SEED, {"separator": "\n", "background": "first"})
+    text = r.text
+    assert text == generated(H_BG_FIRST)[0]
+    plan = ad_regions.image_plan(load()(), r.structure, text, SEED)
     want = adetailer.sync_loras(plan.route(0, "", [text])[0], text)
     assert [p["text"] for p in got["ad_parts"]] == want
     assert all(p["text"].endswith("<lora:alice:0.8>") for p in got["ad_parts"])
@@ -317,12 +318,17 @@ def test_sort_warning_when_routed():
     assert "notes" not in got
 
 
-def test_block_text_with_separator_note():
+def test_block_text_with_separator_is_regions():
+    # Section 54.6 / step 3c: a block text with a new line is structural; its lines are real regions
+    # (labels, slots and face parts from the final structure), no "separator inside a block" note any more.
     blocks = {**BLOCKS, "Two": {"category": "X", "text": "a\nb"}}
-    got = run("best\n~Two\n~Bella", blocks=blocks, couple_payload=couple_payload(), ad_payload=ad_payload())
-    assert couple.WARN_SEPARATOR in got["notes"]
-    assert len(got["regions"]) == 4  # as Couple will split the expanded prompt
-    assert "ad_parts" not in got     # no routing at Generate either (image_plan None)
+    got = run("best\n~Two\n~Bella", blocks=blocks, couple_payload=couple_payload(), ad_payload=ad_payload(),
+              keep_loras=False)
+    assert "notes" not in got
+    assert got["regions"] == [{"label": "Background", "text": "best"}, {"label": "Region 1", "text": "a"},
+                              {"label": "Region 2", "text": "b"},
+                              {"label": "Region 3", "text": "1girl, bella, red hair, red dress"}]
+    assert [p["text"] for p in got["ad_parts"]] == ["best, a", "best, b", "best, bella, red hair, red dress, green eyes"]
 
 
 def test_regions_deterministic():

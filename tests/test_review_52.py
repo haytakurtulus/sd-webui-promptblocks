@@ -7,11 +7,10 @@
 5. Forge Couple Common Prompts definition spanning the separator (couple.WARN_COMMON)."""
 import copy
 import json
-import random
 
 import pytest
 
-from pb_core import ad_regions, adetailer, couple, expansion, parser, picks, preview, regions, storage
+from pb_core import ad_regions, adetailer, bans, couple, expansion, picks, preview, storage
 
 
 @pytest.fixture(autouse=True)
@@ -50,26 +49,33 @@ def run(prompt, seed=7, blocks=BLOCKS, **kw):
     return preview.preview_response(prompt, seed, load=load(blocks), **kw)
 
 
+def expand(prompt, seed, blocks=BLOCKS, background="first"):
+    # Section 54 step 3c: Generate's Couple path (engine v2 lines).
+    return picks.expand_one(prompt, blocks, seed, {"separator": "\n", "background": background})
+
+
 def plan(prompt, seed, blocks=BLOCKS, background="first"):
-    uses = []
-    text = regions.expand_regions(prompt, blocks, random.Random(seed), background=background, uses=uses)
-    return ad_regions.image_plan(blocks, prompt, text, uses, seed, separator="\n", background=background), uses
+    r = expand(prompt, seed, blocks, background)
+    return ad_regions.image_plan(blocks, r.structure, r.text, seed), r.structure
 
 
 # ------------------------------------------------------------------ 1. per-region seeds
 
 def test_region_additions_use_the_image_seed_in_their_own_scope():
     # Section 54 step 3b (replaces the region_seed test): region k's ADetailer texts are drawn with the
-    # IMAGE seed in the key scope ad/r{k}/{block}/tab{t}; forced = first uses (own line, then common).
+    # IMAGE seed in the key scope ad/r{k}/{block}/tab{t}; step 3c: forced = the structure line's "forced"
+    # (own line, then the background's), occupied = its "occupied", bans = used_bans of both lines' uses.
     assert not hasattr(ad_regions, "region_seed")
     prompt = "bg\n~Alice\n~Bella"
     for seed in range(20):
-        p, uses = plan(prompt, seed)
+        p, st = plan(prompt, seed)
         alice, bella = p.additions[0]
+        bg = st["lines"][0]
         for k, (name, got) in enumerate((alice[0], bella[0])):
-            forced = ad_regions.region_forced(BLOCKS, uses, k)
-            want = expansion.ad_text("%PX", BLOCKS, seed, block=name, tab=0, region=k, forced=forced,
-                                     occupied=None, bans={})
+            line = st["lines"][k + 1]
+            want = expansion.ad_text("%PX", BLOCKS, seed, block=name, tab=0, region=k, forced=line["forced"],
+                                     occupied=line["occupied"],
+                                     bans=bans.used_bans(BLOCKS, bg["uses"] + line["uses"]))
             assert got == want
 
 
@@ -115,8 +121,7 @@ def test_region_free_additions_keep_the_image_seed():
 
 def _seed_where_picks_differ(prompt, background):
     for seed in range(200):
-        uses = []
-        regions.expand_regions(prompt, BLOCKS, random.Random(seed), background=background, uses=uses)
+        uses = expand(prompt, seed, background=background).uses
         common = [u["block"] for u in uses if u.get("via") == "category" and u["region"] is None]
         own = [u["block"] for u in uses if u.get("via") == "category" and u["region"] == 0]
         if common and own and common[0] != own[0]:

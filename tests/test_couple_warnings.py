@@ -9,7 +9,7 @@ from pb_core import adetailer, couple, generate, state, storage
 BLOCKS = {
     "Alice": {"category": "PChar", "text": "1girl, alice", "adetailer": ["blue eyes", "", "", ""]},
     "Bella": {"category": "PChar", "text": "1girl, bella", "adetailer": ["green eyes", "", "", ""]},
-    "Duo": {"category": "PScene", "text": "left girl\nright girl"},  # contains the default separator
+    "Duo": {"category": "PScene", "text": "left girl\nright girl"},  # adds a Couple line (structural, 54.6)
     "happy": {"category": "PEmo", "text": "smile"},
     "sad": {"category": "PEmo", "text": "tears"},
 }
@@ -96,9 +96,11 @@ SORT_NONE = couple.WARN_SORT.format(value="None")
 
 
 def every_problem(**kw):
-    # Vertical + face tab + batch of differing prompts + a block text with the separator + Advanced is
-    # separate (mode), so this covers warnings 2, 4 and 5 at once.
-    return FakeP(prompt=RANDOM + ", ~Duo", n=4, batch_size=2, adargs=face_tabs(),
+    # Vertical + face tab + batch of differing prompts + a structural block (no warning since section 54
+    # step 3c) + Advanced is separate (mode), so this covers warnings 2 and 4 at once.
+    # Section 54 step 3c: 4 images per batch (with batches of 2 the v2 draws of seed 7 happened to give
+    # equal prompts per batch); test_every_problem_with_setting_on_for_contrast checks they differ.
+    return FakeP(prompt=RANDOM + ", ~Duo", n=8, batch_size=4, adargs=face_tabs(),
                  cargs=couple_args(direction="Vertical"), **kw)
 
 
@@ -123,8 +125,10 @@ def test_setting_off_or_couple_disabled_gives_no_warning(make, enabled):
 
 
 def test_every_problem_with_setting_on_for_contrast():
-    logs, _ = run(every_problem(), sort="None")
-    assert logs == warned(couple.WARN_VERTICAL, couple.WARN_BATCH, couple.WARN_SEPARATOR)
+    p = every_problem()
+    logs, _ = run(p, sort="None")
+    assert couple.batch_differs(p.all_prompts, p.batch_size)
+    assert logs == warned(couple.WARN_VERTICAL, couple.WARN_BATCH)
 
 
 # ------------------------------------------------------------------------------------- 1. mode
@@ -271,24 +275,35 @@ def test_batch_differs_helper():
 
 # ------------------------------------------------------------------------------------- 5. separator in block text
 
-def test_block_text_with_separator_warns():
-    assert couple.WARN_SEPARATOR == "Forge Couple: a block text contains the Couple separator; regions may shift."
+def test_block_text_with_separator_is_intended_no_warning():
+    # Section 54.6 / 54.11 step 3c: a block whose text adds Couple lines is structural (its lines are real
+    # regions, routed and infotext'd from the final structure), so WARN_SEPARATOR / pieces_changed are gone.
+    assert not hasattr(couple, "WARN_SEPARATOR") and not hasattr(couple, "pieces_changed")
     p = FakeP(prompt="forest\n~Alice, ~Duo\n~Bella")
     logs, _ = run(p)
     assert len(p.all_prompts[0].split("\n")) == 4
-    assert logs == warned(couple.WARN_SEPARATOR)
+    assert logs == []
+    assert generate.REGIONS_INFOTEXT_KEY in p.extra_generation_params
 
 
-def test_block_text_with_separator_custom_separator():
-    blocks_sep = " | "
-    tpl, exp = "a | ~X | b", "a | x | y | b"
-    assert couple.pieces_changed(blocks_sep, [tpl], [exp])
-    assert not couple.pieces_changed(blocks_sep, [tpl], ["a | x\ny | b"])  # a newline is no piece here
+def test_separator_inside_a_block_without_enough_lines_is_silent():
+    # "~Duo, forest" gives 2 lines, Couple needs 3 with a background line: no regions, nothing to warn.
+    p = FakeP(prompt="~Duo, forest")
+    assert run(p)[0] == []
+    assert generate.REGIONS_INFOTEXT_KEY not in p.extra_generation_params
 
 
-def test_separator_inside_a_block_without_regions_is_silent():
-    # The template has no separator: PromptBlocks did no region expansion, nothing can shift.
-    assert run(FakeP(prompt="~Duo, forest"))[0] == []
+def test_lines_from_a_block_count_as_regions_for_warnings():
+    # The template has no separator, but the block's lines make regions: the Vertical warning applies.
+    p = FakeP(prompt="forest, ~Duo, ~Alice\n", adargs=face_tabs(), cargs=couple_args(direction="Vertical"))
+    logs, _ = run(p)
+    assert generate.REGIONS_INFOTEXT_KEY in p.extra_generation_params
+    assert logs == warned(couple.WARN_VERTICAL)
+    # The pure function with the structure flag (generate / preview pass it).
+    r = couple.parse_args(couple_args(direction="Vertical"))
+    assert couple.warnings(r, ["no separator"], ["x"], 1, ad_text=True, face_tab=True, used=True) == \
+        [couple.WARN_VERTICAL]
+    assert couple.warnings(r, [FIXED], [FIXED], 1, ad_text=True, face_tab=True, used=False) == []
 
 
 # ------------------------------------------------------------------------------------- pure couple.warnings
@@ -305,17 +320,16 @@ def test_warnings_pure_none_and_not_used():
 
 def test_warnings_pure_order_and_face_tab_values():
     r = couple.parse_args(couple_args(direction="Vertical"))
-    all_four = couple.warnings(r, [FIXED, FIXED], ["a\nb\nc\nd", "x\ny\nz"], 2, ad_text=True, face_tab=None,
-                               routed=True, sort_by="None")
-    assert all_four == [couple.WARN_VERTICAL, SORT_NONE, couple.WARN_BATCH, couple.WARN_SEPARATOR]
+    all_three = couple.warnings(r, [FIXED, FIXED], ["a\nb\nc\nd", "x\ny\nz"], 2, ad_text=True, face_tab=None,
+                                routed=True, sort_by="None")
+    assert all_three == [couple.WARN_VERTICAL, SORT_NONE, couple.WARN_BATCH]
     assert couple.WARN_VERTICAL in couple.warnings(r, [FIXED], [FIXED], 1, ad_text=True, face_tab=True)
     assert couple.warnings(r, [FIXED], [FIXED], 1, ad_text=True, face_tab=False) == []
     assert couple.warnings(r, [FIXED], [FIXED], 1, ad_text=False, face_tab=True) == []
 
 
 def test_all_warning_texts_are_ascii():
-    for text in (couple.WARN_MODE.format(mode="Advanced"), couple.WARN_VERTICAL, SORT_NONE, couple.WARN_BATCH,
-                 couple.WARN_SEPARATOR):
+    for text in (couple.WARN_MODE.format(mode="Advanced"), couple.WARN_VERTICAL, SORT_NONE, couple.WARN_BATCH):
         assert text.isascii()
 
 

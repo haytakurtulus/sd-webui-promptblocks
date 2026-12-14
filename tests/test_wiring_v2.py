@@ -1,14 +1,15 @@
 """Design notes 54.11 step 3b: the single-scope runtime paths (no Couple regions) run on engine v2 through
 pb_core/expansion.py: generate (positive / hires / negative), ADetailer texts, preview, Pin, the save-time /
-health checks, and the "PromptBlocks rng: 2" infotext key."""
+health checks, and the "PromptBlocks rng: 2" infotext key. Step 3c: the Couple path too (tests retargeted
+here; the new Couple-lines tests are in tests/test_couple_v2.py)."""
 import copy
 import json
 import pathlib
 
 import pytest
 
-from pb_core import (ad_regions, adetailer, couple, create, engine, expansion, formsave, generate, health, parser,
-                     picks, preview, regions, rng, state, storage, subrows)
+from pb_core import (ad_regions, adetailer, bans, couple, create, engine, expansion, formsave, generate, health,
+                     parser, picks, preview, rng, state, storage, subrows)
 
 BLOCKS = {
     "Alice": {"category": "PChar", "text": "1girl, alice", "lora": "<lora:alice:0.8>",
@@ -79,9 +80,9 @@ def test_generate_and_preview_agree(prompt, seed, monkeypatch):
     recorded = []
     original = adetailer.all_additions
 
-    def spy(blocks, uses, seeds, errors=None, occupied=None):
+    def spy(blocks, uses, seeds, errors=None, occupied=None, **kw):
         recorded.append(occupied)
-        return original(blocks, uses, seeds, errors, occupied=occupied)
+        return original(blocks, uses, seeds, errors, occupied=occupied, **kw)
 
     monkeypatch.setattr(adetailer, "all_additions", spy)
     p = generate_run(prompt, seed)
@@ -103,7 +104,8 @@ def test_generate_and_preview_agree(prompt, seed, monkeypatch):
 
 
 def test_generate_and_preview_agree_with_couple_on_but_no_separator(monkeypatch):
-    # Couple Basic on, prompt without its separator: both use engine v2 (picks.uses_old_regions False).
+    # Couple Basic on, prompt without its separator and too few lines for Couple: both give the one-scope
+    # result (engine.expand_lines kind "single" == expansion.expand_positive).
     payload = {"enable": True, "compatibility": True, "mode": "Basic", "separator": "COUPLE",
                "direction": "Horizontal", "background": "First Line"}
     reading = couple.parse_args(preview.couple_args(payload))
@@ -119,24 +121,24 @@ def test_generate_and_preview_agree_with_couple_on_but_no_separator(monkeypatch)
         assert body["text"] == p.all_prompts[0] == expansion.expand_positive(prompt, BLOCKS, seed).text
 
 
-def test_old_regions_path_chosen_by_the_same_condition(monkeypatch):
-    # With the separator in the prompt both stay on the old regions path (until step 3c).
+def test_couple_path_is_engine_v2_lines_in_both(monkeypatch):
+    # Step 3c (replaces the old-regions-path test): with the separator in the prompt both use engine v2
+    # lines (expansion.expand_positive(couple=...)); picks.uses_old_regions is gone.
+    assert not hasattr(picks, "uses_old_regions")
     payload = {"enable": True, "compatibility": True, "mode": "Basic", "separator": "",
                "direction": "Horizontal", "background": "First Line"}
     reading = couple.parse_args(preview.couple_args(payload))
     monkeypatch.setattr(couple, "read", lambda p: reading)
     prompt = "masterpiece\n%PChar, %PEmo\n~Bella"
     regs = picks.regions_of(reading.settings)
-    assert picks.uses_old_regions(prompt, regs) and not picks.uses_old_regions("a, b", regs)
-    assert not picks.uses_old_regions(prompt, None)
-    import random
     for seed in range(5):
         p = FakeP(prompt)
         generate.process(p, "txt2img", (seed, True, False), load(), hook_ready=lambda: False,
                          log=lambda *a: None, couple_enabled=True)
         body = preview.preview_response(prompt, seed, load=load(), couple_payload=payload, couple_enabled=True)
-        old = regions.expand_regions(prompt, BLOCKS, random.Random(seed), separator="\n", background="first")
-        assert body["text"] == p.all_prompts[0] == old
+        want = expansion.expand_positive(prompt, BLOCKS, seed, couple=regs)
+        assert want.structure["kind"] == "regions"
+        assert body["text"] == p.all_prompts[0] == p.all_hr_prompts[0] == want.text
         assert "regions" in body
 
 
@@ -239,18 +241,22 @@ def test_adetailer_scope_per_block_and_tab():
 def test_region_additions_scope_and_forced():
     blocks = copy.deepcopy(BLOCKS)
     prompt = "bg, %PEmo\n~Alice\n~Bella, ~sad"
-    import random
     for seed in range(20):
-        uses = []
-        text = regions.expand_regions(prompt, blocks, random.Random(seed), background="first", uses=uses)
-        plan = ad_regions.image_plan(blocks, prompt, text, uses, seed, separator="\n", background="first")
+        r = picks.expand_one(prompt, blocks, seed, {"separator": "\n", "background": "first"})
+        plan = ad_regions.image_plan(blocks, r.structure, r.text, seed)
         alice, bella = plan.additions[0]
-        common_emo = next(u["block"] for u in uses if u.get("region") is None and u["block"] in
+        common_emo = next(u["block"] for u in r.uses if u.get("region") is None and u["block"] in
                           ("happy", "sad", "calm"))
         assert alice == [("Alice", "blue eyes, " + blocks[common_emo]["text"])]
         # Bella's own line uses ~sad (a block call): first use of her line wins over the common line.
         assert bella == [("Bella", "green eyes, tears")]
-        assert ad_regions.region_forced(blocks, uses, 1)["PEmo"] == "sad"
+        assert r.structure["lines"][2]["forced"]["PEmo"] == "sad"
+        # Each region text in its own scope ad/r{k}/... with the line's forced / occupied / bans.
+        bg, line = r.structure["lines"][0], r.structure["lines"][1]
+        assert alice[0][1] == expansion.ad_text(blocks["Alice"]["adetailer"][0], blocks, seed, block="Alice",
+                                                tab=0, region=0, forced=line["forced"],
+                                                occupied=line["occupied"],
+                                                bans=bans.used_bans(blocks, bg["uses"] + line["uses"]))
 
 
 # ---------------------------------------------------------------- Pin (R6)
@@ -311,9 +317,9 @@ def test_no_rng_infotext_when_nothing_expanded():
     assert generate.SEED_INFOTEXT_KEY not in p.extra_generation_params
 
 
-def test_no_rng_infotext_when_an_image_took_the_old_regions_path(monkeypatch):
-    # Orchestrator decision (step 3b): the old Couple-regions path still uses random.Random, so the run
-    # gets no "PromptBlocks rng: 2" (the seed key is still written; 3c makes the key unconditional).
+def test_rng_infotext_also_with_couple_regions(monkeypatch):
+    # Step 3c (replaces the step 3b exception for the old regions path): "PromptBlocks rng: 2" is written
+    # whenever the seed key is, Couple regions included.
     payload = {"enable": True, "compatibility": True, "mode": "Basic", "separator": "",
                "direction": "Horizontal", "background": "First Line"}
     reading = couple.parse_args(preview.couple_args(payload))
@@ -329,11 +335,10 @@ def test_no_rng_infotext_when_an_image_took_the_old_regions_path(monkeypatch):
         return p.extra_generation_params
 
     params = run("bg\n%PChar\n~Bella")
-    assert generate.SEED_INFOTEXT_KEY in params and generate.RNG_INFOTEXT_KEY not in params
-    # Couple on but no separator in any prompt: engine v2 everywhere -> the key is written.
+    assert generate.SEED_INFOTEXT_KEY in params and params[generate.RNG_INFOTEXT_KEY] == "2"
+    assert generate.REGIONS_INFOTEXT_KEY in params
     assert run("bg, %PChar, ~Bella")[generate.RNG_INFOTEXT_KEY] == "2"
-    # A hires prompt on the old path is enough to leave it out.
-    assert generate.RNG_INFOTEXT_KEY not in run("bg, %PChar, ~Bella", hr="bg\n%PChar\n~Bella")
+    assert run("bg, %PChar, ~Bella", hr="bg\n%PChar\n~Bella")[generate.RNG_INFOTEXT_KEY] == "2"
 
 
 # ---------------------------------------------------------------- save-time / health checks
@@ -388,17 +393,13 @@ def test_health_finds_a_cycle_reachable_only_with_some_picks():
 # ---------------------------------------------------------------- no random stream left
 
 @pytest.mark.parametrize("module", ["generate", "adetailer", "ad_regions", "preview", "create", "formsave",
-                                    "health"])
+                                    "health", "picks"])
 def test_no_random_stream_in_wired_modules(module):
+    # Step 3c: picks.py has no random stream left either (the old Couple-regions path is gone).
     src = (pathlib.Path(parser.__file__).parent / f"{module}.py").read_text(encoding="utf-8")
     assert "random.Random(" not in src
     assert "parser.expand(" not in src
-
-
-def test_picks_uses_random_only_on_the_old_regions_path():
-    src = (pathlib.Path(parser.__file__).parent / "picks.py").read_text(encoding="utf-8")
-    assert src.count("random.Random(") == 1 and "region_rules.expand_regions(" in src
-    assert "parser.expand(" not in src
+    assert "expand_regions(" not in src
 
 
 def test_rng_key_of_a_plain_pick_matches_the_grammar():

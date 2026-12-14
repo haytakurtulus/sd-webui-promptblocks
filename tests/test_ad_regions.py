@@ -1,11 +1,13 @@
 """Section 52 step C: ADetailer [SEP] routing per Forge Couple region + automatic per-face prompts
-(pb_core/ad_regions.py, the hook in adetailer.py, generate.process())."""
+(pb_core/ad_regions.py, the hook in adetailer.py, generate.process()). Section 54 step 3c: the plans come
+from the final line structure of engine.expand_lines (picks.expand_one with a regions dict), so lines from
+inside blocks are regions too."""
 import copy
 import re
 
 import pytest
 
-from pb_core import ad_regions, adetailer, generate, regions, state, storage
+from pb_core import ad_regions, adetailer, engine, generate, picks, state, storage
 
 BLOCKS = {
     "Alice": {"category": "PChar", "text": "1girl, alice, blonde hair", "lora": "<lora:alice:0.8>",
@@ -75,17 +77,15 @@ def test_split_parts_is_adetailers_rule():
 
 # ------------------------------------------------------------------------------------- plans (pure)
 
-def expand(prompt, seed=3, background="first"):
-    import random
-    uses = []
-    text = regions.expand_regions(prompt, BLOCKS, random.Random(seed), background=background, uses=uses)
-    return text, uses
+def expand(prompt, seed=3, background="first", blocks=BLOCKS):
+    """The image's positive prompt as at Generate with Couple Basic (picks.expand_one, engine v2 lines)."""
+    return picks.expand_one(prompt, blocks, seed, {"separator": "\n", "background": background})
 
 
-def plan_for(prompt, background="first", seed=3, with_additions=True):
-    text, uses = expand(prompt, seed, background)
-    return ad_regions.image_plan(BLOCKS, prompt, text, uses, seed, separator="\n", background=background,
-                                 with_additions=with_additions)
+def plan_for(prompt, background="first", seed=3, with_additions=True, blocks=BLOCKS, keep_loras=True):
+    r = expand(prompt, seed, background, blocks)
+    return ad_regions.image_plan(blocks, r.structure, r.text, seed, with_additions=with_additions,
+                                 keep_loras=keep_loras)
 
 
 def test_region_index_and_common_region():
@@ -113,45 +113,50 @@ def test_same_block_in_two_regions_and_dedup_inside_a_part():
 
 def test_category_in_adetailer_text_resolves_per_region():
     # %PEmo inside an ADetailer text = the %PEmo pick of the part's OWN region (common + region k uses).
+    # Section 54 step 3c: property over seeds instead of one random.Random(7) vector.
     blocks = copy.deepcopy(BLOCKS)
     blocks["Alice"]["adetailer"] = ["%PEmo eyes", "", "", ""]
     blocks["Bella"]["adetailer"] = ["%PEmo look", "", "", ""]
-    import random
     prompt = "bg\n~Alice, %PEmo\n~Bella, %PEmo"
-    uses = []
-    text = regions.expand_regions(prompt, blocks, random.Random(7), background="first", uses=uses)
-    assert text.split("\n")[1:] == ["1girl, alice, blonde hair, tears",
-                                    "1girl, bella, red hair, smile, <lora:alice:0.8>"]
-    plan = ad_regions.image_plan(blocks, prompt, text, uses, 7, separator="\n", background="first")
-    assert plan.additions[0] == [[("Alice", "tears eyes"), ("sad", "sad face")],
-                                 [("Bella", "smile look"), ("happy", "happy face")]]
+    differ = 0
+    for seed in range(40):
+        r = expand(prompt, seed, blocks=blocks)
+        own = [next(u["block"] for u in line["uses"] if u["block"] in ("happy", "sad"))
+               for line in r.structure["lines"][1:]]
+        plan = ad_regions.image_plan(blocks, r.structure, r.text, seed)
+        assert plan.additions[0] == [
+            [("Alice", blocks[own[0]]["text"] + " eyes"), (own[0], blocks[own[0]]["adetailer"][0])],
+            [("Bella", blocks[own[1]]["text"] + " look"), (own[1], blocks[own[1]]["adetailer"][0])]]
+        differ += own[0] != own[1]
+    assert differ > 5
 
 
 def test_bans_of_another_region_do_not_reach_a_part():
     blocks = copy.deepcopy(BLOCKS)
     blocks["Alice"]["adetailer"] = ["~happy, blue eyes", "", "", ""]
     blocks["Bella"]["bans"] = ["%PEmo"]
-    import random
     prompt = "bg\n~Alice\n~Bella"
-    uses = []
-    text = regions.expand_regions(prompt, blocks, random.Random(1), background="first", uses=uses)
-    plan = ad_regions.image_plan(blocks, prompt, text, uses, 1, separator="\n", background="first")
+    r = expand(prompt, 1, blocks=blocks)
+    plan = ad_regions.image_plan(blocks, r.structure, r.text, 1)
     assert plan.additions[0][0] == [("Alice", "smile, blue eyes")]
-    # today's (whole image) resolution: Bella's ban silences ~happy in Alice's text
-    assert adetailer.image_additions(blocks, uses, 1)[0][0] == ("Alice", "blue eyes")
+    # whole image resolution (non-routed tabs, 54.11 R2): Bella's ban silences ~happy in Alice's text
+    assert adetailer.image_additions(blocks, r.uses, 1, occupied=r.occupied)[0][0] == ("Alice", "blue eyes")
 
 
-def test_no_plan_without_separator_or_with_mismatched_lines():
+def test_no_plan_without_regions_and_block_lines_are_regions():
     assert plan_for("~Alice, ~Bella") is None
+    assert ad_regions.image_plan(BLOCKS, None, "x", 1) is None
+    # Section 54.6 (step 3c): a block text with a new line is structural, its lines are regions too
+    # (before: "mismatched lines" -> no plan). bg + alice + extra line + bella = 1 + 3 regions.
     blocks = copy.deepcopy(BLOCKS)
     blocks["Alice"]["text"] = "alice\nextra line"
-    import random
-    uses = []
-    text = regions.expand_regions("bg\n~Alice\n~Bella", blocks, random.Random(1), background="first", uses=uses)
-    assert ad_regions.image_plan(blocks, "bg\n~Alice\n~Bella", text, uses, 1, separator="\n",
-                                 background="first") is None
-    # only a common line and nothing else cannot happen with a separator: two lines, background first
-    assert plan_for("bg\n~Alice").bases == ["bg, alice, blonde hair"]
+    plan = plan_for("bg\n~Alice\n~Bella", seed=1, blocks=blocks)
+    assert plan.bases == ["bg, alice", "bg, extra line", "bg, bella, red hair"]
+    assert plan.additions[0] == [[("Alice", "blue eyes")], [], [("Bella", "green eyes")]]
+    # Fewer lines than Couple needs (2 with a background line): Couple switches itself off for the
+    # generation (54.6), so there are no regions and no plan (before: one region).
+    assert plan_for("bg\n~Alice") is None
+    assert plan_for("bg\n~Alice", background=None).bases == ["bg", "alice, blonde hair"]
 
 
 def test_without_additions_only_bases():
@@ -351,12 +356,9 @@ def test_keep_loras_off_keeps_all_main_loras_in_order_without_duplicates():
     blocks = copy.deepcopy(BLOCKS)
     blocks["Bella"]["lora"] = "<lora:bella:0.5>, <lora:alice:0.8>"
     prompt = "bg, <lora:style:1>\n~Alice\n~Bella"
-    import random
-    uses = []
-    text = regions.expand_regions(prompt, blocks, random.Random(1), background="first", uses=uses)
+    text = expand(prompt, 1, blocks=blocks).text
     for keep, tail in ((False, ", <lora:style:1>, <lora:alice:0.8>, <lora:bella:0.5>"), (True, "")):
-        plan = ad_regions.image_plan(blocks, prompt, text, uses, 1, separator="\n", background="first",
-                                     keep_loras=keep)
+        plan = plan_for(prompt, seed=1, blocks=blocks, keep_loras=keep)
         parts, _ = plan.route(0, "", [text])
         assert parts == ["bg, alice, blonde hair, blue eyes" + tail, "bg, bella, red hair, green eyes" + tail]
         # a user prompt is not touched by this (only the automatic parts)

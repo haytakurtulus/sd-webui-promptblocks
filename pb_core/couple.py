@@ -186,7 +186,6 @@ WARN_SORT = ("ADetailer 'Sort bounding boxes by' is '{value}': faces may get the
              + AD_SORT_LEFT_TO_RIGHT + ".")
 WARN_BATCH = ("Forge Couple uses only the first prompt of a batch for its regions;"
               " images 2+ may not match their lines.")
-WARN_SEPARATOR = "Forge Couple: a block text contains the Couple separator; regions may shift."
 WARN_COMMON = ("Forge Couple Common Prompts ({syntax}): a definition spans the Couple separator; Couple"
                " rewrites it before splitting the prompt, so regions may shift. Keep each definition on"
                " one line.")
@@ -197,8 +196,10 @@ def _ascii(value):
 
 
 def regions_used(settings, templates):
-    """True when Couple Basic `settings` apply and at least one template prompt contains the separator
-    (expand_regions really split it into regions)."""
+    """True when Couple Basic `settings` apply and at least one template prompt contains the separator.
+    Only the fallback of warnings() for callers without line structures: generate / preview pass
+    `used` (whether a final structure has kind "regions", design notes 54.11 step 3c), because lines can
+    also come from inside blocks."""
     if not settings:
         return False
     sep = settings.get("separator")
@@ -220,16 +221,6 @@ def batch_differs(expanded, batch_size):
     return False
 
 
-def pieces_changed(separator, templates, expanded):
-    """True when an expanded prompt splits into a different number of separator pieces than its template
-    (a block text contains the separator)."""
-    for tpl, exp in zip(templates or (), expanded or ()):
-        if isinstance(tpl, str) and isinstance(exp, str) and \
-                len(tpl.split(separator)) != len(exp.split(separator)):
-            return True
-    return False
-
-
 def common_spans_separator(settings, prompts):
     """True when Couple's Common Prompts parser is on ("{ }" / "< >") and some prompt has a definition
     (Couple's own regex, scripts/forge_couple.py line 115: opening bracket, key, ":", value, closing
@@ -247,19 +238,20 @@ def common_spans_separator(settings, prompts):
 
 
 def warnings(reading, templates=(), expanded=(), batch_size=None, ad_text=False, face_tab=None,
-             routed=False, sort_by=None):
+             routed=False, sort_by=None, used=None):
     """Console warning texts for one generation (section 52 step D), in a fixed order. `reading`: this
     generation's Reading, or None when the "Forge Couple integration" setting is off (-> []). Couple not
     installed / disabled / Tile mode / arguments not readable -> [].
     - Advanced / Mask mode: WARN_MODE (nothing else).
-    - Basic mode, only when regions are used (regions_used):
+    - Basic mode, only when regions are used: `used` (True when a final line structure of the generation
+      has kind "regions", engine.expand_lines; lines may come from inside blocks, design notes 54.6), or
+      regions_used(settings, templates) when `used` is None:
       WARN_VERTICAL when the direction is vertical, `ad_text` (ADetailer integration and "Add ADetailer
       text" on) and `face_tab` is not False (True = an enabled ADetailer tab with a face / person model,
       None = not known);
       WARN_SORT when `routed` (step C plans stored) and `sort_by` (ADetailer's ad_bbox_sortby value; None =
       not readable -> no warning) is not "Position (left to right)";
       WARN_BATCH when batch_differs(expanded, batch_size);
-      WARN_SEPARATOR when pieces_changed(separator, templates, expanded);
       WARN_COMMON when common_spans_separator() for the expanded prompts (what Couple parses; the
       templates when `expanded` is empty).
     Never raises."""
@@ -271,7 +263,7 @@ def warnings(reading, templates=(), expanded=(), batch_size=None, ad_text=False,
                 return [WARN_MODE.format(mode=reading.mode)]
             return []
         settings = reading.settings
-        if not regions_used(settings, templates):
+        if not (regions_used(settings, templates) if used is None else used):
             return []
         result = []
         if settings.get("direction") == DIRECTIONS["Vertical"] and ad_text and face_tab is not False:
@@ -280,8 +272,6 @@ def warnings(reading, templates=(), expanded=(), batch_size=None, ad_text=False,
             result.append(WARN_SORT.format(value=_ascii(sort_by)))
         if batch_differs(expanded, batch_size):
             result.append(WARN_BATCH)
-        if pieces_changed(settings["separator"], templates, expanded):
-            result.append(WARN_SEPARATOR)
         if common_spans_separator(settings, list(expanded or ()) or list(templates or ())):
             result.append(WARN_COMMON.format(syntax=settings["common_parser"]))
         return result

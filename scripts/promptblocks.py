@@ -19,6 +19,8 @@ DEBUG_OPTION = "promptblocks_debug"
 # Section 52 step B: integrations, switchable in Settings -> PromptBlocks.
 COUPLE_OPTION = "promptblocks_couple"
 ADETAILER_OPTION = "promptblocks_adetailer"
+# Design notes 54.7 / 54.10 (R3): optional word that marks a Forge Couple region break inside block texts.
+REGION_MARKER_OPTION = "promptblocks_region_marker"
 SEED_INFOTEXT_KEY = generate.SEED_INFOTEXT_KEY
 TABS = ("txt2img", "img2img")
 
@@ -38,6 +40,12 @@ def debug(*args):
 def option(name, default):
     # A missing option (settings not registered yet) counts as its default.
     return bool(getattr(shared.opts, name, default))
+
+
+def region_marker():
+    # Text setting; blank / missing / not text -> None (block new lines are Couple breaks, 54.10).
+    value = getattr(shared.opts, REGION_MARKER_OPTION, "")
+    return value.strip() or None if isinstance(value, str) else None
 
 
 def console(line):
@@ -137,7 +145,7 @@ class PromptBlocksScript(scripts.Script):
                          log=console, debug=debug,
                          adetailer_enabled=option(ADETAILER_OPTION, True),
                          couple_enabled=option(COUPLE_OPTION, False),
-                         adetailer_sort=adetailer_sort())
+                         adetailer_sort=adetailer_sort(), region_marker=region_marker())
 
     def postprocess_image(self, p, pp, *args):
         state.last_image = pp.image.copy()
@@ -226,7 +234,7 @@ def on_app_started(demo, app):
             req.prompt, req.seed, couple_payload=req.couple, ad_payload=req.adetailer,
             add_adetailer=req.add_adetailer, keep_loras=req.keep_loras,
             couple_enabled=option(COUPLE_OPTION, False), adetailer_enabled=option(ADETAILER_OPTION, True),
-            ad_sort=adetailer_sort())
+            ad_sort=adetailer_sort(), marker=region_marker())
 
     @app.post("/promptblocks/pin")
     def pin(req: PinRequest):
@@ -275,6 +283,12 @@ def on_ui_settings():
         ADETAILER_OPTION,
         shared.OptionInfo(True, "ADetailer integration (Add ADetailer text, Keep main LoRAs in ADetailer)",
                           section=section),
+    )
+    shared.opts.add_option(
+        REGION_MARKER_OPTION,
+        shared.OptionInfo("", "Region marker in blocks (Forge Couple: this word in a block text starts a new"
+                              " region line, and new lines in block texts are only layout; blank = every new"
+                              " line in a block text starts a region line)", section=section),
     )
 
 

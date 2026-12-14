@@ -1,11 +1,9 @@
 # Picks of random tokens (design notes section 15): infotext summary and "Pin last picks".
 # Pure Python, no WebUI imports. The picks list is what the engine recorded (expand(..., picks=[...])).
-import random  # only for the old Couple-regions path (expand_one), until design notes 54 step 3c
 import re
 from collections import deque
 
 from . import expansion, parser
-from . import regions as region_rules
 from .subs import get_sub
 
 CATEGORY = "category"
@@ -24,47 +22,35 @@ def regions_of(settings):
     return {"separator": settings["separator"], "background": settings["background"]}
 
 
-def uses_old_regions(prompt, regions):
-    """True when `prompt` is expanded on the OLD Couple-regions path (regions.expand_regions, random.Random):
-    `regions` is a dict (Couple Basic settings; missing separator = new line) and its separator occurs in
-    the prompt. Design notes 54.11 step 3b: generate and preview both decide with this one function, so
-    they never disagree; everything else (Couple off, or on without a separator in the prompt) is engine v2.
-    Step 3c moves the Couple path to engine v2 too."""
-    if not isinstance(regions, dict) or not isinstance(prompt, str):
-        return False
-    sep = regions.get("separator", "\n")
-    return isinstance(sep, str) and bool(sep) and sep in prompt
-
-
-def expand_one(prompt, blocks, seed, regions=None):
+def expand_one(prompt, blocks, seed, regions=None, marker=None):
     """One positive prompt (main or hires) of one image with every record: an expansion.Positive.
-    Engine v2 (expansion.expand_positive, scope pos/main, no Couple lines, no region marker) unless
-    uses_old_regions(prompt, regions): then the old regions.expand_regions with a random.Random seeded with `seed`
-    (picks / uses / ban events / chance events carry a "region" index; `occupied` is None = not known).
-    Generate (expand_recorded) and the preview call this same function. May raise parser.BlockCycleError."""
-    if not uses_old_regions(prompt, regions):
-        return expansion.expand_positive(prompt, blocks, seed)
-    r = expansion.Positive(text="", occupied=None)
-    r.text = region_rules.expand_regions(
-        prompt, blocks, random.Random(seed), separator=regions.get("separator", "\n"),
-        background=regions.get("background"), trace=r.trace, picks=r.picks, uses=r.uses,
-        ban_events=r.ban_events, chance_events=r.chance_events)
-    return r
+    `regions` None (Couple off / not Basic): expansion.expand_positive(marker=marker), scope pos/main,
+    `structure` None. `regions` a dict (Couple Basic on, regions_of; missing separator = new line, missing
+    background = None): expansion.expand_positive(couple=...) -> engine.expand_lines; `structure` is its
+    "single" / "regions" structure (design notes 54.6 / 54.11 step 3c). `marker`: the "Region marker in
+    blocks" setting (54.7 / 54.10; None / blank = unset). Generate (expand_recorded) and the preview call
+    this same function, so they never disagree. May raise parser.BlockCycleError."""
+    couple = None
+    if isinstance(regions, dict):
+        couple = {"separator": regions.get("separator") or "\n", "background": regions.get("background")}
+    return expansion.expand_positive(prompt, blocks, seed, couple=couple, marker=marker)
 
 
-def expand_recorded(prompts, rng_seeds, blocks, uses=None, ban_events=None, regions=None, occupied=None):
+def expand_recorded(prompts, rng_seeds, blocks, uses=None, ban_events=None, regions=None, occupied=None,
+                    structures=None, marker=None):
     """Expand each positive prompt with its image's Block seed (expand_one: LoRA on), recording per image
     the depth-0 picks and the sub-block trace. Returns three index-aligned lists (expanded, picks,
     traces). May raise parser.BlockCycleError.
     `uses`: if a list, one list of block uses per image (section 31a) is appended to it, index-aligned
     with the returned lists. `ban_events`: likewise, one ban events list per image (section 38).
-    `occupied`: likewise, the survivors' occupied map per image ({slot: set of occupiers}; None for an
-    image on the old Couple-regions path).
-    `regions` (section 52): None, or a dict {"separator": str, "background": None | "first" | "last"}
-    (missing keys: new line / None); see expand_one / uses_old_regions."""
+    `occupied`: likewise, the survivors' occupied map per image ({slot: set of occupiers}; with Couple
+    lines the union of every line's survivors). `structures`: likewise, the engine.expand_lines structure
+    per image (None without `regions`).
+    `regions` (section 52): None, or a dict {"separator": str, "background": None | "first" | "last"};
+    `marker`: the region marker setting; see expand_one."""
     expanded, all_picks, traces = [], [], []
     for prompt, seed in zip(prompts, rng_seeds):
-        r = expand_one(prompt, blocks, seed, regions)
+        r = expand_one(prompt, blocks, seed, regions, marker)
         expanded.append(r.text)
         all_picks.append(r.picks)
         traces.append(r.trace)
@@ -74,6 +60,8 @@ def expand_recorded(prompts, rng_seeds, blocks, uses=None, ban_events=None, regi
             ban_events.append(r.ban_events)
         if occupied is not None:
             occupied.append(r.occupied)
+        if structures is not None:
+            structures.append(r.structure)
     return expanded, all_picks, traces
 
 

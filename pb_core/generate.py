@@ -20,12 +20,12 @@ Per-image infotext (design notes 34): Forge's create_infotext() is called with a
 therefore ImageInfotext callables that map the index first (image_index()). The stored seed is per image too
 (design notes 42): image i is expanded with base + i, so base + i is what reproduces it.
 
-Randomness engine v2 (design notes 54, step 3b): the positive prompts (main and hires: the same
+Randomness engine v2 (design notes 54, steps 3b / 3c): the positive prompts (main and hires: the same
 picks.expand_one call per image, so hires picks match) use the keyed engine through pb_core/expansion.py,
-the negative prompts their own scope (expansion.expand_negative), the ADetailer texts their own scope per
-block and tab. "PromptBlocks rng: 2" is written next to the seed (clean break: older images' Block seed
-does not reproduce their picks). The Couple-regions path (picks.uses_old_regions) is still the old
-engine until step 3c.
+with Forge Couple Basic on as final lines (engine.expand_lines: lines from the template or from inside
+blocks, 54.6), the negative prompts their own scope (expansion.expand_negative), the ADetailer texts their
+own scope per block and tab. "PromptBlocks rng: 2" is written whenever the seed is (clean break: older
+images' Block seed does not reproduce their picks).
 """
 from . import ad_regions, adetailer, bans, couple, expansion, parser, picks, seeds, state, storage
 
@@ -132,18 +132,19 @@ def mark_processed(p):
     setattr(p, DONE_ATTR, prompt_lists(p))
 
 
-def expand_list(prompts, rng_seeds, blocks, lora=True, ban_events=None):
+def expand_list(prompts, rng_seeds, blocks, lora=True, ban_events=None, marker=None):
     """Expanded copies of `prompts` (image i with Block seed rng_seeds[i]). lora=False: NEGATIVE prompts
     (design notes section 13: no block LoRA; section 54: scope neg/main, expansion.expand_negative);
     lora=True: positive prompts (picks.expand_one, the same call as the recorded positive list).
-    Each prompt has its own ban set (section 38). `ban_events`: if a list, one events list per prompt."""
+    Each prompt has its own ban set (section 38). `ban_events`: if a list, one events list per prompt.
+    `marker`: the region marker setting (54.7; written as a new line in block texts, 54.9 4.3)."""
     result = []
     for pr, sd in zip(prompts, rng_seeds):
         if lora:
-            r = picks.expand_one(pr, blocks, sd)
+            r = picks.expand_one(pr, blocks, sd, marker=marker)
             text, ev = r.text, r.ban_events
         else:
-            text, ev = expansion.expand_negative(pr, blocks, sd)
+            text, ev = expansion.expand_negative(pr, blocks, sd, marker=marker)
         result.append(text)
         if ban_events is not None:
             ban_events.append(ev)
@@ -166,19 +167,19 @@ def ban_console_lines(pos_events, neg_events):
 
 
 def store_adetailer_additions(p, enabled, blocks, img_uses, img_seeds, hook_ready, log=print, debug=_noop,
-                              img_occupied=None):
+                              img_occupied=None, marker=None):
     """Section 31a: hook ADetailer (hook_ready() installs it and says whether an instance is hooked) and
     store the additions per image and tab on p. Nothing is stored when the checkbox is off or no ADetailer
     instance could be hooked. Returns the stored table (None = nothing). Never raises: generation must not
     break because of this. `img_occupied`: per image the positive prompt's occupied map (section 54: the
-    ADetailer texts inherit it), None = none."""
+    ADetailer texts inherit it), None = none. `marker`: the region marker setting."""
     try:
         setattr(p, adetailer.P_ATTR, None)
         setattr(p, adetailer.APPLIED_ATTR, None)
         if not enabled or not hook_ready():
             return None
         errors = []
-        table = adetailer.all_additions(blocks, img_uses, img_seeds, errors, occupied=img_occupied)
+        table = adetailer.all_additions(blocks, img_uses, img_seeds, errors, occupied=img_occupied, marker=marker)
         if errors:
             log("[PromptBlocks] ADetailer text skipped: " + errors[0]
                 + (f" (+{len(errors) - 1} more)" if len(errors) > 1 else ""))
@@ -193,20 +194,20 @@ def store_adetailer_additions(p, enabled, blocks, img_uses, img_seeds, hook_read
         return None
 
 
-def store_region_plans(p, enabled, blocks, templates, expanded, img_uses, img_seeds, regions, keep_loras,
-                       hook_ready, log=print, debug=_noop):
-    """Section 52 step C: when `enabled` (regions used, Couple Horizontal, ADetailer integration and "Add
-    ADetailer text" on), build
-    the per-image ADetailer routing plans (ad_regions.build_plans) and, if any image has one and
-    hook_ready() hooked an ADetailer instance, store them on `p` (adetailer.REGIONS_ATTR). Without a plan
-    nothing is set on `p` (today's behaviour). Returns the stored plans ({} = none). Never raises."""
+def store_region_plans(p, enabled, blocks, structures, expanded, img_seeds, keep_loras, hook_ready, log=print,
+                       debug=_noop, marker=None):
+    """Section 52 step C: when `enabled` (Couple Basic Horizontal, ADetailer integration and "Add ADetailer
+    text" on), build the per-image ADetailer routing plans from the images' final line structures
+    (ad_regions.build_plans; only images whose structure has kind "regions", design notes 54.11 step 3c)
+    and, if any image has one and hook_ready() hooked an ADetailer instance, store them on `p`
+    (adetailer.REGIONS_ATTR). Without a plan nothing is set on `p`. Returns the stored plans ({} = none).
+    Never raises."""
     try:
         if not enabled:
             return {}
         errors = []
-        plans = ad_regions.build_plans(blocks, templates, expanded, img_uses, img_seeds,
-                                       separator=regions["separator"], background=regions["background"],
-                                       keep_loras=keep_loras, errors=errors)
+        plans = ad_regions.build_plans(blocks, structures, expanded, img_seeds, keep_loras=keep_loras,
+                                       errors=errors, marker=marker)
         if not plans or not hook_ready():
             return {}
         if errors:  # the same texts as store_adetailer_additions(), which already printed the console line
@@ -288,9 +289,15 @@ def warn_once(lines, log=print, debug=_noop):
         log("[PromptBlocks] " + line)
 
 
-def couple_warnings(p, reading, templates, expanded, ad_text, routed, sort_by):
+def has_regions(structures):
+    """True when any of the engine.expand_lines structures has Couple regions (kind "regions")."""
+    return any(isinstance(st, dict) and st.get("kind") == ad_regions.REGIONS for st in structures or ())
+
+
+def couple_warnings(p, reading, templates, expanded, ad_text, routed, sort_by, used=None):
     """couple.warnings() for this generation; reads p.batch_size and (only for Basic Vertical with
-    `ad_text`) ADetailer's face / person tabs from `p`. Never raises."""
+    `ad_text`) ADetailer's face / person tabs from `p`. `used`: whether the generation has Couple regions
+    (has_regions of the final structures). Never raises."""
     try:
         if reading is None:
             return []
@@ -299,31 +306,37 @@ def couple_warnings(p, reading, templates, expanded, ad_text, routed, sort_by):
         if ad_text and settings.get("direction") == couple.DIRECTIONS["Vertical"]:
             face_tab = adetailer.face_tab_enabled(p)
         return couple.warnings(reading, templates, expanded, getattr(p, "batch_size", None), ad_text=ad_text,
-                               face_tab=face_tab, routed=routed, sort_by=sort_by)
+                               face_tab=face_tab, routed=routed, sort_by=sort_by, used=used)
     except Exception:
         return []
 
 
 def process(p, tab, args, load_blocks, hook_ready, log=print, debug=_noop, adetailer_enabled=True,
-            couple_enabled=False, adetailer_sort=None):
+            couple_enabled=False, adetailer_sort=None, region_marker=None):
     """Expand all prompt lists of `p` (see CLAUDE.md "Architecture"). `args` = the Script args
     (block seed, add ADetailer text). `load_blocks()` returns the blocks dict; `hook_ready()` installs
     the ADetailer hook and returns whether it is active.
     Section 52 step B (Settings -> PromptBlocks): `adetailer_enabled` False = no ADetailer additions, no
     LoRA sync and hook_ready() is never called (the accordion checkboxes count as off).
-    `couple_enabled` True = read Forge Couple's settings from `p`; in Basic mode the positive prompts
-    and the hires positive prompts (always, even when Couple's Compatibility switches Couple off for the
-    hires pass, so hires picks match the main pass) that contain the separator are expanded region by
-    region (picks.uses_old_regions: regions.expand_regions, the old engine until section 54 step 3c), with
-    the same per-image seeds; every other prompt uses engine v2 (picks.expand_one).
+    `couple_enabled` True = read Forge Couple's settings from `p`; in Basic mode every positive prompt
+    and hires positive prompt (always, even when Couple's Compatibility switches Couple off for the hires
+    pass, so hires picks match the main pass) is expanded as Couple lines (picks.expand_one with the
+    regions dict -> engine.expand_lines; lines from the template or from inside blocks, design notes
+    54.6), with the same per-image seeds; otherwise one scope (expansion.expand_positive).
+    `region_marker`: Settings -> PromptBlocks "Region marker in blocks" (design notes 54.7 / 54.10; None /
+    blank = unset: block new lines are Couple breaks); passed to every expansion: positive (Couple off: the
+    marker word is written as a new line), negative and ADetailer texts (always written as a new line in
+    block texts, 54.9 4.3: it never reaches the model as literal text).
     Section 52 step D: with `couple_enabled` and Couple enabled for this generation, couple.warnings()
     lines go to the console, each distinct text once per session (warn_once). `adetailer_sort` = ADetailer's
     "Sort bounding boxes by" value (shared.opts "ad_bbox_sortby", read by the caller; None = unknown).
-    Section 52 step C: with regions, Couple direction Horizontal and the ADetailer integration on, the
-    images whose prompt really had regions get an ad_regions.ImagePlan on `p` (store_region_plans): the
+    Section 52 step C: with Couple Basic Horizontal and the ADetailer integration on, the images whose
+    final structure has regions (kind "regions") get an ad_regions.ImagePlan on `p` (store_region_plans): the
     hook routes each region's ADetailer text to its own [SEP] part and builds automatic per-face prompts
     for an empty ADetailer prompt. Only with "Add ADetailer text" on, and only for ADetailer tabs with a
-    face / person model (adetailer.routed_model); other tabs get today's assign()."""
+    face / person model (adetailer.routed_model); other tabs get today's assign() with the additions of the
+    whole prompt (design notes 54.11 R2: every use, forced = first use per category in text order, occupied =
+    the union of every line's survivors, scope ad/all/...)."""
     if already_processed(p):
         debug("process        = skipped (prompts already expanded by PromptBlocks)")
         return
@@ -376,21 +389,27 @@ def process(p, tab, args, load_blocks, hook_ready, log=print, debug=_noop, adeta
 
     original = p.prompt
     original_pos = list(p.all_prompts)
+    marker = region_marker if isinstance(region_marker, str) and region_marker.strip() else None
+    if marker is not None:
+        debug("region marker  =", marker)
     try:
         # Positive list also records the depth-0 picks and the sub-block trace per image (section 15)
         # and the block uses per image (section 31a, ADetailer texts).
         # Section 38: bans apply in every list (each prompt its own ban set); the effects of the main
         # positive / negative lists go to the debug console only (no infotext key).
-        img_uses, img_occupied, pos_bans, neg_bans = [], [], [], []
+        img_uses, img_occupied, img_structures, pos_bans, neg_bans = [], [], [], [], []
         new_pos, img_picks, img_traces = picks.expand_recorded(p.all_prompts, img_seeds, blocks,
                                                                uses=img_uses, ban_events=pos_bans,
-                                                               regions=regions, occupied=img_occupied)
-        new_neg = expand_list(p.all_negative_prompts, img_seeds, blocks, lora=False, ban_events=neg_bans)
+                                                               regions=regions, occupied=img_occupied,
+                                                               structures=img_structures, marker=marker)
+        new_neg = expand_list(p.all_negative_prompts, img_seeds, blocks, lora=False, ban_events=neg_bans,
+                              marker=marker)
         hr_pos = getattr(p, "all_hr_prompts", None)
         hr_neg = getattr(p, "all_hr_negative_prompts", None)
         # Hires positive: the same picks.expand_one call as the main positive list (same scope, same seed).
-        new_hr_pos = picks.expand_recorded(hr_pos, img_seeds, blocks, regions=hr_regions)[0] if hr_pos else None
-        new_hr_neg = expand_list(hr_neg, img_seeds, blocks, lora=False) if hr_neg else None
+        new_hr_pos = (picks.expand_recorded(hr_pos, img_seeds, blocks, regions=hr_regions, marker=marker)[0]
+                      if hr_pos else None)
+        new_hr_neg = expand_list(hr_neg, img_seeds, blocks, lora=False, marker=marker) if hr_neg else None
     except parser.BlockCycleError as e:
         log(f"[PromptBlocks] ERROR: {e} - prompts left unchanged")
         mark_processed(p)  # see the "not blocks" case above
@@ -400,17 +419,18 @@ def process(p, tab, args, load_blocks, hook_ready, log=print, debug=_noop, adeta
         debug(line)
 
     table = store_adetailer_additions(p, add_adetailer, blocks, img_uses, img_seeds, hook_ready, log, debug,
-                                      img_occupied=img_occupied)
+                                      img_occupied=img_occupied, marker=marker)
     # Section 52 step C: with Couple regions (Horizontal) each region's ADetailer text goes to its own [SEP]
     # part, and an empty ADetailer prompt becomes one automatic part per region.
     # Only with "Add ADetailer text" on (add_adetailer is already False when the integration is off).
     route = (add_adetailer and regions is not None
              and region_settings.get("direction") == couple.DIRECTIONS["Horizontal"])
-    plans = store_region_plans(p, route, blocks, original_pos, new_pos, img_uses, img_seeds, regions,
-                               keep_loras, hook_ready, log, debug)
+    plans = store_region_plans(p, route, blocks, img_structures, new_pos, img_seeds, keep_loras, hook_ready,
+                               log, debug, marker=marker)
+    used = has_regions(img_structures)
     # Section 52 step D: Couple / ADetailer combinations that do not work as the user may expect.
-    warn_once(couple_warnings(p, reading, original_pos, new_pos, add_adetailer, bool(plans), adetailer_sort),
-              log, debug)
+    warn_once(couple_warnings(p, reading, original_pos, new_pos, add_adetailer, bool(plans), adetailer_sort,
+                              used=used), log, debug)
     # Sections 33 F / 34 B: what the hook really appended to ADetailer's prompts, per image (information
     # only, not pasted). Images the hook did not touch (ADetailer Enable off, tab off) get no key.
     applied = getattr(p, adetailer.APPLIED_ATTR, None)
@@ -438,12 +458,10 @@ def process(p, tab, args, load_blocks, hook_ready, log=print, debug=_noop, adeta
         # Design notes 42 A: the seed image i was expanded with (strings: seed 0 must be written).
         p.extra_generation_params[SEED_INFOTEXT_KEY] = ImageInfotext([str(s) for s in img_seeds])
         # Design notes 54.3 / 54.11: which randomness engine made the picks (information only, not pasted).
-        # Step 3b: only when no prompt of the run took the old Couple-regions path (still random.Random);
-        # step 3c makes it unconditional.
-        if not any(picks.uses_old_regions(pr, regions) for pr in original_pos + list(hr_pos or [])):
-            p.extra_generation_params[RNG_INFOTEXT_KEY] = RNG_VERSION
-        # Section 52 step B: only when a positive prompt really had more than one region.
-        if regions is not None and any(regions["separator"] in pr for pr in original_pos):
+        p.extra_generation_params[RNG_INFOTEXT_KEY] = RNG_VERSION
+        # Section 52 step B / 54.11 step 3c: only when a positive prompt's final structure has Couple
+        # regions (lines from the template or from inside blocks).
+        if used:
             p.extra_generation_params[REGIONS_INFOTEXT_KEY] = couple.infotext(region_settings)
 
     debug("changed        =", changed)

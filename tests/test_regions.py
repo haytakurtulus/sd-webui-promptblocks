@@ -320,17 +320,21 @@ def test_expand_recorded_without_regions_unchanged():
 
 
 def test_expand_recorded_with_regions():
+    # Section 54 step 3c: with a regions dict every prompt is engine v2 lines (expansion.expand_positive with
+    # couple=...); the records and structure per image are the ones expand_positive returns.
     blocks = make_blocks()
-    prompts = ["~Snowman\n~Alice\n%PChar", "~Alice.armor\n~Bella"]
-    us, ev = [], []
-    texts, pk, tr = picks.expand_recorded(prompts, [1, 2], blocks, uses=us, ban_events=ev,
-                                          regions={"separator": "\n", "background": "first"})
+    prompts = ["~Snowman\n~Alice\n%PChar", "~Alice.armor\n~Bella\nbest"]
+    us, ev, occ, sts = [], [], [], []
+    settings = {"separator": "\n", "background": "first"}
+    texts, pk, tr = picks.expand_recorded(prompts, [1, 2], blocks, uses=us, ban_events=ev, occupied=occ,
+                                          structures=sts, regions=settings)
     for i, (p, s) in enumerate(zip(prompts, [1, 2])):
-        u2, pk2, tr2 = [], [], []
-        assert texts[i] == regions.expand_regions(p, blocks, random.Random(s), background="first",
-                                                  trace=tr2, picks=pk2, uses=u2)
-        assert pk[i] == pk2 and tr[i] == tr2 and us[i] == u2
-    # Common line "~Alice.armor" occupies Outfit for the region: Bella gets no outfit.
-    assert texts[1] == "ARMOR\nbella, <lora:alice:0.8>, <lora:bella:1>"
+        want = expansion.expand_positive(p, blocks, s, couple=settings)
+        assert texts[i] == want.text and pk[i] == want.picks and tr[i] == want.trace and us[i] == want.uses
+        assert ev[i] == want.ban_events and occ[i] == want.occupied and sts[i] == want.structure
+        assert sts[i]["kind"] == "regions"
+    # Background line "~Alice.armor" occupies Outfit for every region: Bella gets no outfit.
+    assert texts[1] == "ARMOR\nbella\nbest, <lora:alice:0.8>, <lora:bella:1>"
+    # Missing keys: new line separator, no background line (2 lines are enough then).
     defaults = picks.expand_recorded(["~Alice.armor\n~Bella"], [0], blocks, regions={})
     assert defaults[0] == ["ARMOR\nbella, BELLA_DRESS, <lora:alice:0.8>, <lora:bella:1>"]

@@ -281,7 +281,7 @@ class Handler(BaseHTTPRequestHandler):
             "text": r.text, "seed": seed, "from_field": from_field,
             "unknown": unknown, "all_inactive": all_inactive,
             "subs_picked": subrows.api_trace(r.trace),
-            "occupied_slots": preview.occupied_slot_list(r, req.get("prompt", ""), BLOCKS),
+            "occupied_slots": preview.occupied_slot_list(r),
             "chance": chance.chance_lines(r.chance_events),
             "bans": bans.ban_lines(r.ban_events),
         })
