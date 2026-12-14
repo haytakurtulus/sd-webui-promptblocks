@@ -853,19 +853,29 @@ class _Breaks:
     """Where a text breaks into Couple lines and what each break is written as in the output.
 
     Template text: only the active separator itself (Couple's own rule; a template newline with another
-    separator is plain text). Block texts (own text, sub-block texts): a new line, the active separator
-    literally, or the marker word (whole word: no letter / digit / "_" on either side). Output: the
-    separator and the marker are written as the separator; a block new line is written as the separator
-    when the separator is a new line or blank-only, else as " " + separator + " " (so "a\\nb" -> "a SEP b").
+    separator is plain text). Block texts (own text, sub-block texts):
+      - marker unset: a new line or the active separator literally;
+      - marker set (design notes 54.10): the marker word (whole word: no letter / digit / "_" on either
+        side) and the active separator literally, but only the marker when the separator is a new line or
+        blank-only. A block new line is then plain LAYOUT text, never a break.
+    Output of a break: the separator and the marker are written as the separator; a block new line break
+    (marker unset) is written as the separator when the separator is a new line or blank-only, else as
+    " " + separator + " " (so "a\\nb" -> "a SEP b"). Output of a layout new line (marker set) in the
+    "regions" result: `layout` (" " when the separator is a new line or blank-only, so Couple does not
+    split there; None = written as is otherwise); the "single" result / expand() keep it as a new line.
     A break that overlaps a ~ / % token (e.g. a marker spelled inside a block name) is not a break."""
 
     def __init__(self, separator, marker):
         self.sep = separator
-        self.newline = separator if (separator == "\n" or not separator.strip()) else f" {separator} "
-        alts = [re.escape(separator)]
+        newline_sep = separator == "\n" or not separator.strip()
+        self.newline = separator if newline_sep else f" {separator} "
+        self.layout = " " if (marker and newline_sep) else None
+        alts = []
+        if not (marker and newline_sep):
+            alts.append(re.escape(separator))
         if marker:
             alts.append(_marker_re(marker).pattern)
-        if separator != "\n":
+        elif separator != "\n":
             alts.append(re.escape("\n"))
         self.block_re = re.compile("|".join(alts))
         self.template_re = re.compile(re.escape(separator))
@@ -1235,6 +1245,17 @@ class _LineRenderer(_Renderer):
             details["lines"] = True
         super().event(kind, by, **details)
 
+    def layout(self, sec, text):
+        """Plain text of a BLOCK text section with its layout new lines (never breaks here: the break
+        spans are cut out before) written as _Breaks.layout (54.10); template text is never touched."""
+        rep = self.s.br.layout
+        if rep is None or sec is self.s.root or "\n" not in text:
+            return text
+        return text.replace("\n", rep)
+
+    def plain(self, sec, a, b, marks):
+        return self.layout(sec, super().plain(sec, a, b, marks))
+
     def section(self, sec):
         if not getattr(sec, "split", False):
             return super().section(sec)
@@ -1246,12 +1267,12 @@ class _LineRenderer(_Renderer):
             nonlocal bi
             while bi < len(spans) and spans[bi][1] <= b:
                 s, e = spans[bi]
-                texts[-1] += sec.text[a:s]
+                texts[-1] += self.layout(sec, sec.text[a:s])
                 joins.append(emits[bi])
                 texts.append("")
                 a = e
                 bi += 1
-            texts[-1] += sec.text[a:b]
+            texts[-1] += self.layout(sec, sec.text[a:b])
 
         pos = 0
         for m, n in zip(sec.matches, sec.nodes):
@@ -1321,14 +1342,20 @@ def expand_lines(prompt, blocks, seed, *, separator, background, marker=None, do
 
     `separator`: the ACTIVE Couple separator (already converted with couple.couple_separator; non-empty
     str). `background`: None, "first" or "last" (Couple's background line). `marker`: optional extra
-    region-marker word for block texts (None / blank = new line only). Other arguments as expand(); the
+    region-marker word for block texts (None / blank = new lines break; set = new lines in block texts are
+    layout text, see BREAKS). Other arguments as expand(); the
     records get REGION_KEY ("region": index among the non-background lines, None = background line) in
     "regions" mode and are appended in text order of the final text; `occupied_out` gets the union of
     every line's survivors (per-line maps are in `structure`).
 
-    BREAKS. Template: the separator only. Block texts (own / sub-block texts): a new line, the separator
-    literally, or the marker word (_Breaks). In the output a break from a block text is written as the
-    separator (a new line as " SEP " when SEP is not a new line); template text is never converted.
+    BREAKS. Template: the separator only. Block texts (own / sub-block texts), marker unset: a new line or
+    the separator literally. Marker set (54.10): a new line in a block text is NOT a break (layout text);
+    the breaks are the marker word and the separator literally, or only the marker word when the separator
+    is a new line / blank-only (_Breaks). In the output a break from a block text is written as the
+    separator (a new line break as " SEP " when SEP is not a new line); a layout new line is written as " "
+    in the "regions" result when the separator is a new line / blank-only (Couple would split there), else
+    as is; template text is never converted. Only real breaks count for lines, structure and the
+    "{E}/line/{i}" positions (KEYS).
     Text before the first / after the last break of a block joins the line its token is on, as Couple
     sees it. A block whose rendered text contains a break is STRUCTURAL (no flag).
 
@@ -1360,8 +1387,9 @@ def expand_lines(prompt, blocks, seed, *, separator, background, marker=None, do
     Occurrence counters (#n) run per piece. Everything else as expand().
 
     MARKER WITHOUT LINES. In the "single" result a marker word in block texts (whole word, outside ~ / %
-    tokens, as _Breaks) is written as a new line, exactly expand(..., marker=marker); block new lines,
-    a literal separator in a block text and all template text stay as written.
+    tokens, as _Breaks) is written as a new line, exactly expand(..., marker=marker); block new lines
+    (layout text: never written as " " here), a literal separator in a block text and all template text
+    stay as written.
 
     STRUCTURE (dict):
       "kind": "regions" | "single"; "needed": 2 | 3; "separator"; "background"; "marker";

@@ -145,7 +145,8 @@ def test_marker_word_in_a_block_is_a_break():
         assert split_strip(t1, "\n") == lines_of(st1) == lines_of(st2) == split_strip(t2, "COUPLE")
     t, st = xl("%PPoseM", b, 0)  # no marker set: plain text, one line
     assert st["kind"] == "single" and "BREAKX" in t
-    b["Word"] = {"category": "W", "text": "a BREAKXY b\nc BREAKX d"}  # whole word only
+    # whole word only; with a marker set a block new line is layout text, the literal separator still breaks
+    b["Word"] = {"category": "W", "text": "a BREAKXY b COUPLE c BREAKX d"}
     _, st = xl("~Word", b, 0, sep="COUPLE", marker="BREAKX")
     assert lines_of(st) == ["a BREAKXY b", "c", "d"]
 
@@ -161,6 +162,105 @@ def test_literal_separator_in_a_block_splits_and_template_newline_does_not():
         text, st = xl("intro\n~Hug", b, seed, sep="COUPLE")
         assert st["kind"] == "regions" and lines_of(st)[0] == "intro\n2girls, hugging"
         assert split_strip(text, "COUPLE") == lines_of(st)
+
+
+# --- layout new lines in blocks when a marker is set (54.10 item 1) ------------------------------------------------
+
+def layout_blocks():
+    return {
+        "Two": {"category": "Cat", "text": "a\nb"},
+        "c1": {"category": "Cat", "text": "c1"},
+        "c2": {"category": "Cat", "text": "c2"},
+        "Mk": {"category": "CatM", "text": "a MARK b"},
+        "d1": {"category": "CatM", "text": "d1"},
+        "L": {"category": "X", "text": "x1\nx2"},
+        "LSub": {"category": "X", "text": "own", "subs": [sub("s", "s1\ns2")]},
+        "Y": {"category": "X", "text": "y1 COUPLE y2"},
+        "Z": {"category": "X", "text": "z1 MARK z2"},
+        "Mixed": {"category": "X", "text": "m1 MARK m2\nm3"},
+        "P": {"category": "X", "text": "x\n%Pool MARK %Pool"},
+        "p1": {"category": "Pool", "text": "p1"},
+        "p2": {"category": "Pool", "text": "p2"},
+        "p3": {"category": "Pool", "text": "p3"},
+    }
+
+
+def test_marker_set_layout_new_line_in_a_block_is_no_break():
+    b = layout_blocks()
+    used = old_rule_four = 0
+    for seed in range(300):
+        us, ev = [], []
+        text, st = xl("q\n%Cat\n%Cat", b, seed, marker="MARK", uses=us, ban_events=ev)
+        assert st["kind"] == "regions" and len(st["lines"]) == 3 and len(text.split("\n")) == 3
+        assert not any(e.get("lines") for e in ev)
+        assert split_strip(text, "\n") == lines_of(st)
+        if any(u["block"] == "Two" for u in us):
+            used += 1
+            assert "a b" in lines_of(st)[1:] and "a\nb" not in text
+        old_rule_four += len(xl("q\n%Cat\n%Cat", b, seed)[1]["lines"]) == 4  # marker unset: today's rule
+    assert used > 50 and old_rule_four > 50
+
+
+def test_marker_set_marker_word_in_a_block_still_adds_a_line():
+    b = layout_blocks()
+    seen = 0
+    for seed in range(300):
+        us = []
+        text, st = xl("q\n%CatM\n%CatM", b, seed, marker="MARK", uses=us)
+        n_mk = sum(u["block"] == "Mk" for u in us)
+        assert st["kind"] == "regions" and len(st["lines"]) == 3 + n_mk
+        assert "MARK" not in text and split_strip(text, "\n") == lines_of(st)
+        if n_mk:
+            seen += 1
+            assert "a" in lines_of(st) and "b" in lines_of(st)
+    assert seen > 50
+
+
+def test_marker_set_word_separator_keeps_layout_new_line():
+    b = layout_blocks()
+    for seed in range(20):
+        ev = []
+        text, st = xl("q COUPLE ~L COUPLE r", b, seed, sep="COUPLE", marker="MARK", ban_events=ev)
+        assert st["kind"] == "regions" and lines_of(st) == ["q", "x1\nx2", "r"] and text == "q COUPLE x1\nx2 COUPLE r"
+        assert ev == []
+        text, st = xl("q COUPLE ~LSub COUPLE r", b, seed, sep="COUPLE", marker="MARK")
+        assert lines_of(st) == ["q", "own, s1\ns2", "r"]
+    text, st = xl("~Y", b, 0, sep="COUPLE", bg=None, marker="MARK")   # literal separator: still a break
+    assert st["kind"] == "regions" and lines_of(st) == ["y1", "y2"] and text == "y1 COUPLE y2"
+    text, st = xl("~Z", b, 0, sep="COUPLE", bg=None, marker="MARK")   # marker: still a break
+    assert st["kind"] == "regions" and lines_of(st) == ["z1", "z2"] and text == "z1 COUPLE z2"
+    text, st = xl("~Mixed", b, 0, sep="COUPLE", bg=None, marker="MARK")
+    assert lines_of(st) == ["m1", "m2\nm3"] and text == "m1 COUPLE m2\nm3"
+    # newline separator: only the marker breaks, the layout new line becomes a space, the template is untouched
+    text, st = xl("~Mixed\nt", b, 0, bg=None, marker="MARK")
+    assert lines_of(st) == ["m1", "m2 m3", "t"] and text == "m1 \n m2 m3\nt"
+
+
+def test_marker_set_single_and_expand_keep_layout_new_lines():
+    b = layout_blocks()
+    for seed in range(20):
+        for sep in (NL, "COUPLE"):
+            text, st = xl("~L, ~Mixed", b, seed, sep=sep, bg="first", marker="MARK")
+            assert st["kind"] == "single"
+            assert text == "x1\nx2, m1 \n m2\nm3" == engine.expand("~L, ~Mixed", b, seed, marker="MARK")
+        assert xl("~LSub", b, seed, bg=None, marker="MARK")[0] == "own, s1\ns2"
+
+
+def test_marker_set_block_piece_keys_count_only_real_breaks():
+    b = layout_blocks()
+    pool = [("p1", 1), ("p2", 1), ("p3", 1)]
+    E = "pos/main/block/P#0"
+    for seed in range(100):
+        text, st = xl("~P", b, seed, bg=None, marker="MARK")
+        assert st["kind"] == "regions" and len(st["lines"]) == 2
+        c0 = rng.rank_weighted(seed, E + "/line/0/pick/Pool#0", pool)[0]
+        c1 = rng.rank_weighted(seed, E + "/line/1/pick/Pool#0", pool)[0]
+        assert lines_of(st) == [f"x {c0}", c1]
+        # marker unset: the new line is the break (MARK is plain text), both %Pool on piece line/1 (#0, #1)
+        _, st0 = xl("~P", b, seed, bg=None)
+        d0 = rng.rank_weighted(seed, E + "/line/1/pick/Pool#0", pool)[0]
+        d1 = rng.rank_weighted(seed, E + "/line/1/pick/Pool#1", pool)[0]
+        assert lines_of(st0) == ["x", f"{d0} MARK {d1}"]
 
 
 def marker_blocks():
