@@ -1,8 +1,10 @@
 """Randomness engine v2 for ONE scope (design notes section 54, step 2a). Pure Python, no WebUI imports.
 
 NOT wired in yet: parser.expand() is still what generate / preview / ADetailer call. engine.expand() has the
-same keyword arguments and record shapes so step 3 can swap the callers. Couple lines (54.6 line splitting,
-54.7 separator / marker translation) are step 2b: here the whole prompt is one line, one scope.
+same keyword arguments and record shapes so step 3 can swap the callers. expand() is ONE scope (one line).
+expand_lines() (step 2b, bottom of this module) adds Forge Couple lines: 54.6 lines / regions / structural
+blocks and 54.7 separator / marker translation; see its docstring for breaks, line count, scopes, keys and
+the returned structure.
 
 Every decision is keyed (pb_core/rng.py, "PromptBlocks rng: 2"); there is no random.Random stream, so a
 decision never depends on how many other decisions came before it.
@@ -69,7 +71,9 @@ SOLVER (one scope)
   dense random cyclic ban graphs).
 """
 
-from . import rng
+import re
+
+from . import regions, rng
 from .bans import block_bans, covers, normalize_initial, reaches_chance
 from .lora import block_lora
 from .parser import (BLOCK_SYMBOL, CATEGORY_SYMBOL, MAX_DEPTH, SLOT_DRAW_SEPARATOR, SUB_JOINER, _SILENT, _TOKEN,
@@ -84,7 +88,7 @@ _ROUND_LIMIT = 100000  # defensive only; the solve is finite by construction
 class _Node:
     __slots__ = ("id", "kind", "token", "depth", "order", "parent", "ancestors", "stage", "name", "sub", "slot",
                  "chance", "tier", "status", "cur", "drawn", "cands", "cursor", "forced", "exp", "sections",
-                 "overflow", "anc_block", "skipped_anc")
+                 "overflow", "anc_block", "skipped_anc", "line", "lines", "skel")
 
     def __init__(self):
         self.kind = "raw"
@@ -103,6 +107,9 @@ class _Node:
         self.overflow = False
         self.anc_block = None
         self.skipped_anc = None
+        self.line = None    # expand_lines: final line of the token (None in the one-scope engine)
+        self.lines = None   # expand_lines: lines a structural (skeleton) node spans
+        self.skel = False   # expand_lines: frozen structural node (always ALIVE, never re-decided)
 
 
 class _Section:
@@ -164,8 +171,9 @@ class _Solver:
         f = self.forced.get(category)
         return f if isinstance(f, str) and isinstance(self.blocks.get(f), dict) else None
 
-    def incompatible(self, cand, ancestors):
-        """Name of the first ancestor block that `cand`'s bans cover (ancestor immunity), else None."""
+    def incompatible(self, cand, ancestors, node=None):
+        """Name of the first ancestor block that `cand`'s bans cover (ancestor immunity), else None.
+        `node`: the node `cand` is a candidate of (hook for the line solver; unused here)."""
         if not self.apply_bans:
             return None
         bans = self.bans_of(cand)
@@ -241,7 +249,7 @@ class _Solver:
             else:
                 n.kind = "block"
             n.cur = name
-            anc = self.incompatible(name, ancestors)
+            anc = self.incompatible(name, ancestors, n)
             if anc is not None:
                 n.status, n.anc_block = "ancestor", anc
             return n
@@ -271,7 +279,7 @@ class _Solver:
             cursor = 0
             skipped = []
             while cursor < len(n.cands):
-                anc = self.incompatible(n.cands[cursor], ancestors)
+                anc = self.incompatible(n.cands[cursor], ancestors, n)
                 if anc is None:
                     break
                 skipped.append((n.cands[cursor], anc))
@@ -334,7 +342,10 @@ class _Solver:
         parts = [n for n in self.nodes if n.status is None]
         lab, winner, fixed = {}, {}, set()
         for n in parts:
-            if n.stage < stage:
+            if n.skel:
+                lab[n.id] = ALIVE
+                fixed.add(n.id)
+            elif n.stage < stage:
                 lab[n.id], w = self.frozen[n.id]
                 if w is not None:
                     winner[n.id] = w
@@ -350,7 +361,7 @@ class _Solver:
             banners = [u for u in parts if self.bans_of(u.cur)]
             for v in parts:
                 for u in banners:
-                    if u is v or u.stage > v.stage or v in u.ancestors:
+                    if u is v or u.stage > v.stage or v in u.ancestors or not self.can_attack(u, v):
                         continue
                     if self.bans_cover(self.bans_of(u.cur), u.cur, v, v.cur):
                         att_in[v.id].append(u)
@@ -395,6 +406,10 @@ class _Solver:
         self.att_in, self.image_hit = att_in, image_hit
         self.by_id = {n.id: n for n in parts}
 
+    def can_attack(self, u, v):
+        """Scope hook: True when node u's bans may reach node v (always, in one scope)."""
+        return True
+
     def alive_banners(self):
         return [(u, self.bans_of(u.cur)) for u in self.parts if self.lab[u.id] == ALIVE and self.bans_of(u.cur)]
 
@@ -403,7 +418,7 @@ class _Solver:
         v's own descendants)."""
         found = []
         for u, bans in alive:
-            if u is v or u.stage > v.stage or v in u.ancestors:
+            if u is v or u.stage > v.stage or v in u.ancestors or not self.can_attack(u, v):
                 continue
             if self.bans_cover(bans, u.cur, v, cand) and u.cur not in found:
                 found.append(u.cur)
@@ -436,7 +451,7 @@ class _Solver:
             while j < len(v.cands):
                 c = v.cands[j]
                 if not self.covering(v, c, alive):
-                    anc = self.incompatible(c, v.ancestors)
+                    anc = self.incompatible(c, v.ancestors, v)
                     if anc is None:
                         break
                     skipped.append((c, anc))
@@ -480,7 +495,7 @@ class _Solver:
                     occ.setdefault(slot, set()).add(self.occupier(n))
         return occ
 
-    def occupied_for(self, name):
+    def occupied_for(self, name, n=None):
         own = (name, None)
         result = set()
         for occ in (self.init_occ, self.occupiers):
@@ -497,11 +512,11 @@ class _Solver:
             subs = [s for s in normalize_subs(self.blocks[n.cur]) if s["slot"] is not None]
             if not subs:
                 continue
-            busy = self.occupied_for(n.cur)
+            busy = self.occupied_for(n.cur, n)
             pools = {}
             for s in subs:
                 pool = pools.setdefault(s["slot"], [])
-                if s["slot"] in busy or s["mode"] == "exclude":
+                if s["slot"] in busy or s["mode"] == "exclude" or not self.slot_pool_ok(s):
                     continue
                 if s["mode"] == "random" and not rng.roll(self.seed, f"{n.exp}/sub_roll/{s['name']}", sub_chance(s)):
                     continue
@@ -515,6 +530,14 @@ class _Solver:
             self.slotted[(n.id, n.exp)] = (stage + 1, frozenset(chosen))
             made = made or bool(chosen)
         return made
+
+    def slot_pool_ok(self, s):
+        """Hook: False to keep the slotted sub-block `s` out of Rule 2's pool (line solver)."""
+        return True
+
+    def pending_stage(self, stage):
+        """Hook: True when nodes of a later stage exist without a new slotted choice (line solver)."""
+        return False
 
     def run(self):
         stage = 0
@@ -537,7 +560,7 @@ class _Solver:
                     self.frozen[n.id] = (self.lab[n.id], w)
             if stage == 0:
                 self.occupiers = self.final_occupiers()
-            if not self.select_slotted(stage):
+            if not self.select_slotted(stage) and not self.pending_stage(stage):
                 break
             stage += 1
         self.root = self.build()
@@ -545,13 +568,39 @@ class _Solver:
 
 
 class _Renderer:
-    def __init__(self, solver, lora, trace, picks, uses, ban_events, chance_events):
+    def __init__(self, solver, lora, trace, picks, uses, ban_events, chance_events, marker=None):
         self.s = solver
         self.added = set() if lora else None
         self.trace, self.picks, self.uses = trace, picks, uses
         self.ban_events, self.chance_events = ban_events, chance_events
         self.alive = solver.alive_banners()
         self._lines = None
+        self.marker_re = _marker_re(marker) if marker else None
+        self._marks = {}
+
+    def marks(self, sec):
+        """Spans of the marker word in a BLOCK text section (never the prompt itself), outside its tokens."""
+        if self.marker_re is None or sec is self.s.root:
+            return ()
+        found = self._marks.get(sec.text)
+        if found is None:
+            found = self._marks[sec.text] = tuple(
+                b.span() for b in self.marker_re.finditer(sec.text)
+                if not any(m.start() < b.end() and b.start() < m.end() for m in sec.matches))
+        return found
+
+    def plain(self, sec, a, b, marks):
+        """sec.text[a:b] (plain text between tokens) with every marker span inside written as a new line."""
+        if not marks:
+            return sec.text[a:b]
+        out = []
+        for s, e in marks:
+            if a <= s and e <= b:
+                out.append(sec.text[a:s])
+                out.append("\n")
+                a = e
+        out.append(sec.text[a:b])
+        return "".join(out)
 
     def lines(self):
         if self._lines is None:
@@ -581,11 +630,12 @@ class _Renderer:
 
     def section(self, sec):
         out, pos = [], 0
+        marks = self.marks(sec)
         for m, n in zip(sec.matches, sec.nodes):
-            out.append(sec.text[pos:m.start()])
+            out.append(self.plain(sec, pos, m.start(), marks))
             out.append(self.node(n))
             pos = m.end()
-        out.append(sec.text[pos:])
+        out.append(self.plain(sec, pos, len(sec.text), marks))
         text = "".join(out)
         return _clean(text, lines=self.lines()) if _SILENT in text else text
 
@@ -613,7 +663,7 @@ class _Renderer:
                 for c, anc in n.skipped_anc:
                     self.event("kept_out", [c], block=c, category=n.name, ancestor=anc)
             whole = [u.cur for u, bans in self.alive
-                     if CATEGORY_SYMBOL + n.name in bans and n not in u.ancestors]
+                     if CATEGORY_SYMBOL + n.name in bans and n not in u.ancestors and s.can_attack(u, n)]
             whole += [b for b, bans in s.image if CATEGORY_SYMBOL + n.name in bans]
             if whole:
                 self.event("silenced", whole, token=CATEGORY_SYMBOL + n.name)
@@ -683,11 +733,11 @@ class _Renderer:
             if self.trace is not None:
                 self.trace.append((n.cur, n.drawn))
             self.use(n.cur, "slot", n.depth, slot=n.slot, sub=n.drawn)
-            return _append_lora(self.section(n.sections[0][2]), lora)
+            return self.combine([self.section(n.sections[0][2])], lora)
         if n.kind == "sub":
             lora = self.claim(n.cur)
             self.use(n.cur, "sub", n.depth, sub=n.sub)
-            return _append_lora(self.section(n.sections[0][2]), lora)
+            return self.combine([self.section(n.sections[0][2])], lora)
         if n.kind == "cat":
             self.kept_out_events(n)
             if top and self.picks is not None:
@@ -704,6 +754,11 @@ class _Renderer:
             if self.trace is not None:
                 self.trace.append((n.cur, sub))
             parts.append(self.section(sec))
+        return self.combine(parts, lora)
+
+    def combine(self, parts, lora):
+        """A block's rendered sections (own text, then its sub-blocks) joined with ", " (blank ones
+        skipped), plus its LoRA text (None = none)."""
         if len(parts) == 1:
             return _append_lora(parts[0], lora)
         return _append_lora(SUB_JOINER.join(p for p in parts if p.strip()), lora)
@@ -711,7 +766,7 @@ class _Renderer:
 
 def expand(prompt, blocks, seed, *, domain="pos", region="main", lora=True, trace=None, occupied=None,
            picks=None, uses=None, forced=None, apply_bans=True, ban_events=None, bans=None,
-           chance_events=None, nested_chance=False, occupied_out=None):
+           chance_events=None, nested_chance=False, occupied_out=None, marker=None):
     """Expand ~name, ~name.sub, ~name*slot, %Category and %Category?NN with the v2 engine (one scope).
 
     `seed`: the image's Block seed (int). `domain` / `region` form the key prefix "{domain}/{region}".
@@ -724,19 +779,696 @@ def expand(prompt, blocks, seed, *, domain="pos", region="main", lora=True, trac
     `occupied`: slots occupied from outside ({slot: occupiers} or a set of slot names, applying to every
     block). `occupied_out`: if a dict, filled with the survivors' occupiers {slot: set of occupiers}
     (occupier tuples as parser.slot_occupiers; the given `occupied` is not copied into it).
+    `marker`: the "Region marker in blocks" word (design notes 54.7) for the Couple-off path: when given
+    (non-blank), every whole-word marker in block texts (own and sub-block texts; not inside a ~ / %
+    token) is written as a new line, so it never reaches the model as text; the prompt itself is never
+    touched. None / blank: no translation (output identical to calling without it). Keys never change.
 
     New ban event keys (see the module docstring): "ancestor" (a candidate / call that would ban its own
     ancestor block, "by" is the candidate itself), "cycle" (silenced as the loser of a ban cycle, "by" is
     the winner). Raises parser.BlockCycleError when a used block is nested deeper than MAX_DEPTH."""
+    _check_seed(seed)
+    marker = _check_marker(marker)
+    solver = _solve_one(prompt, blocks, seed, rng.key(domain, region), forced, apply_bans, nested_chance, bans,
+                        occupied)
+    return _render_one(solver, lora, trace, picks, uses, ban_events, chance_events, occupied_out, marker)
+
+
+def _check_seed(seed):
     if isinstance(seed, bool) or not isinstance(seed, int):
         raise TypeError("seed must be an int")
-    prefix = rng.key(domain, region)
+
+
+def _check_marker(marker):
+    # None / blank -> None; a non-blank string -> stripped; anything else -> ValueError.
+    if marker is not None and not isinstance(marker, str):
+        raise ValueError("marker must be a string or None")
+    return marker.strip() or None if marker else None
+
+
+def _marker_re(marker):
+    # The marker word as a whole word: no letter / digit / "_" on either side.
+    return re.compile(f"(?<![{_WORD}])" + re.escape(marker) + f"(?![{_WORD}])")
+
+
+def _solve_one(prompt, blocks, seed, prefix, forced, apply_bans, nested_chance, bans, occupied):
     image = normalize_initial(bans) if apply_bans else {}
     solver = _Solver(prompt, blocks, seed, prefix, forced, apply_bans, bool(nested_chance), image, occupied)
     solver.run()
-    out = _Renderer(solver, lora, trace, picks, uses, ban_events, chance_events).section(solver.root)
+    return solver
+
+
+def _render_one(solver, lora, trace, picks, uses, ban_events, chance_events, occupied_out, marker=None):
+    out = _Renderer(solver, lora, trace, picks, uses, ban_events, chance_events, marker).section(solver.root)
     if isinstance(occupied_out, dict):
         occupied_out.clear()
         for slot, who in solver.occupiers.items():
             occupied_out[slot] = set(who)
     return out.replace(_SILENT, "")
+
+
+# =====================================================================================================
+# Lines / Forge Couple regions / structural blocks (design notes 54.6, 54.7; step 2b, not wired in)
+# =====================================================================================================
+
+_LINES = "\x01lines"  # incompatible() result for a candidate that would add region lines (see _LineSolver)
+_WORD = "A-Za-z0-9_"
+
+
+def _roles(count, background):
+    """Role labels of `count` lines in text order for Couple's background setting: "bg" for the
+    background line (first / last / none), "r0", "r1", ... for the others in text order."""
+    bg = regions.common_index(count, background)
+    out, k = [], 0
+    for i in range(count):
+        if i == bg:
+            out.append("bg")
+        else:
+            out.append(f"r{k}")
+            k += 1
+    return out
+
+
+class _Breaks:
+    """Where a text breaks into Couple lines and what each break is written as in the output.
+
+    Template text: only the active separator itself (Couple's own rule; a template newline with another
+    separator is plain text). Block texts (own text, sub-block texts): a new line, the active separator
+    literally, or the marker word (whole word: no letter / digit / "_" on either side). Output: the
+    separator and the marker are written as the separator; a block new line is written as the separator
+    when the separator is a new line or blank-only, else as " " + separator + " " (so "a\\nb" -> "a SEP b").
+    A break that overlaps a ~ / % token (e.g. a marker spelled inside a block name) is not a break."""
+
+    def __init__(self, separator, marker):
+        self.sep = separator
+        self.newline = separator if (separator == "\n" or not separator.strip()) else f" {separator} "
+        alts = [re.escape(separator)]
+        if marker:
+            alts.append(_marker_re(marker).pattern)
+        if separator != "\n":
+            alts.append(re.escape("\n"))
+        self.block_re = re.compile("|".join(alts))
+        self.template_re = re.compile(re.escape(separator))
+        self._cache = {}
+
+    def split(self, text, root, matches):
+        """(spans, emits) of the breaks of `text` (root = the template rule)."""
+        key = (text, root)
+        found = self._cache.get(key)
+        if found is None:
+            spans, emits = [], []
+            for b in (self.template_re if root else self.block_re).finditer(text):
+                s, e = b.span()
+                if e == s or any(m.start() < e and s < m.end() for m in matches):
+                    continue
+                spans.append((s, e))
+                emits.append(self.newline if b.group(0) == "\n" and not root else self.sep)
+            found = self._cache[key] = (spans, emits)
+        return found
+
+
+class _LSection(_Section):
+    __slots__ = ("spans", "emits", "split")
+
+
+class _Multi:
+    """Rendered text that spans several lines: texts[i] is line i's piece, joins[i] the break between
+    piece i and i + 1 (the output separator text)."""
+    __slots__ = ("texts", "joins")
+
+    def __init__(self, texts, joins):
+        self.texts, self.joins = texts, joins
+
+
+def _as_multi(value):
+    return value if isinstance(value, _Multi) else _Multi([value], [])
+
+
+class _LineSolver(_Solver):
+    """The engine solver with Couple line scopes (see expand_lines). Node identity between passes is
+    n.order (token index path, the same in the one-scope engine)."""
+
+    def __init__(self, prompt, blocks, seed, domain, forced, apply_bans, image_bans, breaks, background,
+                 root_labels, skeleton, rejected):
+        super().__init__(prompt, blocks, seed, None, forced, apply_bans, False, image_bans, None)
+        self.domain = domain
+        self.br = breaks
+        self.background = background
+        self.root_labels = root_labels
+        self.skeleton = skeleton          # {order: frozen decision} of the structural nodes
+        self.rejected = rejected          # {(order, candidate)} that would add lines (54.6 stable count)
+        self.skel_info = []               # [(cur, lines)] of the skeleton nodes (after prepare())
+        self.n_lines = len(root_labels)
+        self.bg_line = regions.common_index(self.n_lines, background)
+        self.line_occ = {}                # line -> {slot: occupiers} of the survivors (stage 0)
+        self._line_now = 0
+
+    # ---- tree ----
+
+    def prepare(self):
+        """Dry build: line spans of the skeleton (static), then a clean state for run()."""
+        self.root = self.build()
+        self.skel_info = [(n.cur, frozenset(self.lines_of(n))) for n in self.nodes if n.skel]
+        self.cursors.clear()
+        self.opened.clear()
+
+    def build(self):
+        self.nodes = []
+        text = self.prompt
+        spans, emits = self.br.split(text, True, self.matches(text))
+        prefixes = [rng.key(self.domain, lab) for lab in self.root_labels]
+        if len(prefixes) != len(spans) + 1:
+            raise ValueError("template line labels do not match the template")
+        sec, end = self.lsection(text, spans, emits, prefixes, 0, None, (), 0, (), 0, True)
+        self.n_lines = end + 1
+        self.bg_line = regions.common_index(self.n_lines, self.background)
+        bg = self.bg_line
+        self.nodes.sort(key=lambda n: n.line != bg)  # stable: background first (cycle winner, Tier 2)
+        return sec
+
+    def text_section(self, text, plain, lined, depth, parent, order, stage, ancestors, line, split):
+        spans, emits = self.br.split(text, False, self.matches(text))
+        if spans:
+            # Block texts key their pieces by POSITION (owner 2026-12-14): a block text is not edited when
+            # Couple's background setting flips, so each text line keeps its picks.
+            prefixes = [f"{lined}/line/{i}" for i in range(len(spans) + 1)]
+        else:
+            prefixes = [plain]
+        return self.lsection(text, spans, emits, prefixes, depth, parent, order, stage, ancestors, line, split)
+
+    def lsection(self, text, spans, emits, prefixes, depth, parent, order, stage, ancestors, line, split):
+        matches = self.matches(text)
+        nodes = []
+        counters = {p: ({}, {}, {}) for p in prefixes}  # per prefix: cat_occ, draw_occ, use_occ
+        frag, bi, cur = 0, 0, line
+        for idx, m in enumerate(matches):
+            while bi < len(spans) and spans[bi][0] < m.start():
+                bi += 1
+                frag += 1
+                if split:
+                    cur += 1
+            prefix = prefixes[frag]
+            cat_occ, draw_occ, use_occ = counters[prefix]
+            self._line_now = cur
+            frozen = self.skeleton.get(order + (idx,))
+            if frozen is not None:
+                n = self.frozen_node(m, frozen, prefix, idx, depth, parent, order + (idx,), stage, ancestors,
+                                     cat_occ, draw_occ)
+            else:
+                n = self.make(m, prefix, idx, depth, parent, order + (idx,), stage, ancestors, cat_occ, draw_occ)
+            n.line = cur
+            nodes.append(n)
+            if n.kind == "raw":
+                continue
+            self.nodes.append(n)
+            if n.cur is None:
+                continue
+            ukey = (f"sub/{n.cur}.{n.drawn if n.kind == 'draw' else n.sub}" if n.kind in ("sub", "draw")
+                    else f"block/{n.cur}")
+            k = use_occ.get(ukey, 0)
+            use_occ[ukey] = k + 1
+            n.exp = f"{prefix}/{ukey}#{k}"
+            if frozen is not None:
+                n.exp = frozen["exp"]
+                self.opened.add((n.id, n.exp))
+                if frozen["slotted"] is not None:
+                    self.slotted[(n.id, n.exp)] = frozen["slotted"]
+            if n.status is None and (n.id, n.exp) in self.opened:
+                if depth + 1 > MAX_DEPTH:
+                    n.overflow = True
+                else:
+                    n.sections, end = self.lchildren(n, cur)
+                    if n.skel:
+                        n.lines = range(cur, end + 1)
+                        cur = end
+        while bi < len(spans):
+            bi += 1
+            if split:
+                cur += 1
+        sec = _LSection(text, matches, nodes)
+        sec.spans, sec.emits, sec.split = spans, emits, split
+        return sec, cur
+
+    def frozen_node(self, m, f, prefix, idx, depth, parent, order, stage, ancestors, cat_occ, draw_occ):
+        n = _Node()
+        n.id = (prefix, idx)
+        n.token = m.group(0)
+        n.depth, n.order, n.parent, n.ancestors, n.stage = depth, order, parent, ancestors, stage
+        n.name = _parts(m)[1]
+        n.kind, n.cur, n.sub, n.drawn, n.slot = f["kind"], f["cur"], f["sub"], f["drawn"], f["slot"]
+        n.tier, n.chance, n.forced = f["tier"], f["chance"], f["forced"]
+        n.skel = True
+        if n.kind == "cat":
+            cat_occ[n.name] = cat_occ.get(n.name, 0) + 1
+            n.cands, n.cursor = [n.cur], 0
+        elif n.kind == "draw":
+            draw_occ[(n.name, n.slot)] = draw_occ.get((n.name, n.slot), 0) + 1
+        return n
+
+    def lchildren(self, n, line):
+        blocks = self.blocks
+        E = n.exp
+        anc = n.ancestors + (n,)
+        split = n.skel
+        if n.kind in ("sub", "draw"):
+            s = get_sub(blocks[n.cur], n.drawn if n.kind == "draw" else n.sub)
+            sec, end = self.text_section(s["text"], E + "/text", E, n.depth + 1, n, n.order + (0,), n.stage, anc,
+                                         line, split)
+            return [(0, None, sec)], end
+        block = blocks[n.cur]
+        own = block.get("text")
+        sec, end = self.text_section(own if isinstance(own, str) else "", E + "/text", E, n.depth + 1, n,
+                                     n.order + (0,), n.stage, anc, line, split)
+        secs = [(0, None, sec)]
+        chosen = self.slotted.get((n.id, E))
+        for i, s in enumerate(normalize_subs(block)):
+            if s["slot"] is None:
+                if s["mode"] == "exclude":
+                    continue
+                if s["mode"] == "random" and not rng.roll(self.seed, f"{E}/sub_roll/{s['name']}", sub_chance(s)):
+                    continue
+                stage = n.stage
+            else:
+                if chosen is None or s["name"] not in chosen[1]:
+                    continue
+                stage = chosen[0]
+            P = f"{E}/subtext/{s['name']}"
+            sec, end = self.text_section(s["text"], P, P, n.depth + 1, n, n.order + (i + 1,), stage, anc, end, split)
+            secs.append((i + 1, s["name"], sec))
+        return secs, end
+
+    # ---- scopes ----
+
+    def lines_of(self, n):
+        return n.lines if (n.skel and n.lines is not None) else (n.line,)
+
+    def can_attack(self, u, v):
+        # Same line, or u reaches the background line (its bans apply in every region line).
+        lu = self.lines_of(u)
+        return v.line in lu or (self.bg_line is not None and self.bg_line in lu)
+
+    def incompatible(self, cand, ancestors, node=None):
+        line = node.line if (node is not None and node.line is not None) else self._line_now
+        if node is not None and (node.order, cand) in self.rejected:
+            return _LINES
+        anc = super().incompatible(cand, ancestors, node)
+        if anc is not None or not self.apply_bans or not self.skel_info:
+            return anc
+        bans = self.bans_of(cand)
+        if not bans:
+            return None
+        for s_cur, s_lines in self.skel_info:  # structural immunity: the skeleton is never silenced
+            if s_cur != cand and (line in s_lines or line == self.bg_line) and \
+                    covers(bans, s_cur, self.blocks[s_cur]):
+                return s_cur
+        return None
+
+    def tier2(self):
+        bg = self.bg_line
+        t1 = {}
+        for n in self.parts:
+            if n.stage == 0 and self.lab[n.id] == ALIVE and (n.skel or n.tier == 1):
+                slot = self.node_slot(n)
+                if slot is not None:
+                    for line in self.lines_of(n):
+                        t1.setdefault(line, set()).add(slot)
+        final, drops = {}, {}
+        for line in sorted(range(self.n_lines), key=lambda x: x != bg):
+            taken = set(self.init_occ) | t1.get(line, set())
+            if bg is not None and line != bg:
+                taken |= final.get(bg, set())
+            for n in self.parts:
+                if n.line == line and not n.skel and n.stage == 0 and n.tier == 2 and self.lab[n.id] == ALIVE:
+                    slot = block_slot(self.blocks[n.cur])
+                    if slot is None:
+                        continue
+                    if slot in taken:
+                        drops[n.id] = slot
+                    else:
+                        taken.add(slot)
+            final[line] = taken
+        if not drops:
+            return False
+        self.dropped.update(drops)
+        self.cursors.clear()
+        self.opened.clear()
+        return True
+
+    def final_occupiers(self):
+        occ = {}
+        for n in self.parts:
+            if n.stage == 0 and (n.skel or n.tier in (1, 2)) and self.lab[n.id] == ALIVE:
+                slot = self.node_slot(n)
+                if slot is not None:
+                    for line in self.lines_of(n):
+                        occ.setdefault(line, {}).setdefault(slot, set()).add(self.occupier(n))
+        self.line_occ = occ
+        union = {}
+        for per in occ.values():
+            for slot, who in per.items():
+                union.setdefault(slot, set()).update(who)
+        return union
+
+    def line_occupied(self, line, inherited=True):
+        """{slot: occupiers} of `line`'s survivors, plus (inherited, region lines) the background's."""
+        result = {}
+        sources = [self.line_occ.get(line, {})]
+        if inherited and self.bg_line is not None and line != self.bg_line:
+            sources.append(self.line_occ.get(self.bg_line, {}))
+        for occ in sources:
+            for slot, who in occ.items():
+                result.setdefault(slot, set()).update(who)
+        return result
+
+    def occupied_for(self, name, n=None):
+        own = (name, None)
+        result = set()
+        line = n.lines[-1] if (n.skel and n.lines is not None) else n.line  # where its sub-blocks land
+        for slot, who in self.line_occupied(line).items():
+            if any(o != own for o in who):
+                result.add(slot)
+        return result
+
+    def pending_stage(self, stage):
+        return any(n.stage > stage for n in self.nodes)
+
+    def slot_pool_ok(self, s):
+        # Line solve: a slotted sub-block whose text has breaks would add lines (the line count is fixed).
+        return not self.skeleton or not self.br.split(s["text"], False, self.matches(s["text"]))[0]
+
+    def new_rejections(self):
+        """{(order, candidate)} of the rendered non-structural nodes whose texts would add lines."""
+        found = set()
+
+        def walk(sec):
+            for n in sec.nodes:
+                if n.kind == "raw" or n.status is not None or self.lab.get(n.id) != ALIVE or not n.sections:
+                    continue
+                if not n.skel and any(s.spans for _, _, s in n.sections):
+                    found.add((n.order, n.cur))
+                    continue
+                for _, _, s in n.sections:
+                    walk(s)
+
+        walk(self.root)
+        return found - set(self.rejected)
+
+
+def _structure(solver, br):
+    """({order: frozen decision}, line count) of a solved tree (one-scope engine or line solver): a
+    rendered node whose rendered texts contain a break is structural (its ancestors then are, too)."""
+    frozen = {}
+    lab = solver.lab
+
+    def breaks(sec, root):
+        total = len(br.split(sec.text, root, sec.matches)[0])
+        for n in sec.nodes:
+            if n.kind == "raw" or n.status is not None or lab.get(n.id) != ALIVE or not n.sections:
+                continue
+            per = [(i, breaks(s, False)) for i, _, s in n.sections]
+            extra = sum(x for _, x in per)
+            if extra:
+                total += extra
+                # The chosen slotted sub-blocks are frozen only when one of them adds lines; otherwise the
+                # line solve chooses them again from its own line's slots (like any other block).
+                slotted = None
+                if n.kind in ("block", "cat"):
+                    subs = normalize_subs(solver.blocks[n.cur])
+                    if any(x and i > 0 and subs[i - 1]["slot"] is not None for i, x in per):
+                        slotted = solver.slotted.get((n.id, n.exp))
+                frozen[n.order] = {"kind": n.kind, "cur": n.cur, "sub": n.sub, "drawn": n.drawn, "slot": n.slot,
+                                   "exp": n.exp, "tier": n.tier, "chance": n.chance, "forced": n.forced,
+                                   "slotted": slotted}
+        return total
+
+    return frozen, breaks(solver.root, True) + 1
+
+
+class _Rec(list):
+    """Record list of the line renderer: append() stores (current line, entry)."""
+
+    def __init__(self, renderer):
+        super().__init__()
+        self.r = renderer
+
+    def append(self, item):
+        super().append((self.r.stack[-1], item))
+
+
+class _LineRenderer(_Renderer):
+    def __init__(self, solver):
+        self.stack = [0]
+        self.rec = {k: _Rec(self) for k in ("trace", "picks", "uses", "ban_events", "chance_events")}
+        r = self.rec
+        super().__init__(solver, False, r["trace"], r["picks"], r["uses"], r["ban_events"], r["chance_events"])
+
+    def node(self, n):
+        self.stack.append(n.line)
+        try:
+            return super().node(n)
+        finally:
+            self.stack.pop()
+
+    def event(self, kind, by, **details):
+        if details.get("ancestor") == _LINES:
+            del details["ancestor"]
+            details["lines"] = True
+        super().event(kind, by, **details)
+
+    def section(self, sec):
+        if not getattr(sec, "split", False):
+            return super().section(sec)
+        texts, joins = [""], []
+        spans, emits = sec.spans, sec.emits
+        bi = 0
+
+        def plain(a, b):
+            nonlocal bi
+            while bi < len(spans) and spans[bi][1] <= b:
+                s, e = spans[bi]
+                texts[-1] += sec.text[a:s]
+                joins.append(emits[bi])
+                texts.append("")
+                a = e
+                bi += 1
+            texts[-1] += sec.text[a:b]
+
+        pos = 0
+        for m, n in zip(sec.matches, sec.nodes):
+            plain(pos, m.start())
+            r = _as_multi(self.node(n))
+            texts[-1] += r.texts[0]
+            joins.extend(r.joins)
+            texts.extend(r.texts[1:])
+            pos = m.end()
+        plain(pos, len(sec.text))
+        lines = self.lines()
+        texts = [_clean(t, lines=lines) if _SILENT in t else t for t in texts]
+        return _Multi(texts, joins) if len(texts) > 1 else texts[0]
+
+    def combine(self, parts, lora):
+        if all(isinstance(p, str) for p in parts):
+            return super().combine(parts, lora)
+        acc = _Multi(list(_as_multi(parts[0]).texts), list(_as_multi(parts[0]).joins))
+        for p in parts[1:]:
+            pm = _as_multi(p)
+            a, b = acc.texts[-1], pm.texts[0]
+            if a.strip() and b.strip():
+                acc.texts[-1] = a + SUB_JOINER + b
+            elif b.strip():
+                acc.texts[-1] = b
+            elif not a.strip():
+                acc.texts[-1] = ""
+            acc.joins.extend(pm.joins)
+            acc.texts.extend(pm.texts[1:])
+        return acc
+
+
+def _append_loras(text, loras):
+    # As regions.py: LoRA texts joined with ", " at the end of `text`; trailing whitespace and one trailing
+    # "," of the text are dropped first. A blank text gets just the LoRAs.
+    if not loras:
+        return text
+    joined = SUB_JOINER.join(loras)
+    base = text.rstrip()
+    if base.endswith(","):
+        base = base[:-1].rstrip()
+    return base + SUB_JOINER + joined if base else joined
+
+
+def _first_uses(blocks, *use_lists):
+    # {category: block} of the first use per category, over the lists in the given order (54.3 / O6).
+    found = {}
+    for uses in use_lists:
+        for u in uses:
+            b = blocks.get(u.get("block"))
+            cat = b.get("category") if isinstance(b, dict) else None
+            if isinstance(cat, str) and cat not in found:
+                found[cat] = u["block"]
+    return found
+
+
+def _extend(target, items):
+    if target is not None:
+        target.extend(items)
+
+
+def expand_lines(prompt, blocks, seed, *, separator, background, marker=None, domain="pos", lora=True,
+                 trace=None, picks=None, uses=None, forced=None, apply_bans=True, ban_events=None, bans=None,
+                 chance_events=None, occupied_out=None):
+    """Expand `prompt` for Forge Couple Basic mode: the final lines Couple will split the expanded text into,
+    each its own scope (design notes 54.6 / 54.7). Returns (text, structure).
+
+    `separator`: the ACTIVE Couple separator (already converted with couple.couple_separator; non-empty
+    str). `background`: None, "first" or "last" (Couple's background line). `marker`: optional extra
+    region-marker word for block texts (None / blank = new line only). Other arguments as expand(); the
+    records get REGION_KEY ("region": index among the non-background lines, None = background line) in
+    "regions" mode and are appended in text order of the final text; `occupied_out` gets the union of
+    every line's survivors (per-line maps are in `structure`).
+
+    BREAKS. Template: the separator only. Block texts (own / sub-block texts): a new line, the separator
+    literally, or the marker word (_Breaks). In the output a break from a block text is written as the
+    separator (a new line as " SEP " when SEP is not a new line); template text is never converted.
+    Text before the first / after the last break of a block joins the line its token is on, as Couple
+    sees it. A block whose rendered text contains a break is STRUCTURAL (no flag).
+
+    LINE COUNT. Couple needs 3 lines with a background line, 2 without ("needed"); with fewer it switches
+    itself off for the generation. When the template alone has fewer pieces than needed, it is first solved
+    as ONE scope with the keys pos/main, exactly expand(); if the line count of that result is below
+    "needed", that result IS the answer (kind "single", text and records identical to expand(...,
+    marker=marker), see MARKER WITHOUT LINES). Otherwise
+    the structural nodes of that solve (the template alone having enough pieces: of a first solve with one
+    scope per template piece) are frozen (picks, expansion keys; their chosen slotted sub-blocks only when
+    one of those adds lines, else the line solve chooses them from the slots of the line their texts land
+    on, leaving out sub-blocks whose text has breaks) and the lines are solved: kind "regions".
+
+    LINE SOLVE. Every line is a scope at every depth (slot tiers, bans, forced picks). The background line
+    is solved first; its survivors' bans and slots apply in every other line; region lines never affect
+    each other or the background. A structural node's bans / slot apply in every line it spans (all lines
+    when it spans the background line). Nothing can silence the structure: a candidate banning a
+    structural block in its scope is skipped / silenced like an ancestor (ban event key "ancestor"), and a
+    non-structural token whose pick would add lines is skipped / silenced (ban event key "lines": True), so
+    the line count never changes during the solve. LoRAs: every block LoRA once, in order of first use
+    (background line first, then the other lines in text order), at the end of the LAST line.
+
+    KEYS. Template pieces: "{domain}/{role}" when the template alone has enough pieces, else "{domain}/main"
+    for the whole template (a template piece role is computed from the template's own piece count; the
+    user moves the background line by hand when switching Couple's First <-> Last, so roles fit). A
+    block / sub-block text with its own breaks: each of its pieces gets "{E}/line/{i}" ("{E}/subtext/{S}/
+    line/{i}" for automatic sub-blocks), i = 0-based POSITION of the piece within that text's own pieces
+    (a block text is not edited when the background setting flips, so each text line keeps its picks).
+    Occurrence counters (#n) run per piece. Everything else as expand().
+
+    MARKER WITHOUT LINES. In the "single" result a marker word in block texts (whole word, outside ~ / %
+    tokens, as _Breaks) is written as a new line, exactly expand(..., marker=marker); block new lines,
+    a literal separator in a block text and all template text stay as written.
+
+    STRUCTURE (dict):
+      "kind": "regions" | "single"; "needed": 2 | 3; "separator"; "background"; "marker";
+      "lines": one dict per final line in text order:
+        "index" (0-based), "role" ("bg", "r0", ... ; "main" for single), "region" (REGION_KEY value),
+        "text" (the line as Couple sees it, stripped; the last line carries the LoRAs; single: the text),
+        "uses", "picks", "trace", "ban_events", "chance_events" (that line's records, same dicts as the
+        caller's lists), "own_occupied" ({slot: occupiers} of the line's survivors; a structural node counts
+        in every line it spans), "occupied" (own + the background line's, for region lines),
+        "forced" ({category: block}: first use per category in text order, own line first, then the
+        background line's; for ADetailer texts of that line).
+    Raises parser.BlockCycleError like expand(); ValueError for a bad separator / background / marker."""
+    _check_seed(seed)
+    if not isinstance(separator, str) or not separator:
+        raise ValueError("separator must be a non-empty string")
+    if background not in regions.BACKGROUNDS:
+        raise ValueError("background must be None, 'first' or 'last'")
+    marker = _check_marker(marker)
+    br = _Breaks(separator, marker)
+    needed = 2 if background is None else 3
+    image = normalize_initial(bans) if apply_bans else {}
+    pieces = len(br.split(prompt, True, list(_TOKEN.finditer(prompt)))[0]) + 1
+    head = {"needed": needed, "separator": separator, "background": background, "marker": marker}
+
+    final = None
+    if pieces < needed:
+        one = _solve_one(prompt, blocks, seed, rng.key(domain, "main"), forced, apply_bans, False, bans, None)
+        skeleton, count = _structure(one, br)
+        if count < needed:
+            return _single(one, blocks, lora, trace, picks, uses, ban_events, chance_events, occupied_out, head,
+                           marker)
+        labels = ["main"] * pieces  # the whole template stays ONE text keyed like the one-scope solve
+    else:
+        labels = _roles(pieces, background)
+        first = _LineSolver(prompt, blocks, seed, domain, forced, apply_bans, image, br, background, labels, {},
+                            frozenset())
+        first.run()
+        skeleton, _ = _structure(first, br)
+        if not skeleton:
+            final = first
+    rejected = set()
+    while final is None:
+        solver = _LineSolver(prompt, blocks, seed, domain, forced, apply_bans, image, br, background, labels,
+                             skeleton, frozenset(rejected))
+        solver.prepare()
+        solver.run()
+        new = solver.new_rejections()
+        if not new:
+            final = solver
+        elif len(rejected) > _ROUND_LIMIT:
+            raise BlockCycleError("Region lines could not be resolved")
+        rejected |= new
+    return _regions(final, blocks, lora, trace, picks, uses, ban_events, chance_events, occupied_out, head)
+
+
+def _single(solver, blocks, lora, trace, picks, uses, ban_events, chance_events, occupied_out, head, marker):
+    tr, pk, us, ev, ce, occ = [], [], [], [], [], {}
+    text = _render_one(solver, lora, tr, pk, us, ev, ce, occ, marker)
+    for target, items in ((trace, tr), (picks, pk), (uses, us), (ban_events, ev), (chance_events, ce)):
+        _extend(target, items)
+    if isinstance(occupied_out, dict):
+        occupied_out.clear()
+        occupied_out.update({slot: set(who) for slot, who in occ.items()})
+    line = {"index": 0, "role": "main", "region": None, "text": text, "uses": us, "picks": pk, "trace": tr,
+            "ban_events": ev, "chance_events": ce, "own_occupied": occ,
+            "occupied": {slot: set(who) for slot, who in occ.items()}, "forced": _first_uses(blocks, us)}
+    return text, dict(head, kind="single", lines=[line])
+
+
+def _regions(solver, blocks, lora, trace, picks, uses, ban_events, chance_events, occupied_out, head):
+    r = _LineRenderer(solver)
+    res = _as_multi(r.section(solver.root))
+    texts = [t.replace(_SILENT, "") for t in res.texts]
+    n = len(texts)
+    if n != solver.n_lines:
+        raise RuntimeError(f"expand_lines: rendered {n} lines, expected {solver.n_lines}")
+    roles = _roles(n, solver.background)
+    region_of = [None if role == "bg" else int(role[1:]) for role in roles]
+    per = [{"trace": [], "picks": [], "uses": [], "ban_events": [], "chance_events": []} for _ in range(n)]
+    targets = {"trace": trace, "picks": picks, "uses": uses, "ban_events": ban_events, "chance_events": chance_events}
+    for kind, rec in r.rec.items():
+        for line, item in rec:
+            if isinstance(item, dict):
+                item = {**item, regions.REGION_KEY: region_of[line]}
+            per[line][kind].append(item)
+            if targets[kind] is not None:
+                targets[kind].append(item)
+    bg = solver.bg_line
+    if lora:
+        order = ([bg] if bg is not None else []) + [i for i in range(n) if i != bg]
+        names = []
+        for i in order:
+            for u in per[i]["uses"]:
+                if u["block"] not in names:
+                    names.append(u["block"])
+        loras = [t for t in (block_lora(blocks.get(x)) for x in names) if t is not None]
+        texts[-1] = _append_loras(texts[-1], loras)
+    out = texts[0] + "".join(j + t for j, t in zip(res.joins, texts[1:]))
+    lines = []
+    for i in range(n):
+        own = {slot: set(who) for slot, who in solver.line_occ.get(i, {}).items()}
+        bg_uses = per[bg]["uses"] if (bg is not None and i != bg) else []
+        lines.append({"index": i, "role": roles[i], "region": region_of[i], "text": texts[i].strip(),
+                      **per[i], "own_occupied": own, "occupied": solver.line_occupied(i),
+                      "forced": _first_uses(blocks, per[i]["uses"], bg_uses)})
+    if isinstance(occupied_out, dict):
+        occupied_out.clear()
+        for slot, who in solver.occupiers.items():
+            occupied_out[slot] = set(who)
+    return out, dict(head, kind="regions", lines=lines)
