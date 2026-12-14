@@ -381,3 +381,19 @@ def test_face_tab_enabled_broken_ranges():
     p = FakeP(adargs=face_tabs())
     p.scripts = None
     assert adetailer.face_tab_enabled(p) is False
+
+
+# ------------------------------------------------------------------------------------- Common Prompts (review fix 5)
+
+def test_common_prompts_definition_spanning_lines_warns_once_per_session():
+    text = couple.WARN_COMMON.format(syntax="{ }")
+    assert text.isascii()
+    prompt = "{c: 2girls,\nforest}\n~Alice\n~Bella"
+    logs, _ = run(FakeP(prompt=prompt))                     # Couple's default Syntax "{ }" (arg 8)
+    assert logs == warned(text)
+    logs, _ = run(FakeP(prompt=prompt))
+    assert logs == []
+    cargs = couple_args()
+    cargs[8] = "off"
+    logs, _ = run(FakeP(prompt="{d: 2girls,\nforest}\n~Alice\n~Bella", cargs=cargs))
+    assert logs == []

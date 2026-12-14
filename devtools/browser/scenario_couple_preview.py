@@ -7,6 +7,8 @@ Checks: the JS reads Couple's widgets (also while Couple's accordion is closed) 
 real clicks on Couple's Enable / Global Effect / Tile Direction refresh the preview; region lines,
 "ADetailer face k" lines, the Vertical note, the "/n" separator hint, the integration-off note; Couple
 Enable off -> the request carries the couple values but the preview shows the old single text.
+Review fixes (section 52): per-region "Occupied slots" line; Couple's Common Prompts "Syntax" radio is read
+(common_parser) and a definition spanning lines gives the Common Prompts note; Syntax "off" removes it.
 
 Starts preview_accordion.py and a headless browser itself (both stopped at the end). Exit code 0 = all passed.
 """
@@ -20,6 +22,8 @@ PREVIEW = "#pb_preview_txt2img"
 REGIONS = ("return [...document.querySelectorAll('%s .pb-preview-region')].map(e => e.textContent);" % PREVIEW)
 FACES = ("return [...document.querySelectorAll('%s .pb-preview-face')].map(e => e.textContent);" % PREVIEW)
 NOTES = ("return [...document.querySelectorAll('%s .pb-preview-note')].map(e => e.textContent);" % PREVIEW)
+SLOTS = ("return [...document.querySelectorAll('%s .pb-preview-slots')].map(e => e.textContent);" % PREVIEW)
+CMP = "#forge_couple_cmp_t2i"
 SINGLE = ("return [...document.querySelectorAll('%s .pb-preview-text:not(.pb-preview-region)')]"
           ".map(e => e.textContent);" % PREVIEW)
 LAST_BODY = "return window.__pvBodies.length ? window.__pvBodies[window.__pvBodies.length - 1] : null;"
@@ -28,6 +32,9 @@ PROMPT = "masterpiece, 2girls\n~saber\n~rin"
 NOTE_OFF = ("⚠ Forge Couple is on, but PromptBlocks' Couple integration is off"
             " (Settings -> PromptBlocks)")
 NOTE_SEP = "⚠ Couple separator '/n' is literal text; use \\n or leave it empty for new lines"
+NOTE_COMMON = ("⚠ Forge Couple Common Prompts ({ }): a definition spans the Couple separator; Couple"
+               " rewrites it before splitting the prompt, so regions may shift. Keep each definition on"
+               " one line.")
 NOTE_VERTICAL = ("⚠ Basic Vertical: per-face ADetailer routing needs Horizontal;"
                  " ADetailer texts go to every face.")
 
@@ -68,7 +75,7 @@ async def main(b):
     check(closed, "53: Couple accordion starts closed")
     got = await b.js("return PromptBlocks.accordion.readCouple('txt2img');")
     check(got == {"enable": False, "compatibility": True, "mode": "Basic", "separator": "",
-                  "direction": "Horizontal", "background": "None", "use_tile": False},
+                  "direction": "Horizontal", "background": "None", "use_tile": False, "common_parser": "{ }"},
           "53: Couple widgets read from the DOM (closed accordion)", got)
     got = await b.js("return PromptBlocks.accordion.readAdetailer('txt2img');")
     check(got == {"enable": False, "tab_enable": True, "model": "face_yolov8n.pt", "prompt": ""},
@@ -134,6 +141,24 @@ async def main(b):
     check(await b.js(FACES) == [], "53: Vertical -> no face lines", await b.js(FACES))
     await click(b, radio_label("Horizontal"))
     await wait_lines(b, NOTES, [], "53: Horizontal again -> no note")
+
+    # ---- review fix 2: occupied slots per region
+    await set_prompt(b, "masterpiece, 2girls\n~saber, ~cape\n~rin")
+    await wait_lines(b, SLOTS, ["Occupied slots: Region 1: Back"], "52 fix: occupied slots per region")
+    # ---- review fix 5: Common Prompts definition spanning the separator ("{ }" is Couple's default)
+    await set_prompt(b, "{c: masterpiece,\n2girls}\n~saber\n~rin")
+    await wait_lines(b, NOTES, [NOTE_COMMON], "52 fix: Common Prompts definition across lines -> note")
+    check((await b.js(LAST_BODY) or {}).get("couple", {}).get("common_parser") == "{ }",
+          "52 fix: request carries Couple's Syntax value", await b.js(LAST_BODY))
+    await click(b, CMP + " > .label-wrap")
+    check(await wait_for(b, "return document.querySelector('%s input[type=radio][value=\"off\"]')"
+                            ".offsetParent !== null;" % CMP, 5), "52 fix: Common Prompts accordion opened")
+    await click(b, '%s label[data-testid="off-radio-label"]' % CMP)
+    await wait_lines(b, NOTES, [], "52 fix: Syntax off -> no Common Prompts note")
+    check((await b.js(LAST_BODY) or {}).get("couple", {}).get("common_parser") == "off",
+          "52 fix: Syntax radio 'off' read", await b.js(LAST_BODY))
+    await set_prompt(b, PROMPT)
+    await wait_lines(b, SLOTS, [], "52 fix: no slots -> no slots line")
 
     # ---- separator typo "/n"
     await click(b, ROOT + " .fc_separator input")

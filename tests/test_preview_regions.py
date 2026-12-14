@@ -332,7 +332,8 @@ def test_couple_args_mapping():
     assert preview.couple_args(None) is None
     args = preview.couple_args(couple_payload())
     assert couple.parse_args(args).settings == {"separator": "\n", "background": regions.FIRST,
-                                                "direction": "horizontal", "mode": "basic", "hires": False}
+                                                "direction": "horizontal", "mode": "basic", "hires": False,
+                                                "common_parser": "off"}
     assert preview.ad_state({"enable": True}) is None
     assert preview.ad_state(ad_payload("x")) == {"enable": True, "tab_enable": True,
                                                  "model": "face_yolov8n.pt", "prompt": "x"}

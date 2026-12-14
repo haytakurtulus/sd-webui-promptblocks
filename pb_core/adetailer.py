@@ -179,7 +179,7 @@ def resolve_text(text, blocks, seed, forced, bans=None, ban_events=None):
                          ban_events=ban_events, nested_chance=True).strip()
 
 
-def image_additions(blocks, uses, seed, errors=None, ban_events=None):
+def image_additions(blocks, uses, seed, errors=None, ban_events=None, forced=None):
     """Additions of one image: a list of TABS lists, tab k = [(block name, resolved text), ...] for every
     block in `uses` (order of first use, each once) whose tab-k ADetailer text is non-empty and resolves
     to a non-empty text. `seed` is the image's block seed. A text whose expansion raises
@@ -187,8 +187,11 @@ def image_additions(blocks, uses, seed, errors=None, ban_events=None):
     Section 38 step 4: each text is resolved under the image's ban set (bans.used_bans(blocks, uses)),
     including the block's own bans (they filter its own ADetailer text like its main text; a ~block token
     is still never silenced by that block's own bans). A text that is empty after silencing adds nothing. `ban_events`: if a list, the ban effects of every resolved
-    text are appended to it."""
-    forced = category_picks(uses)
+    text are appended to it.
+    `forced` ({category: block}): the forced %Category picks; None (default) -> category_picks(uses).
+    ad_regions passes its own (a region's own picks before the common line's, review fix for section 52)."""
+    if forced is None:
+        forced = category_picks(uses)
     image_bans = ban_rules.used_bans(blocks, uses)
     result = [[] for _ in range(TABS)]
     for name in used_blocks(uses):

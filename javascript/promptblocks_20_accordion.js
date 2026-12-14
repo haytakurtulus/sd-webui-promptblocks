@@ -181,11 +181,19 @@
             subsLine.textContent = "Sub-blocks: " + picked.join(", ");
             box.append(subsLine);
         }
-        const occupied = res.occupied_slots || [];
-        if (occupied.length) {
+        // With Forge Couple regions the slots are per region ("region_slots"), e.g.
+        // "Occupied slots: Region 1: Outfit; Background: Hat"; otherwise the prompt-wide list.
+        let slotsText = "";
+        if (Array.isArray(res.region_slots)) {
+            slotsText = res.region_slots.filter(r => (r.slots || []).length)
+                .map(r => `${r.label}: ${r.slots.join(", ")}`).join("; ");
+        } else {
+            slotsText = (res.occupied_slots || []).join(", ");
+        }
+        if (slotsText) {
             const slotsLine = document.createElement("div");
-            slotsLine.className = "pb-preview-subs";
-            slotsLine.textContent = "Occupied slots: " + occupied.join(", ");
+            slotsLine.className = "pb-preview-subs pb-preview-slots";
+            slotsLine.textContent = "Occupied slots: " + slotsText;
             box.append(slotsLine);
         }
         // Section 43: the outcome of each %Category?NN token of this example.
@@ -257,7 +265,9 @@
     // (Basic / Advanced / Mask); the "Couple Separator" textbox (elem_classes "fc_separator", a single-line
     // <input>, as Couple's own couple.js reads it); "Tile Direction" (Horizontal / Vertical) in the
     // ".fc_bsc" group; "Global Effect" (None / First Line / Last Line, elem_classes "fc_global_effect");
-    // img2img only: "Enable Tile Mode" (lib_couple/ui_tile.py).
+    // img2img only: "Enable Tile Mode" (lib_couple/ui_tile.py). Common Prompts: the "Syntax" radio
+    // (off / { } / < >, lib_couple/ui.py lines 178-180) in the accordion elem_id "forge_couple_cmp_t2i" /
+    // "_i2i" (lines 172-175); sent as "common_parser" only when readable (the server's default is "off").
     // ADetailer (aaaaaa/ui.py, elem_id(): "script_<tab>_adetailer_<item>", no suffix for the 1st tab): the
     // global Enable is Forge's InputAccordion "ad_main_accordion" (hidden Gradio checkbox
     // "<id>-checkbox", kept in sync by Forge's inputAccordion.js), "ad_tab_enable", "ad_model" (dropdown,
@@ -303,8 +313,12 @@
                 return null;
             }
             const tile = checkboxByLabel(root, "Enable Tile Mode");
-            return { enable: enable.checked, compatibility: compat ? compat.checked : true, mode,
-                     separator: sep.value, direction, background, use_tile: tile ? tile.checked : false };
+            const result = { enable: enable.checked, compatibility: compat ? compat.checked : true, mode,
+                             separator: sep.value, direction, background, use_tile: tile ? tile.checked : false };
+            const cmp = gradioApp().querySelector(`#forge_couple_cmp_${tab === "img2img" ? "i2i" : "t2i"}`);
+            const syntax = cmp ? checkedRadio(cmp, ["off", "{ }", "< >"]) : null;
+            if (syntax) result.common_parser = syntax;
+            return result;
         } catch (err) {
             return null;
         }

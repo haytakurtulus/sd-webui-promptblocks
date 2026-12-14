@@ -111,7 +111,7 @@ def test_basic_mode_returns_settings():
     r = couple.parse_args(couple_args(background="First Line", direction="Vertical", separator="|",
                                       disable_hr=False))
     assert r.settings == {"separator": "|", "background": "first", "direction": "vertical", "mode": "basic",
-                          "hires": True}
+                          "hires": True, "common_parser": "{ }"}
     assert r.reason is None
     r = couple.parse_args(couple_args(background="Last Line"))
     assert r.settings["background"] == "last" and r.settings["separator"] == "\n"

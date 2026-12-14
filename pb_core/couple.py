@@ -13,9 +13,15 @@ and every access is defensive. Based on Forge Couple 7.1.0 (Haoming02/sd-forge-c
   then a blank result -> newline. The prompt is split on that exact string; every piece is a region.
 - Tile mode (lib_couple/tile_funcs.py, calculate_tiles): Enable and "Enable Tile Mode" both on; Couple then
   rewrites the prompt per tile itself and skips its normal region logic.
+- Common Prompts (arg 8, the "Syntax" radio "off" / "{ }" / "< >", default "{ }", lib_couple/ui.py lines
+  178-180): for "{ }" / "< >" Couple rewrites the prompt with parse_common_prompt (scripts/forge_couple.py
+  lines 107-130, called at lines 168-172) BEFORE it splits it on the separator (line 178). A definition
+  "{key: value}" (regex rf"{op}([^{op}{cs}]+?):([^{op}{cs}]+?){cs}", line 115) may contain new lines, so
+  a definition that spans the separator changes the lines Couple sees (WARN_COMMON).
 
 Only Basic mode gives regions (section 52 spec v1). Everything else -> None plus a reason.
 """
+import re
 from collections import namedtuple
 
 from . import regions as region_rules
@@ -28,6 +34,8 @@ BASIC = "Basic"
 MODES = (BASIC, "Advanced", "Mask")
 DIRECTIONS = {"Horizontal": "horizontal", "Vertical": "vertical"}
 BACKGROUNDS = {"None": None, "First Line": region_rules.FIRST, "Last Line": region_rules.LAST}
+COMMON_OFF = "off"
+COMMON_PARSERS = ("{ }", "< >")  # the values for which Couple parses Common Prompts (forge_couple.py line 168)
 
 # settings: dict or None. reason: why there are no regions (None when settings is set, or Couple is not
 # installed). warn: True when the reason is a problem worth one console line (unreadable / unexpected
@@ -46,6 +54,12 @@ def couple_separator(text):
     return separator
 
 
+def common_parser(value):
+    """Couple's Common Prompts "Syntax" value normalised: "{ }" / "< >" as given, anything else "off"
+    (Couple parses only for those two values, scripts/forge_couple.py line 168)."""
+    return value if value in COMMON_PARSERS else COMMON_OFF
+
+
 def _is_flag(value):
     # Gradio checkboxes give bool; an API call may give 0 / 1. Couple itself tests truthiness.
     return isinstance(value, (bool, int))
@@ -53,23 +67,27 @@ def _is_flag(value):
 
 def parse_args(args):
     """Forge Couple's script args (list / tuple, or a dict with the keys "enable", "disable_hr", "mode",
-    "separator", "direction", "background", optional "use_tile") -> Reading.
+    "separator", "direction", "background", optional "use_tile" and "common_parser" (default "off"))
+    -> Reading.
 
     Regions only for an enabled Couple in Basic mode outside Tile mode: settings = {"separator": str,
     "background": None | "first" | "last", "direction": "horizontal" | "vertical", "mode": "basic",
     "hires": bool (False when Couple's Compatibility toggle switches it off during the hires pass;
-    information only: PromptBlocks uses the regions for the hires prompts either way)}.
+    information only: PromptBlocks uses the regions for the hires prompts either way),
+    "common_parser": "off" | "{ }" | "< >" (Couple's Common Prompts Syntax, arg 8; common_parser())}.
     Never raises."""
     try:
         if isinstance(args, dict):
             enable, disable_hr, mode = args["enable"], args["disable_hr"], args["mode"]
             separator, direction, background = args["separator"], args["direction"], args["background"]
             use_tile = args.get("use_tile")
+            parser_value = args.get("common_parser", COMMON_OFF)
         elif isinstance(args, (list, tuple)):
             if len(args) != ARG_COUNT:
                 return Reading(None, f"Forge Couple sent {len(args)} arguments, expected {ARG_COUNT}", True)
             enable, disable_hr, mode, separator, direction, background = args[:6]
             use_tile = args[11]
+            parser_value = args[8]
         else:
             return Reading(None, f"Forge Couple arguments not readable ({type(args).__name__})", True)
 
@@ -98,6 +116,7 @@ def parse_args(args):
             "direction": DIRECTIONS[direction],
             "mode": "basic",
             "hires": not disable_hr,
+            "common_parser": common_parser(parser_value),
         }, None, False, mode)
     except Exception as e:
         return Reading(None, f"Forge Couple arguments not readable ({type(e).__name__}: {e})", True)
@@ -168,6 +187,9 @@ WARN_SORT = ("ADetailer 'Sort bounding boxes by' is '{value}': faces may get the
 WARN_BATCH = ("Forge Couple uses only the first prompt of a batch for its regions;"
               " images 2+ may not match their lines.")
 WARN_SEPARATOR = "Forge Couple: a block text contains the Couple separator; regions may shift."
+WARN_COMMON = ("Forge Couple Common Prompts ({syntax}): a definition spans the Couple separator; Couple"
+               " rewrites it before splitting the prompt, so regions may shift. Keep each definition on"
+               " one line.")
 
 
 def _ascii(value):
@@ -208,6 +230,22 @@ def pieces_changed(separator, templates, expanded):
     return False
 
 
+def common_spans_separator(settings, prompts):
+    """True when Couple's Common Prompts parser is on ("{ }" / "< >") and some prompt has a definition
+    (Couple's own regex, scripts/forge_couple.py line 115: opening bracket, key, ":", value, closing
+    bracket, no bracket of that syntax in between) whose text contains the separator."""
+    syntax = settings.get("common_parser")
+    sep = settings.get("separator")
+    if syntax not in COMMON_PARSERS or not isinstance(sep, str) or not sep:
+        return False
+    op, cs = (re.escape(b) for b in syntax.split(" "))
+    pattern = re.compile(rf"{op}([^{op}{cs}]+?):([^{op}{cs}]+?){cs}")
+    for prompt in prompts or ():
+        if isinstance(prompt, str) and any(sep in m.group(0) for m in pattern.finditer(prompt)):
+            return True
+    return False
+
+
 def warnings(reading, templates=(), expanded=(), batch_size=None, ad_text=False, face_tab=None,
              routed=False, sort_by=None):
     """Console warning texts for one generation (section 52 step D), in a fixed order. `reading`: this
@@ -221,7 +259,9 @@ def warnings(reading, templates=(), expanded=(), batch_size=None, ad_text=False,
       WARN_SORT when `routed` (step C plans stored) and `sort_by` (ADetailer's ad_bbox_sortby value; None =
       not readable -> no warning) is not "Position (left to right)";
       WARN_BATCH when batch_differs(expanded, batch_size);
-      WARN_SEPARATOR when pieces_changed(separator, templates, expanded).
+      WARN_SEPARATOR when pieces_changed(separator, templates, expanded);
+      WARN_COMMON when common_spans_separator() for the expanded prompts (what Couple parses; the
+      templates when `expanded` is empty).
     Never raises."""
     try:
         if reading is None:
@@ -242,6 +282,8 @@ def warnings(reading, templates=(), expanded=(), batch_size=None, ad_text=False,
             result.append(WARN_BATCH)
         if pieces_changed(settings["separator"], templates, expanded):
             result.append(WARN_SEPARATOR)
+        if common_spans_separator(settings, list(expanded or ()) or list(templates or ())):
+            result.append(WARN_COMMON.format(syntax=settings["common_parser"]))
         return result
     except Exception:
         return []

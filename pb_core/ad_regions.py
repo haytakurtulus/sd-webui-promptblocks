@@ -19,6 +19,7 @@ Region k = index among the NON-common lines, left to right (the "region" key reg
 block uses; None = the common / background line). With Horizontal tiles and ADetailer's "Position (left to
 right)" sort, part k is the k-th face from the left.
 """
+import hashlib
 import re
 
 from . import adetailer
@@ -96,6 +97,26 @@ def region_uses(uses, k):
     return [u for u in uses or [] if isinstance(u, dict) and u.get(region_rules.REGION_KEY) in (None, k)]
 
 
+def region_forced(uses, k):
+    """{category: block} of the forced %Category picks for region k's ADetailer texts: region k's own
+    picks win over the common region's (adetailer.category_picks takes the first pick of a category, so
+    region k's uses are listed before the common ones, whatever line the background is)."""
+    own = [u for u in uses or [] if isinstance(u, dict) and u.get(region_rules.REGION_KEY) == k]
+    common = [u for u in uses or [] if isinstance(u, dict) and u.get(region_rules.REGION_KEY) is None]
+    return adetailer.category_picks(own + common)
+
+
+def region_seed(seed, k):
+    """The seed for region k's ADetailer texts (unforced %Category / ~b*slot / Random sub-block draws) in an
+    image whose block seed is `seed`. Each region gets its own, so two faces with the same ADetailer text
+    do not always draw the same picks. Deterministic across Python sessions (sha256 of "seed:k", first 8
+    bytes as an unsigned int, independent of PYTHONHASHSEED); different for every (seed, k), so image i+1's
+    seed (base + i + 1) does not repeat image i's region seeds. Only used with regions; region-free
+    generation resolves ADetailer texts with the image's own seed."""
+    digest = hashlib.sha256(f"{seed}:{k}".encode("ascii")).digest()
+    return int.from_bytes(digest[:8], "big")
+
+
 class ImagePlan:
     """One image's routing data. `bases`: the automatic prompt base per region (face_text). `additions`:
     per ADetailer tab (adetailer.TABS) a list with one [(block name, text)] list per region. `main`: the
@@ -153,7 +174,8 @@ def image_plan(blocks, template, expanded, uses, seed, *, separator, background,
     """ImagePlan of one image, or None when the template has no region separator (expand_regions then
     did a plain expansion), there is no non-common region, or the expanded prompt does not split into
     the same number of lines as the template (a block text containing the separator; no routing then).
-    `uses`: the image's block uses with "region" keys; `seed`: its block seed; `with_additions` False ->
+    `uses`: the image's block uses with "region" keys; `seed`: its block seed (region k's ADetailer texts
+    use region_seed(seed, k); forced %Category picks: region_forced); `with_additions` False ->
     no block ADetailer texts (only the automatic prompts). `keep_loras` False ("Keep main LoRAs in
     ADetailer" off) -> the automatic parts get the LoRA tags of `expanded` (in order, no duplicates), as
     ADetailer's own empty-prompt fallback would have them. `errors`: as adetailer.image_additions."""
@@ -169,7 +191,8 @@ def image_plan(blocks, template, expanded, uses, seed, *, separator, background,
         return None
     common_text = lines[common] if common is not None else None
     bases = [face_text(common_text, lines[i]) for i in others]
-    per_region = [adetailer.image_additions(blocks, region_uses(uses, k), seed, errors) if with_additions
+    per_region = [adetailer.image_additions(blocks, region_uses(uses, k), region_seed(seed, k), errors,
+                                            forced=region_forced(uses, k)) if with_additions
                   else [[] for _ in range(adetailer.TABS)] for k in range(len(others))]
     additions = [[per_region[k][t] for k in range(len(others))] for t in range(adetailer.TABS)]
     loras = [] if keep_loras else split_lora_tags(expanded)[1]

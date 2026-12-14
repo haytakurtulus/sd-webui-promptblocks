@@ -10,8 +10,8 @@ imported and gets a fixed block set, so the first-start seeding does nothing and
 
 Section 53: with PB_COUPLE=1 the page also has Forge Couple-like and ADetailer-like widgets (the same Gradio
 components, labels, elem_ids and classes as sd-forge-couple's lib_couple/ui.py and ADetailer's aaaaaa/ui.py),
-the "Forge Couple integration" setting starts on, a button flips it (#pa_couple_setting) and two blocks carry
-ADetailer texts.
+the "Forge Couple integration" setting starts on, a button flips it (#pa_couple_setting), two blocks carry
+ADetailer texts and a block "cape" has a block slot (per-region occupied slots).
 
 Usage: python preview_accordion.py [port]      (port default: PB_TAB_PORT or 7999)
 """
@@ -46,6 +46,7 @@ _BLOCKS = {n: {"category": "PChar", "text": n + " text"} for n in ("saber", "rin
 if COUPLE:
     _BLOCKS["saber"]["adetailer"] = ["blue eyes", "", "", ""]
     _BLOCKS["rin"]["adetailer"] = ["green eyes", "", "", ""]
+    _BLOCKS["cape"] = {"category": "PItem", "text": "cape", "slot": "Back"}  # occupies a slot (review fix 2)
 with open(storage.DATA_FILE, "w", encoding="utf-8") as _f:
     json.dump({"version": 1, "blocks": _BLOCKS}, _f)
 
@@ -116,7 +117,7 @@ def couple_widgets(m="t2i"):
                           interactive=False)
         with gr.Accordion(label="Common Prompts", elem_id=f"forge_couple_cmp_{m}", open=False):
             with gr.Row():
-                gr.Radio(("off", "{ }", "< >"), label="Syntax", value="{ }", scale=3)
+                gr.Radio(("off", "{ }", "< >"), label="Syntax", value="{ }", scale=3, interactive=True)
                 gr.Checkbox(True, label="Include Definitions in Prompt", scale=3)
                 gr.Checkbox(False, label="Debug", scale=1)
 

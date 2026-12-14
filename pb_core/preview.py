@@ -11,7 +11,10 @@ of the whole prompt). With a payload (the accordion JS read Forge Couple's widge
   only, Tile mode / Advanced / Mask -> no regions). When the prompt really splits into regions
   (couple.regions_used), it is expanded with regions.expand_regions() like at Generate and the body gets
   "regions" ([{"label", "text"}], the expanded pieces as Forge Couple splits them: the common line is
-  "Background", the others "Region 1..n" in text order) and, for Basic Horizontal with the ADetailer
+  "Background", the others "Region 1..n" in text order), "region_slots" ([{"label", "slots"}], the slots
+  occupied per region, only regions that have some; present whenever "regions" is, possibly []; the
+  prompt-wide "occupied_slots" stays, the JS shows "region_slots" instead) and, for Basic Horizontal with
+  the ADetailer
   integration and "Add ADetailer text" on, "ad_parts" ([{"label": "ADetailer face k", "text"}], what
   ADetailer's 1st tab gets per face, from ad_regions.image_plan() / ImagePlan.route() as the hook does;
   the 1st tab's "every face" entry of "adetailer" is then dropped). With regions and "Add ADetailer text"
@@ -20,6 +23,7 @@ of the whole prompt). With a payload (the accordion JS read Forge Couple's widge
 Keys are added only when they have content, so a payload that changes nothing gives today's body.
 """
 import random
+import re
 import types
 
 from . import ad_regions, adetailer, bans, chance, couple, parser, regions as region_rules, storage, subrows
@@ -30,6 +34,8 @@ FACE_LABEL = "ADetailer face {n}"
 NOTE_INTEGRATION_OFF = ("Forge Couple is on, but PromptBlocks' Couple integration is off"
                         " (Settings -> PromptBlocks)")
 SEPARATOR_TYPO = "/n"
+# The separator box holds only "/n" typos (with whitespace / "\n" escapes around or between them).
+_TYPO_ONLY = re.compile(r"(?:\s|/n|\\n)*")
 NOTE_SEPARATOR = ("Couple separator '/n' is literal text; use \\n or leave it empty for new lines")
 ADDED_PREFIX = "+ "
 NOTHING_ADDED = "(nothing added)"
@@ -42,7 +48,8 @@ def _random_seed():
 def couple_args(payload):
     """The accordion JS's "couple" object -> the dict form of couple.parse_args() (None when it is not a
     dict). JS keys: enable, compatibility, mode, separator, direction, background, use_tile (optional;
-    img2img Tile tab). Values are passed on unchecked: parse_args validates them."""
+    img2img Tile tab), common_parser (optional: Couple's Common Prompts "Syntax" radio; missing -> "off").
+    Values are passed on unchecked: parse_args validates them."""
     if not isinstance(payload, dict):
         return None
     return {
@@ -53,13 +60,23 @@ def couple_args(payload):
         "direction": payload.get("direction"),
         "background": payload.get("background"),
         "use_tile": payload.get("use_tile"),
+        "common_parser": payload.get("common_parser", couple.COMMON_OFF),
     }
+
+
+def separator_typo(separator):
+    """True when Couple's separator box holds the "/n" typo: after stripping, it is made only of "/n"
+    (at least one) plus whitespace / "\\n" escapes ("/n", " /n ", "/n/n", "/n\\n"); "x/next" is not."""
+    if not isinstance(separator, str):
+        return False
+    value = separator.strip()
+    return SEPARATOR_TYPO in value and bool(_TYPO_ONLY.fullmatch(value))
 
 
 def couple_state(payload, enabled):
     """(couple.Reading or None, notes) for the preview. None when there is no readable payload or the
     integration setting is off; notes: NOTE_INTEGRATION_OFF (Couple on, setting off) and NOTE_SEPARATOR
-    (Couple on, separator box contains "/n")."""
+    (Couple on, separator box holds the "/n" typo: separator_typo)."""
     args = couple_args(payload)
     if args is None:
         return None, []
@@ -67,7 +84,7 @@ def couple_state(payload, enabled):
     notes = []
     if on and not enabled:
         notes.append(NOTE_INTEGRATION_OFF)
-    if on and isinstance(args["separator"], str) and SEPARATOR_TYPO in args["separator"]:
+    if on and separator_typo(args["separator"]):
         notes.append(NOTE_SEPARATOR)
     if not enabled:
         return None, notes
@@ -146,6 +163,33 @@ def region_lines(text, separator, background):
     return result
 
 
+def region_slots(prompt, blocks, separator, background, chance_events):
+    """[{"label", "slots"}] of the template `prompt`'s lines (labels as region_lines), each with the sorted
+    slots occupied in that region the way regions.expand_regions counts them: the line's explicit calls
+    (parser.occupied_slots) plus the slots its won %Category?NN picks take, and for every non-common line
+    also the common line's. Lines without an occupied slot are left out."""
+    lines = prompt.split(separator)
+    common = region_rules.common_index(len(lines), background)
+    others = [i for i in range(len(lines)) if i != common]
+    region = {i: k for k, i in enumerate(others)}  # line index -> region index ("region" key of the events)
+    events = {}
+    for e in chance_events or []:
+        events.setdefault(e.get(region_rules.REGION_KEY), []).append(e)
+    common_slots = set()
+    if common is not None:
+        common_slots = set(chance.occupied_slots(parser.occupied_slots(lines[common], blocks), events.get(None)))
+    result = []
+    for entry, (i, line) in zip(region_lines(prompt, separator, background), enumerate(lines)):
+        if i == common:
+            slots = common_slots
+        else:
+            own = chance.occupied_slots(parser.occupied_slots(line, blocks), events.get(region[i]))
+            slots = set(own) | common_slots
+        if slots:
+            result.append({"label": entry["label"], "slots": sorted(slots)})
+    return result
+
+
 def preview_response(prompt, seed=None, *, load=None, couple_payload=None, ad_payload=None,
                      add_adetailer=None, keep_loras=None, couple_enabled=False, adetailer_enabled=True,
                      ad_sort=None, new_seed=_random_seed):
@@ -207,6 +251,9 @@ def preview_response(prompt, seed=None, *, load=None, couple_payload=None, ad_pa
     routed = False
     if use_regions:
         body["regions"] = region_lines(text, settings["separator"], settings["background"])
+        # Review fix (section 52): slots are per region, the prompt-wide "occupied_slots" would mislead.
+        body["region_slots"] = region_slots(prompt, blocks, settings["separator"], settings["background"],
+                                            chance_events)
         if not ad_text:
             # As at Generate: "Add ADetailer text" (or the ADetailer integration) off -> nothing is added.
             body["adetailer"]["tabs"] = []
