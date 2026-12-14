@@ -11,7 +11,10 @@ decision never depends on how many other decisions came before it.
 
 KEY GRAMMAR (part of the rng: 2 contract; every key is "/"-joined, see rng.key)
 
-    scope prefix    S = "{domain}/{region}"                         e.g. "pos/main"
+    scope prefix    S = the scope parts joined with "/"             e.g. "pos/main"
+                    (expand(scope=parts), default ("pos", "main"); domain= / region= are the short form
+                    scope=(domain, region)). Runtime scopes are decided in pb_core/expansion.py, e.g.
+                    "pos/main", "neg/main", "ad/all/{block}/tab{t}", "ad/r{k}/{block}/tab{t}".
     Every text (the prompt, a block text, a sub-block text) has a prefix T; the prompt's T is S.
     Tokens of a text with prefix T:
       %Cat?NN roll          T/chance/{Cat}#{occ}
@@ -145,8 +148,13 @@ class _Solver:
         self._ranks = {}
         self._matches = {}
         self._bans = {}
+        self.decisions = {}  # keys of seed-dependent decisions made during the solve (ordered set, see expand)
 
     # ---- small helpers ----
+
+    def decide(self, key):
+        """Record that the keyed draw `key` could have come out differently with another seed."""
+        self.decisions[key] = None
 
     def bans_of(self, name):
         found = self._bans.get(name)
@@ -166,6 +174,12 @@ class _Solver:
             found = self._ranks[key] = rng.rank_weighted(self.seed, key,
                                                          [(n, block_weight(self.blocks[n])) for n in pool])
         return found
+
+    def roll(self, key, percent):
+        """rng.roll, recording the decision when the percent leaves the outcome open (0 < percent < 100)."""
+        if isinstance(percent, (int, float)) and not isinstance(percent, bool) and 0 < percent < 100:
+            self.decide(key)
+        return rng.roll(self.seed, key, percent)
 
     def fixed(self, category):
         f = self.forced.get(category)
@@ -240,8 +254,12 @@ class _Solver:
                 k = draw_occ.get((name, draw), 0)
                 draw_occ[(name, draw)] = k + 1
                 n.kind, n.slot = "draw", draw
-                n.drawn = cands[0] if len(cands) == 1 else rng.pick_weighted(
-                    self.seed, f"{prefix}/slotdraw/{name}{SLOT_DRAW_SEPARATOR}{draw}#{k}", [(c, 1) for c in cands])
+                if len(cands) == 1:
+                    n.drawn = cands[0]
+                else:
+                    dkey = f"{prefix}/slotdraw/{name}{SLOT_DRAW_SEPARATOR}{draw}#{k}"
+                    self.decide(dkey)
+                    n.drawn = rng.pick_weighted(self.seed, dkey, [(c, 1) for c in cands])
             elif sub is not None:
                 if get_sub(block, sub) is None:
                     return n
@@ -264,7 +282,7 @@ class _Solver:
         if self.apply_bans and chance is not None:
             n.chance = chance
             n.tier = 0 if (self.nested_chance or stage > 0) else 2
-            if fixed is None and not rng.roll(self.seed, f"{prefix}/chance/{name}#{k}", chance):
+            if fixed is None and not self.roll(f"{prefix}/chance/{name}#{k}", chance):
                 n.status = "lost"
                 return n
             if n.id in self.dropped:
@@ -273,7 +291,10 @@ class _Solver:
         if fixed is not None:
             n.cands, n.forced = [fixed], True
         else:
-            n.cands = self.ranked(f"{prefix}/pick/{name}#{k}", pool)
+            rkey = f"{prefix}/pick/{name}#{k}"
+            n.cands = self.ranked(rkey, pool)
+            if len(n.cands) > 1:
+                self.decide(rkey)
         cursor = self.cursors.get(n.id)
         if cursor is None:
             cursor = 0
@@ -311,7 +332,7 @@ class _Solver:
             if s["slot"] is None:
                 if s["mode"] == "exclude":
                     continue
-                if s["mode"] == "random" and not rng.roll(self.seed, f"{E}/sub_roll/{s['name']}", sub_chance(s)):
+                if s["mode"] == "random" and not self.roll(f"{E}/sub_roll/{s['name']}", sub_chance(s)):
                     continue
                 stage = n.stage
             else:
@@ -518,7 +539,7 @@ class _Solver:
                 pool = pools.setdefault(s["slot"], [])
                 if s["slot"] in busy or s["mode"] == "exclude" or not self.slot_pool_ok(s):
                     continue
-                if s["mode"] == "random" and not rng.roll(self.seed, f"{n.exp}/sub_roll/{s['name']}", sub_chance(s)):
+                if s["mode"] == "random" and not self.roll(f"{n.exp}/sub_roll/{s['name']}", sub_chance(s)):
                     continue
                 pool.append(s["name"])
             chosen = set()
@@ -526,7 +547,9 @@ class _Solver:
                 if len(pool) == 1:
                     chosen.add(pool[0])
                 elif pool:
-                    chosen.add(rng.pick_weighted(self.seed, f"{n.exp}/sub_slot/{slot}", [(p, 1) for p in pool]))
+                    skey = f"{n.exp}/sub_slot/{slot}"
+                    self.decide(skey)
+                    chosen.add(rng.pick_weighted(self.seed, skey, [(p, 1) for p in pool]))
             self.slotted[(n.id, n.exp)] = (stage + 1, frozenset(chosen))
             made = made or bool(chosen)
         return made
@@ -764,12 +787,16 @@ class _Renderer:
         return _append_lora(SUB_JOINER.join(p for p in parts if p.strip()), lora)
 
 
-def expand(prompt, blocks, seed, *, domain="pos", region="main", lora=True, trace=None, occupied=None,
+def expand(prompt, blocks, seed, *, domain=None, region=None, scope=None, lora=True, trace=None, occupied=None,
            picks=None, uses=None, forced=None, apply_bans=True, ban_events=None, bans=None,
-           chance_events=None, nested_chance=False, occupied_out=None, marker=None):
+           chance_events=None, nested_chance=False, occupied_out=None, marker=None, decisions_out=None):
     """Expand ~name, ~name.sub, ~name*slot, %Category and %Category?NN with the v2 engine (one scope).
 
-    `seed`: the image's Block seed (int). `domain` / `region` form the key prefix "{domain}/{region}".
+    `seed`: the image's Block seed (int). `scope`: the key prefix as a tuple / list of PARTS, joined with
+    "/" (rng.key: each part a non-empty str or int without "/" or "|", else ValueError / TypeError), e.g.
+    ("pos", "main"), ("neg", "main"), ("ad", "all", block, "tab0"), ("ad", "r1", block, "tab0").
+    `domain` / `region` are the short form scope=(domain, region) (missing ones default to "pos" / "main");
+    giving `scope` together with `domain` or `region` -> ValueError. Nothing given -> ("pos", "main").
     The keyword arguments and record shapes mirror parser.expand():
     trace [(parent, sub)] of automatic / drawn sub-blocks; picks (depth-0 random tokens, text order);
     uses (every block use at any depth, insertion-start order); forced {category: block}; apply_bans=False
@@ -786,12 +813,56 @@ def expand(prompt, blocks, seed, *, domain="pos", region="main", lora=True, trac
 
     New ban event keys (see the module docstring): "ancestor" (a candidate / call that would ban its own
     ancestor block, "by" is the candidate itself), "cycle" (silenced as the loser of a ban cycle, "by" is
-    the winner). Raises parser.BlockCycleError when a used block is nested deeper than MAX_DEPTH."""
+    the winner). Raises parser.BlockCycleError when a used block is nested deeper than MAX_DEPTH.
+
+    `decisions_out` (DECIDED SIGNAL, for the health check): a seed-dependent decision is a keyed draw whose
+    outcome the seed can change:
+      - a %Cat / %Cat?NN rank (T/pick/...) over MORE than one candidate (not a forced pick);
+      - a %Cat?NN chance roll (T/chance/...) with 0 < NN < 100 (only with apply_bans=True, unforced);
+      - a ~name*slot draw (T/slotdraw/...) among more than one sub-block;
+      - a Random sub-block roll (E/sub_roll/...) with 0 < chance < 100 (slot-less or slotted);
+      - a Rule-2 slotted sub-block pick (E/sub_slot/...) among more than one candidate.
+    Every such draw made at any time of the solve counts (also in a node that is later silenced, dropped
+    or re-built: a superset of the draws visible in the result). Hence "no decision" GUARANTEES that every
+    other seed gives the identical result (text and every record), because each draw then had only one
+    possible outcome. If `decisions_out` is a list, the distinct keys of those draws are appended (order
+    of first draw); if a dict, it is cleared and set to {"decided": bool, "keys": [keys]}. It is filled
+    after the solve and before rendering, so it is also filled when rendering raises BlockCycleError
+    (MAX_DEPTH); not when the solve itself raises."""
     _check_seed(seed)
     marker = _check_marker(marker)
-    solver = _solve_one(prompt, blocks, seed, rng.key(domain, region), forced, apply_bans, nested_chance, bans,
-                        occupied)
+    prefix = rng.key(*_scope_parts(scope, domain, region, ("pos", "main")))
+    solver = _solve_one(prompt, blocks, seed, prefix, forced, apply_bans, nested_chance, bans, occupied)
+    _report_decisions(decisions_out, solver.decisions)
     return _render_one(solver, lora, trace, picks, uses, ban_events, chance_events, occupied_out, marker)
+
+
+def _scope_parts(scope, domain, region, default):
+    """The scope as a tuple of parts (see expand). `region` is None for expand_lines (no region part)."""
+    if scope is not None:
+        if domain is not None or region is not None:
+            raise ValueError("give either scope= or domain= / region=, not both")
+        if not isinstance(scope, (tuple, list)) or not scope:
+            raise TypeError("scope must be a non-empty tuple or list of key parts")
+        parts = tuple(scope)
+    else:
+        parts = (default[0] if domain is None else domain,)
+        if len(default) > 1:
+            parts += (default[1] if region is None else region,)
+    rng.key(*parts)  # validates every part
+    return parts
+
+
+def _report_decisions(out, keys):
+    """Fill a decisions_out target (see expand) from an ordered collection of decision keys."""
+    if isinstance(out, list):
+        for k in keys:
+            if k not in out:
+                out.append(k)
+    elif isinstance(out, dict):
+        out.clear()
+        out["decided"] = bool(keys)
+        out["keys"] = list(keys)
 
 
 def _check_seed(seed):
@@ -921,7 +992,7 @@ class _LineSolver(_Solver):
     def __init__(self, prompt, blocks, seed, domain, forced, apply_bans, image_bans, breaks, background,
                  root_labels, skeleton, rejected):
         super().__init__(prompt, blocks, seed, None, forced, apply_bans, False, image_bans, None)
-        self.domain = domain
+        self.domain = tuple(domain)  # scope parts; template line roles are appended
         self.br = breaks
         self.background = background
         self.root_labels = root_labels
@@ -946,7 +1017,7 @@ class _LineSolver(_Solver):
         self.nodes = []
         text = self.prompt
         spans, emits = self.br.split(text, True, self.matches(text))
-        prefixes = [rng.key(self.domain, lab) for lab in self.root_labels]
+        prefixes = [rng.key(*self.domain, lab) for lab in self.root_labels]
         if len(prefixes) != len(spans) + 1:
             raise ValueError("template line labels do not match the template")
         sec, end = self.lsection(text, spans, emits, prefixes, 0, None, (), 0, (), 0, True)
@@ -1055,7 +1126,7 @@ class _LineSolver(_Solver):
             if s["slot"] is None:
                 if s["mode"] == "exclude":
                     continue
-                if s["mode"] == "random" and not rng.roll(self.seed, f"{E}/sub_roll/{s['name']}", sub_chance(s)):
+                if s["mode"] == "random" and not self.roll(f"{E}/sub_roll/{s['name']}", sub_chance(s)):
                     continue
                 stage = n.stage
             else:
@@ -1317,16 +1388,26 @@ def _append_loras(text, loras):
     return base + SUB_JOINER + joined if base else joined
 
 
-def _first_uses(blocks, *use_lists):
-    # {category: block} of the first use per category, over the lists in the given order (54.3 / O6).
+def first_uses(blocks, *use_lists):
+    """{category: block} of the first use per category (54.3 / O6: the ADetailer forced map), over the
+    uses lists (expand(uses=...) shape) in the given order, each in its own order. Every use counts,
+    whatever produced it (~block, ~block.sub, ~block*slot, %Cat, %Cat?NN, at any depth), so the order is
+    the text order of the expanded text. Uses of unknown blocks or blocks without a str category, and
+    entries that are not dicts, are skipped. Never raises for odd input; None lists count as empty."""
     found = {}
     for uses in use_lists:
-        for u in uses:
-            b = blocks.get(u.get("block"))
+        for u in uses or ():
+            if not isinstance(u, dict):
+                continue
+            name = u.get("block")
+            b = blocks.get(name) if isinstance(name, str) else None
             cat = b.get("category") if isinstance(b, dict) else None
             if isinstance(cat, str) and cat not in found:
-                found[cat] = u["block"]
+                found[cat] = name
     return found
+
+
+_first_uses = first_uses  # old private name
 
 
 def _extend(target, items):
@@ -1334,11 +1415,17 @@ def _extend(target, items):
         target.extend(items)
 
 
-def expand_lines(prompt, blocks, seed, *, separator, background, marker=None, domain="pos", lora=True,
+def expand_lines(prompt, blocks, seed, *, separator, background, marker=None, domain=None, scope=None, lora=True,
                  trace=None, picks=None, uses=None, forced=None, apply_bans=True, ban_events=None, bans=None,
-                 chance_events=None, occupied_out=None):
+                 chance_events=None, occupied_out=None, decisions_out=None):
     """Expand `prompt` for Forge Couple Basic mode: the final lines Couple will split the expanded text into,
     each its own scope (design notes 54.6 / 54.7). Returns (text, structure).
+
+    `scope`: the DOMAIN part of the keys as a tuple / list of parts (default ("pos",)); the template line
+    roles ("main", "bg", "r0", ...) are appended to it (see KEYS, where "{domain}" means these parts
+    joined with "/"). `domain=` is the short form scope=(domain,); both given -> ValueError.
+    `decisions_out`: as expand(), over every solve this call runs (the one-scope solve, the first line
+    solve and every line solve), so "no decision" again guarantees the identical result for every seed.
 
     `separator`: the ACTIVE Couple separator (already converted with couple.couple_separator; non-empty
     str). `background`: None, "first" or "last" (Couple's background line). `marker`: optional extra
@@ -1413,12 +1500,16 @@ def expand_lines(prompt, blocks, seed, *, separator, background, marker=None, do
     image = normalize_initial(bans) if apply_bans else {}
     pieces = len(br.split(prompt, True, list(_TOKEN.finditer(prompt)))[0]) + 1
     head = {"needed": needed, "separator": separator, "background": background, "marker": marker}
+    domain = _scope_parts(scope, domain, None, ("pos",))
+    decided = {}
 
     final = None
     if pieces < needed:
-        one = _solve_one(prompt, blocks, seed, rng.key(domain, "main"), forced, apply_bans, False, bans, None)
+        one = _solve_one(prompt, blocks, seed, rng.key(*domain, "main"), forced, apply_bans, False, bans, None)
+        decided.update(one.decisions)
         skeleton, count = _structure(one, br)
         if count < needed:
+            _report_decisions(decisions_out, decided)
             return _single(one, blocks, lora, trace, picks, uses, ban_events, chance_events, occupied_out, head,
                            marker)
         labels = ["main"] * pieces  # the whole template stays ONE text keyed like the one-scope solve
@@ -1427,6 +1518,7 @@ def expand_lines(prompt, blocks, seed, *, separator, background, marker=None, do
         first = _LineSolver(prompt, blocks, seed, domain, forced, apply_bans, image, br, background, labels, {},
                             frozenset())
         first.run()
+        decided.update(first.decisions)
         skeleton, _ = _structure(first, br)
         if not skeleton:
             final = first
@@ -1436,12 +1528,14 @@ def expand_lines(prompt, blocks, seed, *, separator, background, marker=None, do
                              skeleton, frozenset(rejected))
         solver.prepare()
         solver.run()
+        decided.update(solver.decisions)
         new = solver.new_rejections()
         if not new:
             final = solver
         elif len(rejected) > _ROUND_LIMIT:
             raise BlockCycleError("Region lines could not be resolved")
         rejected |= new
+    _report_decisions(decisions_out, decided)
     return _regions(final, blocks, lora, trace, picks, uses, ban_events, chance_events, occupied_out, head)
 
 
