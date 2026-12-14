@@ -156,7 +156,10 @@ def _form_column(c, blocks, status=""):
                                               value=None, allow_custom_value=True, interactive=True,
                                               elem_id="pb_category"))
             c.add("category_hint", gr.Markdown("", elem_classes=["pb-hintline"]))
-            c.add("text", gr.Textbox(label="Text", lines=4, elem_id="pb_text"))
+            # Section 55 b: class "prompt" lets Booru Tag Autocomplete (core selector `.prompt > label >
+            # textarea`) complete tags in the Text and sub-block text boxes; nothing else gets it (the
+            # one-line LoRA box renders as an <input>, which that selector never reaches).
+            c.add("text", gr.Textbox(label="Text", lines=4, elem_id="pb_text", elem_classes=["prompt"]))
             c.add("lora_box", gr.Textbox(label="LoRA", lines=1, max_lines=1, placeholder="<lora:name:0.8>",
                                          info="Added once whenever this block or one of its sub-blocks "
                                               "is used",
@@ -224,7 +227,8 @@ def _sub_rows(c, blocks):
             sc, mw = _SUB_COLS["text"]
             c.add(f"sub_text_{i}", gr.Textbox(
                 label=f"Sub-block {i + 1} text", show_label=False, container=False,
-                placeholder="text", scale=sc, min_width=mw, elem_id=f"pb_sub_text_{i}"))
+                placeholder="text", scale=sc, min_width=mw, elem_id=f"pb_sub_text_{i}",
+                elem_classes=["prompt"]))  # section 55 b
             sc, mw = _SUB_COLS["mode"]
             c.add(f"sub_mode_{i}", gr.Dropdown(
                 choices=MODE_CHOICES, value=subs.NEW_ROW_MODE, label=f"Sub-block {i + 1} mode",

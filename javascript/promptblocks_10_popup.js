@@ -103,10 +103,44 @@
             }));
     }
 
+    // ---------- Booru Tag Autocomplete ("TAC") coexistence (design notes section 55 a) ----------
+    // TAC puts its own list (div.autocompleteParent) as the textarea's next sibling and acts on keys only
+    // while that list has inline display: flex. While our popup is open for a field, the field carries
+    // OPEN_CLASS (style.css hides TAC's list, also when it appears later, async) and TAC's list gets
+    // display: none on open and on close, so its keys go inert and no stale list comes back. Without TAC
+    // there is no such sibling: no-op. Never calls TAC's functions.
+    const OPEN_CLASS = "pb-popup-open";
+    let markedField = null;  // the field that currently carries OPEN_CLASS
+
+    function hideForeignLists(el) {
+        const parent = el && el.parentElement;
+        if (!parent) return;
+        for (const sib of parent.children) {
+            if (sib !== el && sib.classList.contains("autocompleteParent")) sib.style.display = "none";
+        }
+    }
+
+    function markOpen(el) {
+        if (markedField && markedField !== el) unmarkOpen();
+        markedField = el;
+        el.classList.add(OPEN_CLASS);
+        hideForeignLists(el);
+    }
+
+    function unmarkOpen() {
+        const el = markedField;
+        if (!el) return;
+        markedField = null;
+        el.classList.remove(OPEN_CLASS);
+        hideForeignLists(el);
+    }
+
+    // Every close path (accept, Escape, blur, no candidates, a rebuild that finds nothing) ends here.
     function hide() {
         if (pb.popup) pb.popup.style.display = "none";
         pb.items = [];
         pb.match = null;
+        unmarkOpen();
     }
 
     // ---------- Popup footer: content of the highlighted item (design notes section 17) ----------
@@ -227,6 +261,7 @@
         });
         updateFooter(); // in the DOM before positionPopup() measures the popup
         pb.popup.style.display = "block";
+        markOpen(pb.ta);  // section 55 a: also moves the class when the popup switched fields
         positionPopup();
     }
 
@@ -427,6 +462,9 @@
         }
         e.preventDefault();
         e.stopPropagation();
+        // Section 55 a: also stops other listeners on the SAME field (Booru Tag Autocomplete's keydown),
+        // which stopPropagation() alone does not. Only for keys the open popup handled above.
+        e.stopImmediatePropagation();
     }
 
     PB.popup = { update, hide, onKeyDown, onPopupMouseMove, setPlainTokensOnly };

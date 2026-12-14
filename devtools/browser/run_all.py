@@ -34,6 +34,7 @@ SCENARIOS = [
     ("scenario_lora_inbox", "LoRA draft inbox: first scan, tiles, Open next, dismiss / restore, tab count (47 step 3)"),
     ("scenario_broken_file", "unreadable blocks.json: tab built, error in status, no overwrite, Restore (49 A)"),
     ("scenario_couple_preview", "preview: Forge Couple regions + ADetailer face lines from the page (53)"),
+    ("scenario_tac_coexist", "Booru Tag Autocomplete coexistence (fake TAC), class prompt on tab boxes (55)"),
 ]
 
 

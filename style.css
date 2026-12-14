@@ -68,6 +68,12 @@
     flex-shrink: 0;
     background: var(--background-fill-secondary, #2a2a2a);
 }
+/* Section 55 a: Booru Tag Autocomplete's list (div.autocompleteParent, the field's next sibling) stays hidden
+   while our popup is open for that field (promptblocks_10_popup.js sets pb-popup-open); it may appear later
+   (async), hence !important over its inline display: flex. No effect without that extension. */
+textarea.pb-popup-open ~ .autocompleteParent {
+    display: none !important;
+}
 .pb-preview {
     font-size: 13px;
     line-height: 1.4;
