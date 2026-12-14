@@ -1,5 +1,4 @@
 import os
-import random
 import sys
 from typing import Optional
 
@@ -13,8 +12,8 @@ EXT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if EXT_ROOT not in sys.path:
     sys.path.insert(0, EXT_ROOT)
 
-from pb_core import (adetailer, api, bans, chance, couple, create, generate, lora_draft, lora_inbox, lora_info,
-                     parser, picks, state, storage, subrows, ui)
+from pb_core import (adetailer, api, couple, create, generate, lora_draft, lora_inbox, lora_info, parser, picks,
+                     preview, state, storage, ui)
 
 DEBUG_OPTION = "promptblocks_debug"
 # Section 52 step B: integrations, switchable in Settings -> PromptBlocks.
@@ -147,6 +146,11 @@ class PromptBlocksScript(scripts.Script):
 class PreviewRequest(BaseModel):
     prompt: str
     seed: Optional[int] = None
+    # Section 53: sent only when the page has Forge Couple's widgets (values read from the DOM).
+    couple: Optional[dict] = None
+    adetailer: Optional[dict] = None
+    add_adetailer: Optional[bool] = None
+    keep_loras: Optional[bool] = None
 
 
 class PinRequest(BaseModel):
@@ -215,39 +219,14 @@ def on_app_started(demo, app):
         return FileResponse(path, media_type="image/webp")
 
     @app.post("/promptblocks/preview")
-    def preview(req: PreviewRequest):
-        from_field = req.seed is not None and req.seed >= 0
-        seed = req.seed if from_field else random.randrange(2**32)
-        try:
-            blocks = storage.load_blocks()
-        except storage.BlocksFileError as e:  # section 49 A: shown in the preview box
-            return {"error": str(e)}
-        trace, uses, ban_events, chance_events = [], [], [], []
-        try:
-            text = parser.expand(req.prompt, blocks, random.Random(seed), trace=trace, uses=uses,
-                                 ban_events=ban_events, chance_events=chance_events)
-        except parser.BlockCycleError as e:
-            return {"error": str(e)}
-        unknown, all_inactive = parser.preview_warnings(text, blocks)
-        # Section 31a: ADetailer additions of the first image (its block seed is `seed`).
-        # Section 38 step 4: resolved under the image's ban set, like at Generate.
-        ad_errors, ad_ban_events = [], []
-        additions = adetailer.image_additions(blocks, uses, seed, ad_errors, ban_events=ad_ban_events)
-        unknown, all_inactive = adetailer.preview_warnings(additions, blocks, unknown, all_inactive)
-        return {
-            "text": text,
-            "seed": seed,
-            "from_field": from_field,
-            "unknown": unknown,
-            "all_inactive": all_inactive,
-            "subs_picked": subrows.api_trace(trace),
-            "occupied_slots": chance.occupied_slots(parser.occupied_slots(req.prompt, blocks), chance_events),
-            # Section 43: one line per depth-0 %Category?NN token of the example.
-            "chance": chance.chance_lines(chance_events),
-            "adetailer": {"tabs": adetailer.preview_entries(additions), "errors": ad_errors},
-            # Section 38: one line per ban effect ([] when no ban changed anything).
-            "bans": bans.ban_lines(ban_events) + adetailer.preview_ban_lines(ad_ban_events),
-        }
+    def preview_route(req: PreviewRequest):
+        # Body in pb_core.preview (pure, tested). Section 53: the optional Forge Couple / ADetailer values
+        # the accordion JS read from the page are used only with the "Forge Couple integration" setting on.
+        return preview.preview_response(
+            req.prompt, req.seed, couple_payload=req.couple, ad_payload=req.adetailer,
+            add_adetailer=req.add_adetailer, keep_loras=req.keep_loras,
+            couple_enabled=option(COUPLE_OPTION, False), adetailer_enabled=option(ADETAILER_OPTION, True),
+            ad_sort=adetailer_sort())
 
     @app.post("/promptblocks/pin")
     def pin(req: PinRequest):

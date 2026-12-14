@@ -109,12 +109,18 @@
         updateRerollLabel(tab);
         if (!box || !ta) return;
 
+        const body = { prompt: ta.value, seed: forceRandom ? null : readSeed(tab) };
+        // Section 53: Forge Couple's (and ADetailer's) current values of this tab; nothing extra when the
+        // page has no readable Couple widgets (the request is then the pre-section-53 one).
+        const extra = integrationValues(tab);
+        lastIntegration[tab] = JSON.stringify(extra);
+        if (extra) Object.assign(body, extra);
         let res;
         try {
             const r = await fetch("/promptblocks/preview", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ prompt: ta.value, seed: forceRandom ? null : readSeed(tab) }),
+                body: JSON.stringify(body),
             });
             res = await r.json();
         } catch (err) {
@@ -135,10 +141,26 @@
         label.textContent = res.from_field
             ? `Exact first image (seed ${res.seed}, from Block seed field):`
             : `Random example (seed ${res.seed}):`;
-        const text = document.createElement("div");
-        text.className = "pb-preview-text";
-        text.textContent = res.text || "(empty prompt)";
-        box.append(label, text);
+        box.append(label);
+        if (Array.isArray(res.regions) && res.regions.length) {
+            // Section 53: one line per Forge Couple region instead of the single text.
+            for (const r of res.regions) {
+                const line = document.createElement("div");
+                line.className = "pb-preview-text pb-preview-region";
+                const name = document.createElement("span");
+                name.className = "pb-preview-region-label";
+                name.textContent = r.label + ": ";
+                const value = document.createElement("span");
+                value.textContent = r.text || "(empty line)";
+                line.append(name, value);
+                box.append(line);
+            }
+        } else {
+            const text = document.createElement("div");
+            text.className = "pb-preview-text";
+            text.textContent = res.text || "(empty prompt)";
+            box.append(text);
+        }
         // Section 33 E: while the Block seed field is >= 0, say which seed Generate will use.
         const fieldSeed = readSeed(tab);
         if (fieldSeed !== null) {
@@ -182,10 +204,24 @@
             adLine.title = (t.items || []).map((i) => `${i.block}: ${i.text}`).join("\n");
             box.append(adLine);
         }
+        // Section 53: what ADetailer's 1st tab gets per face (Forge Couple Basic Horizontal).
+        for (const part of res.ad_parts || []) {
+            const faceLine = document.createElement("div");
+            faceLine.className = "pb-preview-subs pb-preview-ad pb-preview-face";
+            faceLine.textContent = `${part.label}: ${part.text}`;
+            box.append(faceLine);
+        }
         for (const e of ad.errors || []) {
             const w = document.createElement("div");
             w.className = "pb-warn";
             w.textContent = "⚠ " + e;
+            box.append(w);
+        }
+        // Section 53: Forge Couple notes (integration off, separator typo, Vertical, sort order, ...).
+        for (const note of res.notes || []) {
+            const w = document.createElement("div");
+            w.className = "pb-warn pb-preview-note";
+            w.textContent = "⚠ " + note;
             box.append(w);
         }
         // Section 38: what a ban changed in this example (only lines when something changed).
@@ -212,6 +248,133 @@
     function schedulePreview(tab) {
         clearTimeout(previewTimers[tab]);
         previewTimers[tab] = setTimeout(() => updatePreview(tab, false), 400);
+    }
+
+    // ---------- Forge Couple / ADetailer widgets of the same tab (design notes section 53) ----------
+    // Read-only DOM reads of other extensions' Gradio widgets; any missing piece -> null (nothing sent).
+    // Forge Couple (lib_couple/ui.py, couple_ui): gr.Accordion elem_id "forge_couple_t2i" / "_i2i"; the
+    // "Enable" / "Compatibility" checkboxes in the ".fc-checkbox" column; the "Region Assignment" radio
+    // (Basic / Advanced / Mask); the "Couple Separator" textbox (elem_classes "fc_separator", a single-line
+    // <input>, as Couple's own couple.js reads it); "Tile Direction" (Horizontal / Vertical) in the
+    // ".fc_bsc" group; "Global Effect" (None / First Line / Last Line, elem_classes "fc_global_effect");
+    // img2img only: "Enable Tile Mode" (lib_couple/ui_tile.py).
+    // ADetailer (aaaaaa/ui.py, elem_id(): "script_<tab>_adetailer_<item>", no suffix for the 1st tab): the
+    // global Enable is Forge's InputAccordion "ad_main_accordion" (hidden Gradio checkbox
+    // "<id>-checkbox", kept in sync by Forge's inputAccordion.js), "ad_tab_enable", "ad_model" (dropdown,
+    // its <input> shows the value), "ad_prompt" (textarea).
+
+    const coupleWarned = {};
+
+    function checkboxByLabel(scope, text) {
+        for (const label of scope.querySelectorAll("label")) {
+            const input = label.querySelector("input[type=checkbox]");
+            if (input && label.textContent.trim() === text) return input;
+        }
+        return null;
+    }
+
+    // The checked value among the radio inputs with exactly these values inside `scope`; null when one of
+    // them is missing or none is checked.
+    function checkedRadio(scope, values) {
+        const inputs = values.map(v => scope.querySelector(`input[type=radio][value="${v}"]`));
+        if (inputs.some(i => !i)) return null;
+        const on = inputs.find(i => i.checked);
+        return on ? on.value : null;
+    }
+
+    function readCouple(tab) {
+        try {
+            const root = gradioApp().querySelector(`#forge_couple_${tab === "img2img" ? "i2i" : "t2i"}`);
+            if (!root) return null;  // Forge Couple not installed / not in this tab
+            const box = root.querySelector(".fc-checkbox");
+            const enable = box ? checkboxByLabel(box, "Enable") : null;
+            const compat = box ? checkboxByLabel(box, "Compatibility") : null;
+            const sep = root.querySelector(".fc_separator input, .fc_separator textarea");
+            const mode = checkedRadio(root, ["Basic", "Advanced", "Mask"]);
+            const direction = checkedRadio(root.querySelector(".fc_bsc") || root, ["Horizontal", "Vertical"]);
+            const background = checkedRadio(root.querySelector(".fc_global_effect") || root,
+                                            ["None", "First Line", "Last Line"]);
+            if (!enable || !sep || !mode || !direction || !background) {
+                if (!coupleWarned[tab]) {
+                    coupleWarned[tab] = true;
+                    console.warn("[PromptBlocks] Forge Couple widgets not readable in " + tab +
+                        "; the preview ignores Forge Couple there");
+                }
+                return null;
+            }
+            const tile = checkboxByLabel(root, "Enable Tile Mode");
+            return { enable: enable.checked, compatibility: compat ? compat.checked : true, mode,
+                     separator: sep.value, direction, background, use_tile: tile ? tile.checked : false };
+        } catch (err) {
+            return null;
+        }
+    }
+
+    function readAdetailer(tab) {
+        try {
+            const app = gradioApp();
+            const id = item => `#script_${tab}_adetailer_${item}`;
+            const enable = app.querySelector(`${id("ad_main_accordion")}-checkbox input[type=checkbox]`) ||
+                app.querySelector(`${id("ad_main_accordion")}-visible-checkbox`);
+            const tabEnable = app.querySelector(`${id("ad_tab_enable")} input[type=checkbox]`);
+            const model = app.querySelector(`${id("ad_model")} input`);
+            const prompt = app.querySelector(`${id("ad_prompt")} textarea`);
+            if (!enable || !tabEnable || !model || !prompt) return null;
+            return { enable: enable.checked, tab_enable: tabEnable.checked, model: model.value,
+                     prompt: prompt.value };
+        } catch (err) {
+            return null;
+        }
+    }
+
+    function ownCheckbox(id) {
+        const input = gradioApp().querySelector(`#${id} input[type=checkbox]`);
+        return input ? input.checked : null;
+    }
+
+    // The extra request fields, or null without readable Couple widgets. ADetailer's values and the
+    // accordion's two ADetailer checkboxes only matter with regions, so they travel with "couple" only.
+    function integrationValues(tab) {
+        const c = readCouple(tab);
+        if (!c) return null;
+        const extra = { couple: c };
+        const ad = readAdetailer(tab);
+        if (ad) extra.adetailer = ad;
+        const add = ownCheckbox(`pb_add_adetailer_${tab}`);
+        if (add !== null) extra.add_adetailer = add;
+        const keep = ownCheckbox(`pb_keep_loras_adetailer_${tab}`);
+        if (keep !== null) extra.keep_loras = keep;
+        return extra;
+    }
+
+    // A Couple / ADetailer / checkbox change refreshes that tab's preview. Their values are compared with
+    // the ones the last preview request sent, on any input / change event of the page and after Gradio UI
+    // updates (a dropdown pick or a radio set by Gradio fires no DOM event): cheap reads, and nothing is
+    // scheduled while they stay the same (never without Couple).
+    const lastIntegration = {};
+
+    function checkIntegration() {
+        for (const tab of ["txt2img", "img2img"]) {
+            try {
+                const key = JSON.stringify(integrationValues(tab));
+                if (!(tab in lastIntegration) || key === lastIntegration[tab]) continue;
+                lastIntegration[tab] = key;
+                schedulePreview(tab);
+            } catch (err) {
+                console.error("[PromptBlocks] Forge Couple check failed:", err);
+            }
+        }
+    }
+
+    // Read a moment AFTER the event: Gradio 4's radio inputs each have their own name (no native group), so
+    // right after a click the old and the new choice are both checked until Svelte updates the group.
+    function checkIntegrationSoon() {
+        setTimeout(checkIntegration, 50);
+    }
+
+    function watchIntegrations() {
+        for (const ev of ["input", "change"]) document.addEventListener(ev, checkIntegrationSoon, true);
+        if (typeof onAfterUiUpdate === "function") onAfterUiUpdate(checkIntegration);
     }
 
     // ---------- Accordion message lines (design notes section 24 fix 3) ----------
@@ -419,5 +582,5 @@
     }
 
     PB.accordion = { updatePreview, schedulePreview, clearMessages, pinLastPicks, setupCreate, watchGeneration,
-                     watchSeedField, setupDice };
+                     watchSeedField, setupDice, watchIntegrations, readCouple, readAdetailer };
 })();

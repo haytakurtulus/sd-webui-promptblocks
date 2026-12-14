@@ -14,7 +14,7 @@
     const { pb, loadData, refetchData } = PB.core;
     const { update, hide, onKeyDown, onPopupMouseMove, setPlainTokensOnly } = PB.popup;
     const { updatePreview, schedulePreview, clearMessages, pinLastPicks, setupCreate, watchGeneration,
-            watchSeedField, setupDice } = PB.accordion;
+            watchSeedField, setupDice, watchIntegrations } = PB.accordion;
     const { onSaveShortcut, setupManagementTab } = PB.tab;
 
     document.addEventListener("keydown", onSaveShortcut, true);
@@ -81,6 +81,8 @@
             } else console.warn("[PromptBlocks] Block seed field not found:", tab);
             updatePreview(tab, false);
         }
+        // Section 53: Forge Couple / ADetailer changes refresh the preview.
+        watchIntegrations();
         // Section 39: the management tab's Bans box (a single-line Gradio Textbox -> <input>). Bans take
         // only ~name / %Category, so no sub-block / slot lists there; no preview or message hooks. It sits
         // in the collapsed "Random pick settings" accordion, which only hides it (display: none), so the

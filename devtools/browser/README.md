@@ -21,7 +21,7 @@ queued round trip, which only a real browser shows.
 |---|---|
 | `cdp.py` | tiny DevTools-protocol driver; starts / stops a headless Chrome or Edge |
 | `preview_tab.py` | serves the real management tab (`pb_core.ui.build_tab()`) standalone with scratch data |
-| `preview_accordion.py` | serves the real txt2img accordion (`scripts/promptblocks.py` with stand-ins for WebUI's `modules`) on a real Gradio page with scratch data, plus paste-like and Generate-like buttons (§42) |
+| `preview_accordion.py` | serves the real txt2img accordion (`scripts/promptblocks.py` with stand-ins for WebUI's `modules`) on a real Gradio page with scratch data, plus paste-like and Generate-like buttons (§42); with `PB_COUPLE=1` also Forge Couple-like and ADetailer-like widgets, the Couple integration setting on and a button that flips it (§53) |
 | `harness_server.py` | fake WebUI page for the accordion / popup JS, real `pb_core` logic, in-memory blocks |
 | `devenv.py` | paths, ports, executable lookup, process cleanup (standard library only); `extension_js_files()` = the extension's `javascript/*.js` in Forge's load order |
 | `scenario_lib.py` | shared boilerplate: server start / stop, page helpers, PASS / FAIL, exit code |
@@ -38,6 +38,7 @@ queued round trip, which only a real browser shows.
 | `scenario_from_lora.py` | §47 step 2: "Create from LoRA" (used marks, preview, Put into form as a block switch, unsaved-draft refusal, banner, Civitai buttons of the draft, HTML-like file names) over a fake LoRA folder |
 | `scenario_lora_inbox.py` | §47 step 3: LoRA draft inbox (first-scan question, drafts gallery, Put into form / Open next, Dismiss / Restore, new LoRA after Refresh, " (n)" on the tab button) |
 | `scenario_broken_file.py` | §49 A: tab with an unreadable `blocks.json` (`PB_BROKEN_BLOCKS=1`): error in the status line, Save / New refused with the file unchanged, `/promptblocks/blocks` answers with `error`, Restore in two presses keeps `blocks.broken-*.json` |
+| `scenario_couple_preview.py` | §53: the preview reads Forge Couple's / ADetailer's widgets from the page (also with Couple's accordion closed), real clicks refresh it, region lines, "ADetailer face k" lines, Vertical note, "/n" hint, integration-off note; screenshot |
 | `run_all.py` | runs every scenario, one line per scenario, summary, exit code |
 
 ## Requirements

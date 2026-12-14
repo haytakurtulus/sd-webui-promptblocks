@@ -79,6 +79,14 @@
     font-size: 12px;
     margin-bottom: 2px;
 }
+/* Section 53: one line per Forge Couple region ("Background: ...", "Region 1: ..."). */
+.pb-preview-region + .pb-preview-region {
+    margin-top: 2px;
+}
+.pb-preview-region-label {
+    opacity: 0.6;
+    font-weight: 600;
+}
 .pb-warn {
     margin-top: 4px;
     color: var(--color-red-500, #ef4444);

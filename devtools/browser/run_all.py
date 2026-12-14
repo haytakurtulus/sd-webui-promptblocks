@@ -33,6 +33,7 @@ SCENARIOS = [
     ("scenario_from_lora", "Create from LoRA: preview, Put into form, draft banner (section 47)"),
     ("scenario_lora_inbox", "LoRA draft inbox: first scan, tiles, Open next, dismiss / restore, tab count (47 step 3)"),
     ("scenario_broken_file", "unreadable blocks.json: tab built, error in status, no overwrite, Restore (49 A)"),
+    ("scenario_couple_preview", "preview: Forge Couple regions + ADetailer face lines from the page (53)"),
 ]
 
 
