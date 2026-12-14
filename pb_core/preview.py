@@ -4,7 +4,9 @@ scripts/promptblocks.py only registers the route and passes the settings in; the
 can use the same function.
 
 Without a "couple" payload the body is exactly the one the route built before section 53 (one expansion
-of the whole prompt). With a payload (the accordion JS read Forge Couple's widgets of the same tab):
+of the whole prompt), except that with "Add ADetailer text" or the ADetailer integration off (section 54
+P6, in every path, as at Generate) no ADetailer additions are computed: "adetailer" has no tabs and no
+errors, and there are no ADetailer ban lines or ADetailer-only unknown / all_inactive names. With a payload (the accordion JS read Forge Couple's widgets of the same tab):
 - "Forge Couple integration" setting off -> the same body, plus "notes" when Couple's Enable is on
   (NOTE_INTEGRATION_OFF) and when its separator box holds the "/n" typo (NOTE_SEPARATOR).
 - setting on -> Couple's values go through couple.parse_args() (the generation's validation: Basic mode
@@ -17,8 +19,7 @@ of the whole prompt). With a payload (the accordion JS read Forge Couple's widge
   the ADetailer
   integration and "Add ADetailer text" on, "ad_parts" ([{"label": "ADetailer face k", "text"}], what
   ADetailer's 1st tab gets per face, from ad_regions.image_plan() / ImagePlan.route() as the hook does;
-  the 1st tab's "every face" entry of "adetailer" is then dropped). With regions and "Add ADetailer text"
-  (or the ADetailer integration) off, "adetailer" has no tabs, as Generate adds nothing then.
+  the 1st tab's "every face" entry of "adetailer" is then dropped).
   couple.warnings() texts (Vertical, sort order, Advanced / Mask, separator inside a block) go to "notes".
 Keys are added only when they have content, so a payload that changes nothing gives today's body.
 """
@@ -222,11 +223,15 @@ def preview_response(prompt, seed=None, *, load=None, couple_payload=None, ad_pa
     except parser.BlockCycleError as e:
         return {"error": str(e)}
     unknown, all_inactive = parser.preview_warnings(text, blocks)
+    # As at Generate (generate.process): "Add ADetailer text" or the ADetailer integration off -> nothing
+    # is added, so no ADetailer tabs, errors, ban lines or warnings (section 54 P6: in every path).
+    ad_text = adetailer_enabled and add_adetailer is not False
     # Section 31a: ADetailer additions of the first image (its block seed is `seed`).
     # Section 38 step 4: resolved under the image's ban set, like at Generate.
-    ad_errors, ad_ban_events = [], []
-    additions = adetailer.image_additions(blocks, uses, seed, ad_errors, ban_events=ad_ban_events)
-    unknown, all_inactive = adetailer.preview_warnings(additions, blocks, unknown, all_inactive)
+    ad_errors, ad_ban_events, additions = [], [], []
+    if ad_text:
+        additions = adetailer.image_additions(blocks, uses, seed, ad_errors, ban_events=ad_ban_events)
+        unknown, all_inactive = adetailer.preview_warnings(additions, blocks, unknown, all_inactive)
     body = {
         "text": text,
         "seed": seed,
@@ -245,7 +250,6 @@ def preview_response(prompt, seed=None, *, load=None, couple_payload=None, ad_pa
         return body
 
     # Section 53: Forge Couple regions (only with the integration setting on, see couple_state).
-    ad_text = adetailer_enabled and add_adetailer is not False
     sync = adetailer_enabled and keep_loras is not False
     ad = ad_state(ad_payload)
     routed = False
@@ -254,10 +258,8 @@ def preview_response(prompt, seed=None, *, load=None, couple_payload=None, ad_pa
         # Review fix (section 52): slots are per region, the prompt-wide "occupied_slots" would mislead.
         body["region_slots"] = region_slots(prompt, blocks, settings["separator"], settings["background"],
                                             chance_events)
-        if not ad_text:
-            # As at Generate: "Add ADetailer text" (or the ADetailer integration) off -> nothing is added.
-            body["adetailer"]["tabs"] = []
-        elif settings.get("direction") == couple.DIRECTIONS["Horizontal"]:
+        # "Add ADetailer text" off: the tabs are already empty (no additions were computed above).
+        if ad_text and settings.get("direction") == couple.DIRECTIONS["Horizontal"]:
             plan = ad_regions.image_plan(blocks, prompt, text, uses, seed, separator=settings["separator"],
                                          background=settings["background"], keep_loras=sync, errors=[])
             routed = plan is not None

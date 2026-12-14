@@ -12,6 +12,8 @@ Section 53: with PB_COUPLE=1 the page also has Forge Couple-like and ADetailer-l
 components, labels, elem_ids and classes as sd-forge-couple's lib_couple/ui.py and ADetailer's aaaaaa/ui.py),
 the "Forge Couple integration" setting starts on, a button flips it (#pa_couple_setting), two blocks carry
 ADetailer texts and a block "cape" has a block slot (per-region occupied slots).
+Section 54 P6: with PB_AD_BLOCKS=1 (and no PB_COUPLE) the two blocks carry the same ADetailer texts on a page
+WITHOUT Couple / ADetailer widgets (the accordion's own "Add ADetailer text" checkbox alone).
 
 Usage: python preview_accordion.py [port]      (port default: PB_TAB_PORT or 7999)
 """
@@ -42,10 +44,12 @@ for _p in (storage.DATA_FILE, storage.THUMB_DIR, storage.backup_dir(), storage.t
     assert devenv.is_inside(_p, devenv.SCRATCH_ROOT), _p
 devenv.wipe_scratch_dir(SCRATCH)
 COUPLE = os.environ.get("PB_COUPLE") == "1"
+AD_BLOCKS = COUPLE or os.environ.get("PB_AD_BLOCKS") == "1"
 _BLOCKS = {n: {"category": "PChar", "text": n + " text"} for n in ("saber", "rin", "sakura")}
-if COUPLE:
+if AD_BLOCKS:
     _BLOCKS["saber"]["adetailer"] = ["blue eyes", "", "", ""]
     _BLOCKS["rin"]["adetailer"] = ["green eyes", "", "", ""]
+if COUPLE:
     _BLOCKS["cape"] = {"category": "PItem", "text": "cape", "slot": "Back"}  # occupies a slot (review fix 2)
 with open(storage.DATA_FILE, "w", encoding="utf-8") as _f:
     json.dump({"version": 1, "blocks": _BLOCKS}, _f)

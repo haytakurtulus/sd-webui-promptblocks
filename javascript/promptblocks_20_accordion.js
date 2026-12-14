@@ -110,8 +110,8 @@
         if (!box || !ta) return;
 
         const body = { prompt: ta.value, seed: forceRandom ? null : readSeed(tab) };
-        // Section 53: Forge Couple's (and ADetailer's) current values of this tab; nothing extra when the
-        // page has no readable Couple widgets (the request is then the pre-section-53 one).
+        // Section 53: Forge Couple's (and ADetailer's) current values of this tab, and (section 54 P6) the
+        // accordion's two ADetailer checkboxes; nothing extra when none of them is on the page.
         const extra = integrationValues(tab);
         lastIntegration[tab] = JSON.stringify(extra);
         if (extra) Object.assign(body, extra);
@@ -346,25 +346,29 @@
         return input ? input.checked : null;
     }
 
-    // The extra request fields, or null without readable Couple widgets. ADetailer's values and the
-    // accordion's two ADetailer checkboxes only matter with regions, so they travel with "couple" only.
+    // The extra request fields, or null when there is nothing to send. "couple" (and ADetailer's own
+    // values in "adetailer") only with readable Couple widgets; the accordion's two ADetailer checkboxes
+    // always when they exist (section 54 P6: "Add ADetailer text" off hides the ADetailer lines with or
+    // without Couple, as Generate adds nothing then).
     function integrationValues(tab) {
         const c = readCouple(tab);
-        if (!c) return null;
-        const extra = { couple: c };
-        const ad = readAdetailer(tab);
-        if (ad) extra.adetailer = ad;
+        const extra = {};
+        if (c) {
+            extra.couple = c;
+            const ad = readAdetailer(tab);
+            if (ad) extra.adetailer = ad;
+        }
         const add = ownCheckbox(`pb_add_adetailer_${tab}`);
         if (add !== null) extra.add_adetailer = add;
         const keep = ownCheckbox(`pb_keep_loras_adetailer_${tab}`);
         if (keep !== null) extra.keep_loras = keep;
-        return extra;
+        return Object.keys(extra).length ? extra : null;
     }
 
     // A Couple / ADetailer / checkbox change refreshes that tab's preview. Their values are compared with
     // the ones the last preview request sent, on any input / change event of the page and after Gradio UI
     // updates (a dropdown pick or a radio set by Gradio fires no DOM event): cheap reads, and nothing is
-    // scheduled while they stay the same (never without Couple).
+    // scheduled while they stay the same.
     const lastIntegration = {};
 
     function checkIntegration() {

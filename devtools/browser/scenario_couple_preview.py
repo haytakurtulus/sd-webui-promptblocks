@@ -10,6 +10,10 @@ Enable off -> the request carries the couple values but the preview shows the ol
 Review fixes (section 52): per-region "Occupied slots" line; Couple's Common Prompts "Syntax" radio is read
 (common_parser) and a definition spanning lines gives the Common Prompts note; Syntax "off" removes it.
 
+Section 54 P6 (second part, page WITHOUT Couple / ADetailer widgets, PB_AD_BLOCKS=1): the request carries
+add_adetailer / keep_loras (no couple / adetailer keys); clicking "Add ADetailer text" refreshes the preview
+and hides / shows the "ADetailer 1st" line.
+
 Starts preview_accordion.py and a headless browser itself (both stopped at the end). Exit code 0 = all passed.
 """
 import asyncio
@@ -189,6 +193,47 @@ async def main(b):
     check(not errs, "53: no page errors", errs)
 
 
+AD_LINES = ("return [...document.querySelectorAll('%s .pb-preview-ad')].map(e => e.textContent);" % PREVIEW)
+
+
+async def no_couple(b):
+    """Section 54 P6: without Couple widgets the accordion's ADetailer checkboxes still reach the preview."""
+    await b.goto(TAB_URL, wait_for="#pb_add_adetailer_txt2img")
+    assert await wait_for(b, "return !!document.querySelector('.pb-popup');", 30), "accordion JS not ready"
+    await b.js("window.__pvBodies = []; const f = window.fetch; window.fetch = (u, o) => {"
+               " if (String(u).includes('/promptblocks/preview')) window.__pvBodies.push(JSON.parse(o.body));"
+               " return f(u, o); }; return 1;")
+    await asyncio.sleep(0.4)
+    check(await b.js("return document.querySelector('%s') === null;" % ROOT), "P6: page has no Couple widgets")
+    check(await b.js("return PromptBlocks.accordion.readCouple('txt2img');") is None, "P6: readCouple -> null")
+    await set_prompt(b, "~saber, ~rin")
+    await wait_lines(b, AD_LINES, ["ADetailer 1st: + blue eyes, green eyes"], "P6: ADetailer line without Couple")
+    body = await b.js(LAST_BODY)
+    check(body is not None and sorted(body) == ["add_adetailer", "keep_loras", "prompt", "seed"]
+          and body["add_adetailer"] is True and body["keep_loras"] is True,
+          "P6: request without Couple carries only the two checkbox values extra", body)
+
+    await click(b, "#pb_accordion_txt2img > .label-wrap")
+    await asyncio.sleep(0.3)
+    n0 = await fetches(b)
+    await click(b, "#pb_add_adetailer_txt2img label")
+    await wait_lines(b, AD_LINES, [], "P6: Add ADetailer text off -> no ADetailer line (no Couple)")
+    body = await b.js(LAST_BODY)
+    check(body is not None and body.get("add_adetailer") is False and "couple" not in body
+          and "adetailer" not in body, "P6: request has add_adetailer false, no couple keys", body)
+    check(await fetches(b) == n0 + 1, "P6: exactly one preview request for the click", await fetches(b) - n0)
+    await click(b, "#pb_keep_loras_adetailer_txt2img label")
+    check(await wait_for(b, "const v = (() => { %s })(); return !!v && v.keep_loras === false;" % LAST_BODY, 5),
+          "P6: Keep main LoRAs click refreshes the preview (keep_loras false)", await b.js(LAST_BODY))
+    await click(b, "#pb_add_adetailer_txt2img label")
+    await wait_lines(b, AD_LINES, ["ADetailer 1st: + blue eyes, green eyes"],
+                     "P6: Add ADetailer text on again -> line back")
+
+    errs = await b.js("return window.__errors;")
+    check(not errs, "P6: no page errors", errs)
+
+
 if __name__ == "__main__":
     run_part("accordion", main, env={"PB_COUPLE": "1"})
+    run_part("accordion", no_couple, env={"PB_AD_BLOCKS": "1"})
     finish()
