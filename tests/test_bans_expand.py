@@ -428,7 +428,8 @@ def test_generate_console_line_and_final_picks(isolated_state):
     lines = []
     p = FakeP("%PCharacter, %PEmotion", "~ninja, ~sad")
     blocks = with_bans(ninja=["%PEmotion"])
-    seed = next(s for s in range(100) if expand("%PCharacter", blocks, s).startswith("ninja"))
+    # Section 54 step 3b: Generate uses engine v2 (picks.expand_one), so the seed is searched with it.
+    seed = next(s for s in range(100) if picks.expand_one("%PCharacter", blocks, s).text.startswith("ninja"))
     generate.process(p, "txt2img", (seed, False), lambda: blocks, hook_ready=lambda: False,
                      log=lambda *a: None, debug=lambda *a: lines.append(" ".join(map(str, a))))
     ban_lines = [ln for ln in lines if ln.startswith("bans image")]

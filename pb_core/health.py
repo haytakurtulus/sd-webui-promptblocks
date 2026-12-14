@@ -9,9 +9,8 @@ A finding is {"kind": str, "block": str | None, "sub": str | None, "detail": str
 
 import json
 import os
-import random
 
-from . import adetailer, bans, lora, parser, storage, subrows, subs, weights
+from . import adetailer, bans, expansion, lora, parser, storage, subrows, subs, weights
 from .text import plural, plural_s
 
 # Kinds in report order, with the human title used by format_report().
@@ -31,8 +30,9 @@ KINDS = (
 )
 _KIND_INDEX = {k: i for i, (k, _) in enumerate(KINDS)}
 
-# Seeds of the cycle check: Random(0) as in the save-time check, plus 15 more, so cycles that only happen
-# with some random picks are found too. A token whose expansion uses no RNG at all is run once only.
+# Seeds of the cycle check: seed 0 as in the save-time check, plus 15 more, so cycles that only happen
+# with some random picks are found too. A token whose expansion made no seed-dependent decision
+# (expansion.check's decisions_out, design notes 54.11 R5) is run once only: every seed gives the same.
 CYCLE_SEEDS = tuple(range(16))
 
 _SHOW_MAX = 40
@@ -201,14 +201,14 @@ def _ban_findings(name, block, blocks):
     return result
 
 
-def _cycle_finding(name, block, usable):
+def _cycle_finding(name, block, usable, cache=None):
     # The first token of ~name / ~name.sub that raises BlockCycleError with any of CYCLE_SEEDS, or None.
+    # `cache`: expansion.check's cache, shared over one report (`usable` never changes during it).
     for token in subrows.cycle_tokens(name, block):
         for seed in CYCLE_SEEDS:
-            rng = random.Random(seed)
-            before = rng.getstate()
+            decided = {}
             try:
-                parser.expand(token, usable, rng, apply_bans=False)
+                expansion.check(token, usable, seed=seed, decisions_out=decided, cache=cache)
             except parser.BlockCycleError:
                 detail = (f"{_code(token)} nests deeper than {parser.MAX_DEPTH} levels "
                           f"(a block that reaches itself?)")
@@ -217,8 +217,8 @@ def _cycle_finding(name, block, usable):
                 return _finding("cycle", name, None, detail)
             except Exception:
                 break  # broken data somewhere else; reported by the other checks
-            if rng.getstate() == before:
-                break  # no RNG used: every seed gives the same result
+            if not decided.get("decided"):
+                break  # no seed-dependent decision: every seed gives the same result
     return None
 
 
@@ -314,6 +314,7 @@ def report(blocks, thumb_names=None):
     names = sorted(blocks, key=str)
     # Blocks that expand() can handle without crashing (dict with a text string).
     usable = {n: b for n, b in blocks.items() if isinstance(b, dict) and isinstance(b.get("text"), str)}
+    cache = {}  # engine memo over `usable`, which does not change during the report
 
     for name in names:
         block = blocks[name]
@@ -326,7 +327,7 @@ def report(blocks, thumb_names=None):
         findings.extend(_adetailer_ref_findings(name, block, blocks))
         findings.extend(_ban_findings(name, block, blocks))
         if name in usable:
-            f = _cycle_finding(name, block, usable)
+            f = _cycle_finding(name, block, usable, cache)
             if f:
                 findings.append(f)
         f = _lora_finding(name, block)

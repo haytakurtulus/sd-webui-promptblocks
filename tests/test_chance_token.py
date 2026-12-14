@@ -7,7 +7,7 @@ import pytest
 import legacy_bans_v2
 import legacy_parser_v1
 import legacy_parser_v2
-from pb_core import adetailer, bans, bulk, chance, create, generate, health, parser, picks, state, suggest
+from pb_core import adetailer, bans, bulk, chance, create, generate, health, parser, picks, rng, state, suggest
 from test_bans_expand import _random_blocks
 
 BLOCKS = {
@@ -160,13 +160,8 @@ def test_no_chance_with_bans_identical_to_v2():
                 compared += 1
                 old = _v(legacy_parser_v2, prompt, blocks, seed, apply_bans=False)
                 assert _v(parser, prompt, blocks, seed, apply_bans=False) == old
-                if forced is not None:  # the ADetailer call shape
-                    try:
-                        want = legacy_parser_v2.expand(prompt, blocks, random.Random(seed), lora=False, forced=forced,
-                                                       bans=initial).strip()
-                    except legacy_parser_v2.BlockCycleError:
-                        continue
-                    assert adetailer.resolve_text(prompt, blocks, seed, forced, initial) == want
+                # (The ADetailer call shape is no longer compared here: since section 54 step 3b
+                # adetailer.resolve_text runs on engine v2, not on parser.expand.)
     assert compared == 6000 and took_ban_path > 500 and with_events > 1500
 
 
@@ -462,19 +457,21 @@ def test_nested_forced_does_not_roll():
 
 def test_adetailer_texts():
     # forced category: no roll; others roll when reached; never a slot.
+    def resolve(text, seed, forced, initial=None):
+        return adetailer.resolve_text(text, BLOCKS, seed, forced, initial, block="facer", tab=0)
+
     for seed in range(40):
-        assert adetailer.resolve_text("face, %PHat?1", BLOCKS, seed, {"PHat": "hat"}) == "face, hat"
-        assert adetailer.resolve_text("%POutfit?100, ~saber", BLOCKS, seed, {}).endswith("saber, own armor")
-        assert adetailer.resolve_text("face, %PHat?50, x", BLOCKS, seed, {}) in ("face, x", "face, hat, x")
-        # plain picks of the text are drawn first, the chance token when it is reached
-        r = random.Random(seed)
-        outfit = "hat" if (r.choice([0, 1, 2]), r.random())[1] < 0.5 else ""
-        assert adetailer.resolve_text("%PHat?50 ~hat, %PChar.", BLOCKS, seed, {}).startswith(outfit)
-    assert {adetailer.resolve_text("%PHat?50", BLOCKS, s, {}) for s in range(40)} == {"", "hat"}
+        assert resolve("face, %PHat?1", seed, {"PHat": "hat"}) == "face, hat"
+        assert resolve("%POutfit?100, ~saber", seed, {}).endswith("saber, own armor")
+        assert resolve("face, %PHat?50, x", seed, {}) in ("face, x", "face, hat, x")
+        # Section 54: the roll is keyed in the text's own scope ad/all/{block}/tab{t} (no stream order).
+        won = rng.roll(seed, rng.key("ad", "all", "facer", "tab0", "chance", "PHat#0"), 50)
+        assert resolve("%PHat?50 ~hat, %PChar.", seed, {}).startswith("hat hat, ") == won
+    assert {resolve("%PHat?50", s, {}) for s in range(40)} == {"", "hat"}
     # initial ban set
-    assert adetailer.resolve_text("face, %PHat?100", BLOCKS, 0, {}, {"x": ["~hat"]}) == "face"
-    assert adetailer.resolve_text("face, %PHat?100", BLOCKS, 0, {"PHat": "hat"}, {"x": ["%PHat"]}) == "face"
-    assert adetailer.resolve_text("%POutfit?100", BLOCKS, 0, {}, {"x": ["~maid"]}) == "suit"
+    assert resolve("face, %PHat?100", 0, {}, {"x": ["~hat"]}) == "face"
+    assert resolve("face, %PHat?100", 0, {"PHat": "hat"}, {"x": ["%PHat"]}) == "face"
+    assert resolve("%POutfit?100", 0, {}, {"x": ["~maid"]}) == "suit"
     b = blocks_with(facer={"category": "F", "text": "f", "adetailer": ["%PHat?50", "", "", ""]})
     adds = {tuple(adetailer.image_additions(b, [{"block": "facer", "via": "block", "depth": 0}], s)[0])
             for s in range(40)}
@@ -607,7 +604,8 @@ def test_pin_won_lost_and_banned():
     won = {"kind": "category", "category": "POutfit", "block": "maid"}
     lost = {"kind": "category", "category": "POutfit", "block": None, "silenced": True, "chance_lost": True}
     banned = {"kind": "category", "category": "POutfit", "block": None, "silenced": True}
-    for pk, want in (([won], ("a, ~maid, b", 1)), ([lost], ("a, b", 1)), ([banned], ("a, %POutfit?30, b", 0)),
+    # Design notes 54.8 (3) / 54.11 R6: a ban-silenced pick removes its token with its own separator.
+    for pk, want in (([won], ("a, ~maid, b", 1)), ([lost], ("a, b", 1)), ([banned], ("a, b", 1)),
                      ([], ("a, %POutfit?30, b", 0))):
         assert picks.pin_prompt("a, %POutfit?30, b", pk, BLOCKS) == want
     # A lost pick meeting a plain token (edited prompt): consumed, left alone; the rest stays aligned.

@@ -5,7 +5,8 @@ import random
 
 import pytest
 
-from pb_core import (adetailer, bans, chance, couple, parser, picks, preview, regions, storage, subrows)
+from pb_core import (adetailer, bans, chance, couple, expansion, parser, picks, preview, regions, storage,
+                     subrows)
 
 BLOCKS = {
     "Alice": {"category": "PChar", "text": "1girl, alice, blonde hair", "lora": "<lora:alice:0.8>",
@@ -49,18 +50,20 @@ def run(prompt, seed=SEED, blocks=BLOCKS, **kw):
 
 
 def legacy_body(prompt, seed, blocks):
-    """The route body before section 53 (scripts/promptblocks.py), copied verbatim as the reference."""
+    """The route body before section 53 (scripts/promptblocks.py) as the reference, retargeted in section 54
+    step 3b to engine v2: one expansion.expand_positive of the whole prompt, "occupied_slots" from its
+    occupied map (54.11 R7), ADetailer additions inheriting that map."""
     from_field = seed is not None and seed >= 0
     seed = seed if from_field else 123456
-    trace, uses, ban_events, chance_events = [], [], [], []
     try:
-        text = parser.expand(prompt, blocks, random.Random(seed), trace=trace, uses=uses,
-                             ban_events=ban_events, chance_events=chance_events)
+        r = expansion.expand_positive(prompt, blocks, seed)
     except parser.BlockCycleError as e:
         return {"error": str(e)}
+    text, trace, uses, ban_events, chance_events = r.text, r.trace, r.uses, r.ban_events, r.chance_events
     unknown, all_inactive = parser.preview_warnings(text, blocks)
     ad_errors, ad_ban_events = [], []
-    additions = adetailer.image_additions(blocks, uses, seed, ad_errors, ban_events=ad_ban_events)
+    additions = adetailer.image_additions(blocks, uses, seed, ad_errors, ban_events=ad_ban_events,
+                                          occupied=r.occupied)
     unknown, all_inactive = adetailer.preview_warnings(additions, blocks, unknown, all_inactive)
     return {
         "text": text,
@@ -69,7 +72,7 @@ def legacy_body(prompt, seed, blocks):
         "unknown": unknown,
         "all_inactive": all_inactive,
         "subs_picked": subrows.api_trace(trace),
-        "occupied_slots": chance.occupied_slots(parser.occupied_slots(prompt, blocks), chance_events),
+        "occupied_slots": sorted(slot for slot, who in r.occupied.items() if who),
         "chance": chance.chance_lines(chance_events),
         "adetailer": {"tabs": adetailer.preview_entries(additions), "errors": ad_errors},
         "bans": bans.ban_lines(ban_events) + adetailer.preview_ban_lines(ad_ban_events),

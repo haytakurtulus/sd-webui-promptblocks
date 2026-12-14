@@ -19,12 +19,19 @@ Per-image infotext (design notes 34): Forge's create_infotext() is called with a
 = the full list), so a plain list value would show batch 1's entries on later batches. Per-image keys are
 therefore ImageInfotext callables that map the index first (image_index()). The stored seed is per image too
 (design notes 42): image i is expanded with base + i, so base + i is what reproduces it.
-"""
-import random
 
-from . import ad_regions, adetailer, bans, couple, parser, picks, seeds, state, storage
+Randomness engine v2 (design notes 54, step 3b): the positive prompts (main and hires: the same
+picks.expand_one call per image, so hires picks match) use the keyed engine through pb_core/expansion.py,
+the negative prompts their own scope (expansion.expand_negative), the ADetailer texts their own scope per
+block and tab. "PromptBlocks rng: 2" is written next to the seed (clean break: older images' Block seed
+does not reproduce their picks). The Couple-regions path (picks.uses_old_regions) is still the old
+engine until step 3c.
+"""
+from . import ad_regions, adetailer, bans, couple, expansion, parser, picks, seeds, state, storage
 
 SEED_INFOTEXT_KEY = "PromptBlocks seed"
+RNG_INFOTEXT_KEY = "PromptBlocks rng"
+RNG_VERSION = "2"
 PICKS_INFOTEXT_KEY = "PromptBlocks picks"
 TEMPLATE_INFOTEXT_KEY = "PromptBlocks template"
 REGIONS_INFOTEXT_KEY = "PromptBlocks regions"
@@ -126,12 +133,18 @@ def mark_processed(p):
 
 
 def expand_list(prompts, rng_seeds, blocks, lora=True, ban_events=None):
-    # lora=False for negative prompts (design notes section 13): no block LoRA is inserted there.
-    # Each prompt has its own ban set (section 38). `ban_events`: if a list, one events list per prompt.
+    """Expanded copies of `prompts` (image i with Block seed rng_seeds[i]). lora=False: NEGATIVE prompts
+    (design notes section 13: no block LoRA; section 54: scope neg/main, expansion.expand_negative);
+    lora=True: positive prompts (picks.expand_one, the same call as the recorded positive list).
+    Each prompt has its own ban set (section 38). `ban_events`: if a list, one events list per prompt."""
     result = []
     for pr, sd in zip(prompts, rng_seeds):
-        ev = [] if ban_events is not None else None
-        result.append(parser.expand(pr, blocks, random.Random(sd), lora=lora, ban_events=ev))
+        if lora:
+            r = picks.expand_one(pr, blocks, sd)
+            text, ev = r.text, r.ban_events
+        else:
+            text, ev = expansion.expand_negative(pr, blocks, sd)
+        result.append(text)
         if ban_events is not None:
             ban_events.append(ev)
     return result
@@ -152,18 +165,20 @@ def ban_console_lines(pos_events, neg_events):
     return lines
 
 
-def store_adetailer_additions(p, enabled, blocks, img_uses, img_seeds, hook_ready, log=print, debug=_noop):
+def store_adetailer_additions(p, enabled, blocks, img_uses, img_seeds, hook_ready, log=print, debug=_noop,
+                              img_occupied=None):
     """Section 31a: hook ADetailer (hook_ready() installs it and says whether an instance is hooked) and
     store the additions per image and tab on p. Nothing is stored when the checkbox is off or no ADetailer
     instance could be hooked. Returns the stored table (None = nothing). Never raises: generation must not
-    break because of this."""
+    break because of this. `img_occupied`: per image the positive prompt's occupied map (section 54: the
+    ADetailer texts inherit it), None = none."""
     try:
         setattr(p, adetailer.P_ATTR, None)
         setattr(p, adetailer.APPLIED_ATTR, None)
         if not enabled or not hook_ready():
             return None
         errors = []
-        table = adetailer.all_additions(blocks, img_uses, img_seeds, errors)
+        table = adetailer.all_additions(blocks, img_uses, img_seeds, errors, occupied=img_occupied)
         if errors:
             log("[PromptBlocks] ADetailer text skipped: " + errors[0]
                 + (f" (+{len(errors) - 1} more)" if len(errors) > 1 else ""))
@@ -298,8 +313,9 @@ def process(p, tab, args, load_blocks, hook_ready, log=print, debug=_noop, adeta
     LoRA sync and hook_ready() is never called (the accordion checkboxes count as off).
     `couple_enabled` True = read Forge Couple's settings from `p`; in Basic mode the positive prompts
     and the hires positive prompts (always, even when Couple's Compatibility switches Couple off for the
-    hires pass, so hires picks match the main pass) are expanded region by region
-    (regions.expand_regions), with the same per-image seeds.
+    hires pass, so hires picks match the main pass) that contain the separator are expanded region by
+    region (picks.uses_old_regions: regions.expand_regions, the old engine until section 54 step 3c), with
+    the same per-image seeds; every other prompt uses engine v2 (picks.expand_one).
     Section 52 step D: with `couple_enabled` and Couple enabled for this generation, couple.warnings()
     lines go to the console, each distinct text once per session (warn_once). `adetailer_sort` = ADetailer's
     "Sort bounding boxes by" value (shared.opts "ad_bbox_sortby", read by the caller; None = unknown).
@@ -315,7 +331,7 @@ def process(p, tab, args, load_blocks, hook_ready, log=print, debug=_noop, adeta
     # Design notes 34 C: a run on the same p (Loopback, SD upscale) starts without the previous run's
     # values; each key below is written again only when this run produces it.
     for key in (ADETAILER_INFOTEXT_KEY, PICKS_INFOTEXT_KEY, TEMPLATE_INFOTEXT_KEY, SEED_INFOTEXT_KEY,
-                LORA_SYNC_INFOTEXT_KEY, REGIONS_INFOTEXT_KEY):
+                RNG_INFOTEXT_KEY, LORA_SYNC_INFOTEXT_KEY, REGIONS_INFOTEXT_KEY):
         p.extra_generation_params.pop(key, None)
     for attr in (adetailer.P_ATTR, adetailer.APPLIED_ATTR, adetailer.LORA_SYNC_ATTR, adetailer.REGIONS_ATTR):
         if getattr(p, attr, None) is not None:
@@ -353,9 +369,7 @@ def process(p, tab, args, load_blocks, hook_ready, log=print, debug=_noop, adeta
 
     reading = couple_reading(p, couple_enabled, log, debug)
     region_settings = reading.settings if reading is not None else None
-    regions = None
-    if region_settings is not None:
-        regions = {"separator": region_settings["separator"], "background": region_settings["background"]}
+    regions = picks.regions_of(region_settings)
     # The hires prompts always use the main pass's regions, whatever Couple's Compatibility toggle says
     # (CLAUDE.md: hires-fix passes pick the same blocks; same per-image seeds -> same picks).
     hr_regions = regions
@@ -367,19 +381,15 @@ def process(p, tab, args, load_blocks, hook_ready, log=print, debug=_noop, adeta
         # and the block uses per image (section 31a, ADetailer texts).
         # Section 38: bans apply in every list (each prompt its own ban set); the effects of the main
         # positive / negative lists go to the debug console only (no infotext key).
-        img_uses, pos_bans, neg_bans = [], [], []
+        img_uses, img_occupied, pos_bans, neg_bans = [], [], [], []
         new_pos, img_picks, img_traces = picks.expand_recorded(p.all_prompts, img_seeds, blocks,
                                                                uses=img_uses, ban_events=pos_bans,
-                                                               regions=regions)
+                                                               regions=regions, occupied=img_occupied)
         new_neg = expand_list(p.all_negative_prompts, img_seeds, blocks, lora=False, ban_events=neg_bans)
         hr_pos = getattr(p, "all_hr_prompts", None)
         hr_neg = getattr(p, "all_hr_negative_prompts", None)
-        if not hr_pos:
-            new_hr_pos = None
-        elif hr_regions is not None:
-            new_hr_pos = picks.expand_recorded(hr_pos, img_seeds, blocks, regions=hr_regions)[0]
-        else:
-            new_hr_pos = expand_list(hr_pos, img_seeds, blocks)
+        # Hires positive: the same picks.expand_one call as the main positive list (same scope, same seed).
+        new_hr_pos = picks.expand_recorded(hr_pos, img_seeds, blocks, regions=hr_regions)[0] if hr_pos else None
         new_hr_neg = expand_list(hr_neg, img_seeds, blocks, lora=False) if hr_neg else None
     except parser.BlockCycleError as e:
         log(f"[PromptBlocks] ERROR: {e} - prompts left unchanged")
@@ -389,7 +399,8 @@ def process(p, tab, args, load_blocks, hook_ready, log=print, debug=_noop, adeta
     for line in ban_console_lines(pos_bans, neg_bans):
         debug(line)
 
-    table = store_adetailer_additions(p, add_adetailer, blocks, img_uses, img_seeds, hook_ready, log, debug)
+    table = store_adetailer_additions(p, add_adetailer, blocks, img_uses, img_seeds, hook_ready, log, debug,
+                                      img_occupied=img_occupied)
     # Section 52 step C: with Couple regions (Horizontal) each region's ADetailer text goes to its own [SEP]
     # part, and an empty ADetailer prompt becomes one automatic part per region.
     # Only with "Add ADetailer text" on (add_adetailer is already False when the integration is off).
@@ -426,6 +437,11 @@ def process(p, tab, args, load_blocks, hook_ready, log=print, debug=_noop, adeta
         p.extra_generation_params[TEMPLATE_INFOTEXT_KEY] = original
         # Design notes 42 A: the seed image i was expanded with (strings: seed 0 must be written).
         p.extra_generation_params[SEED_INFOTEXT_KEY] = ImageInfotext([str(s) for s in img_seeds])
+        # Design notes 54.3 / 54.11: which randomness engine made the picks (information only, not pasted).
+        # Step 3b: only when no prompt of the run took the old Couple-regions path (still random.Random);
+        # step 3c makes it unconditional.
+        if not any(picks.uses_old_regions(pr, regions) for pr in original_pos + list(hr_pos or [])):
+            p.extra_generation_params[RNG_INFOTEXT_KEY] = RNG_VERSION
         # Section 52 step B: only when a positive prompt really had more than one region.
         if regions is not None and any(regions["separator"] in pr for pr in original_pos):
             p.extra_generation_params[REGIONS_INFOTEXT_KEY] = couple.infotext(region_settings)

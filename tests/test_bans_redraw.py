@@ -4,7 +4,7 @@ further right is redrawn once; mutual bans: left wins; bounded and deterministic
 import copy
 import random
 
-from pb_core import bans, generate, parser, picks, state
+from pb_core import bans, generate, parser, picks, rng, state
 
 POSES = ["kiss_pose", "sit", "walk"]  # category_pool order (sorted by name)
 CHARS = ["ninja", "saber"]
@@ -128,13 +128,21 @@ def test_console_line_and_picks_infotext_show_the_redraw(monkeypatch):
             self.all_prompts = [self.prompt]
             self.all_negative_prompts = [""]
 
-    seed = _redraw_seeds()[0]
-    _, want = _expected_redraw(seed)
+    # Section 54 (engine v2, step 3b): Generate draws with keyed rank lists (scope pos/main); a redraw is
+    # the next entry of the same rank list. Seeds whose PPose list starts with kiss_pose and whose
+    # PCharacter list starts with ninja.
+    def ranked(seed, cat, names):
+        return rng.rank_weighted(seed, rng.key("pos", "main", "pick", f"{cat}#0"), [(n, 1) for n in names])
+
+    seed = next(s for s in range(400) if ranked(s, "PPose", POSES)[0] == "kiss_pose"
+                and ranked(s, "PCharacter", CHARS)[0] == "ninja")
+    want = ranked(seed, "PPose", POSES)[1]
     lines, p = [], P()
     generate.process(p, "txt2img", (seed, False), lambda: BLOCKS, hook_ready=lambda: False,
                      log=lambda *a: None, debug=lambda *a: lines.append(" ".join(map(str, a))))
     ban = [ln for ln in lines if ln.startswith("bans image")]
-    assert ban == [f"bans image 0: ninja: ~kiss_pose redrawn in %PPose -> ~{want}"]
+    # v2 reports a skipped rank entry as "kept out" (engine kept_out event, 54.8), not as "redrawn".
+    assert ban == ["bans image 0: ninja: ~kiss_pose kept out of %PPose"]
     assert p.extra_generation_params[generate.PICKS_INFOTEXT_KEY].value_at(0) == (
         f"PPose={want}, PCharacter=ninja")
     assert p.all_prompts == [BLOCKS[want]["text"] + ", ninja, mask"]

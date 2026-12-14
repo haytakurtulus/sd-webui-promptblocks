@@ -13,9 +13,7 @@ texts, bans), then the sub-block row
 values (names, texts, modes, slots, meta, chances).
 """
 
-import random
-
-from . import adetailer, bans, lora, parser, subrows, subs, suggest, weights
+from . import adetailer, bans, expansion, lora, parser, subrows, subs, suggest, weights
 
 
 def with_weight(block, w):
@@ -45,17 +43,17 @@ def stored(blocks, n):
 
 
 def cycle_error(blocks, name):
-    """Save-time cycle check: ~name and every ~name.sub, each with Random(0) (see CLAUDE.md 2b for the
-    single-seed limitation), then every ADetailer text of the block (section 31a; as at Generate, without
-    LoRA). The error text, or None."""
+    """Save-time cycle check: ~name and every ~name.sub, each with seed 0 (expansion.check: no bans, no
+    chance rolls; see CLAUDE.md 2b for the single-seed limitation), then every ADetailer text of the block
+    (section 31a; as at Generate, without LoRA). The error text, or None."""
     try:
         for token in subrows.cycle_tokens(name, blocks[name]):
-            parser.expand(token, blocks, random.Random(0), apply_bans=False)
+            expansion.check(token, blocks)
     except parser.BlockCycleError as e:
         return str(e)
     for k, text in adetailer.adetailer_texts(blocks[name]):
         try:
-            parser.expand(text, blocks, random.Random(0), lora=False, apply_bans=False)
+            expansion.check(text, blocks, lora=False)
         except parser.BlockCycleError as e:
             return f"ADetailer {adetailer.tab_label(k)}: {e}"
     return None

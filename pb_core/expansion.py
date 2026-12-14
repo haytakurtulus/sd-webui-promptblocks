@@ -1,6 +1,7 @@
 """The ONE place that decides key scopes for every runtime expansion (design notes 54.1 / 54.11, step 3a).
-Pure Python, no WebUI / gradio imports. NOT wired in yet: generate / adetailer / ad_regions / preview /
-picks / formsave / create / health still call parser.expand (step 3b switches them here).
+Pure Python, no WebUI / gradio imports. Wired in by step 3b: generate / adetailer / ad_regions / preview /
+picks / formsave / create / health call this module (the Couple-regions path, picks.uses_old_regions,
+stays on the old regions.expand_regions until step 3c).
 
 Scopes (engine.expand(scope=...) parts; see the KEY GRAMMAR in engine.py):
     positive prompt (and hires positive)       ("pos", "main")      Couple lines: ("pos",) + line role
@@ -97,11 +98,12 @@ def ad_text(text, blocks, seed, *, block, tab, region=None, forced, occupied, ba
                          occupied=occupied, bans=bans, ban_events=ban_events, nested_chance=True).strip()
 
 
-def check(text, blocks, *, lora=True, seed=0, decisions_out=None):
+def check(text, blocks, *, lora=True, seed=0, decisions_out=None, cache=None):
     """Save-time / health check expansion: engine.expand(text, blocks, seed, apply_bans=False) in the
     positive scope (no bans, no chance rolls; every %Cat?NN expands as plain %Cat). `seed` defaults to 0
     (save-time checks use only that, CLAUDE.md 2b); the health check may try more seeds while
     `decisions_out` (see engine.expand) reports that the result depends on the seed.
+    `cache`: engine.expand's cache (one dict per unchanged blocks dict, e.g. one health report).
     Returns the text; raises parser.BlockCycleError (nesting deeper than MAX_DEPTH) like today."""
     return engine.expand(text, blocks, seed, scope=pos_scope(), lora=lora, apply_bans=False,
-                         decisions_out=decisions_out)
+                         decisions_out=decisions_out, cache=cache)

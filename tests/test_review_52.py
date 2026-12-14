@@ -1,5 +1,6 @@
 """Review fixes for sections 52 / 53 (Forge Couple regions, ADetailer routing, preview):
-1. per-region seeds for ADetailer texts (ad_regions.region_seed),
+1. per-region draws for ADetailer texts (section 54: own key scope ad/r{k}/... with the image seed; the
+   former ad_regions.region_seed is gone),
 2. per-region occupied slots in the preview ("region_slots"),
 3. a region's own %Category pick wins over the common line's for its forced ADetailer picks,
 4. the "/n" separator note only for a real "/n" typo,
@@ -10,7 +11,7 @@ import random
 
 import pytest
 
-from pb_core import ad_regions, adetailer, couple, parser, preview, regions, storage
+from pb_core import ad_regions, adetailer, couple, expansion, parser, picks, preview, regions, storage
 
 
 @pytest.fixture(autouse=True)
@@ -57,11 +58,19 @@ def plan(prompt, seed, blocks=BLOCKS, background="first"):
 
 # ------------------------------------------------------------------ 1. per-region seeds
 
-def test_region_seed_is_deterministic_and_distinct():
-    assert ad_regions.region_seed(5, 0) == ad_regions.region_seed(5, 0)
-    seeds = {ad_regions.region_seed(s, k) for s in range(50) for k in range(4)}
-    assert len(seeds) == 200  # no collisions between images (base + i) and regions
-    assert all(isinstance(x, int) and x >= 0 for x in seeds)
+def test_region_additions_use_the_image_seed_in_their_own_scope():
+    # Section 54 step 3b (replaces the region_seed test): region k's ADetailer texts are drawn with the
+    # IMAGE seed in the key scope ad/r{k}/{block}/tab{t}; forced = first uses (own line, then common).
+    assert not hasattr(ad_regions, "region_seed")
+    prompt = "bg\n~Alice\n~Bella"
+    for seed in range(20):
+        p, uses = plan(prompt, seed)
+        alice, bella = p.additions[0]
+        for k, (name, got) in enumerate((alice[0], bella[0])):
+            forced = ad_regions.region_forced(BLOCKS, uses, k)
+            want = expansion.ad_text("%PX", BLOCKS, seed, block=name, tab=0, region=k, forced=forced,
+                                     occupied=None, bans={})
+            assert got == want
 
 
 def test_unforced_category_in_adetailer_text_differs_between_regions():
@@ -92,12 +101,14 @@ def test_preview_face_parts_use_region_seeds():
 
 
 def test_region_free_additions_keep_the_image_seed():
-    # Without regions the ADetailer texts still use the image's own seed (today's behaviour).
-    uses = []
-    parser.expand("~Alice", BLOCKS, random.Random(3), uses=uses)
-    got = adetailer.image_additions(BLOCKS, uses, 3)
-    want = adetailer.resolve_text("%PX", BLOCKS, 3, {})
+    # Without regions the ADetailer texts use the image's own seed in the scope ad/all/{block}/tab{t}.
+    r = picks.expand_one("~Alice", BLOCKS, 3)
+    got = adetailer.image_additions(BLOCKS, r.uses, 3, occupied=r.occupied)
+    want = adetailer.resolve_text("%PX", BLOCKS, 3, {"PChar": "Alice"}, {}, block="Alice", tab=0,
+                                  occupied=r.occupied)
     assert got[0] == [("Alice", want)]
+    seen = {adetailer.image_additions(BLOCKS, r.uses, s)[0][0][1] for s in range(40)}
+    assert len(seen) > 3  # drawn per image seed
 
 
 # ------------------------------------------------------------------ 3. region picks win over common picks

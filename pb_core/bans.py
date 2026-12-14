@@ -419,21 +419,41 @@ class BanState:
             self.events.append({"kind": kind, "by": banners, **details})
 
 
+def _with_by(by, text):
+    # "by: text", or just the text when nothing is named (never a line starting with ": ").
+    return f"{by}: {text}" if by else text
+
+
 def _event_text(e, arrow):
-    by = ", ".join(e.get("by") or [])
+    """One event as text. Engine v2 keys (design notes 54.8, rendered since step 3b):
+    "ancestor" (block name): the candidate / call bans its own ancestor block ("by" is itself);
+    "lines" (True, expand_lines only): the pick would add Couple lines; "cycle" (True): silenced as the
+    loser of a ban cycle ("by" is the winner, possibly empty)."""
+    by = ", ".join(str(x) for x in e.get("by") or [])
     b, c = parser.BLOCK_SYMBOL, parser.CATEGORY_SYMBOL
+    via = f" (picked by {e['via']})" if e.get("via") else ""
     if e.get("kind") == "kept_out":
-        return f"{by}: {b}{e['block']} kept out of {c}{e['category']}"
+        if e.get("ancestor"):
+            return f"{b}{e['block']} skipped in {c}{e['category']}: it bans its own parent {b}{e['ancestor']}"
+        if e.get("lines"):
+            return f"{b}{e['block']} skipped in {c}{e['category']}: it would add Couple lines"
+        return _with_by(by, f"{b}{e['block']} kept out of {c}{e['category']}")
     if e.get("kind") == "redrawn":
         moved = f"{b}{e['block']} redrawn in {c}{e['category']} {arrow} {b}{e['new']}"
         if e.get("mutual_with"):
             return f"{b}{e['mutual_with']} and {b}{e['block']} ban each other: {moved} (first in prompt wins)"
-        return f"{by}: {moved}"
+        return _with_by(by, moved)
+    if e.get("ancestor"):
+        return f"{e['token']}{via} silenced: it bans its own parent {b}{e['ancestor']}"
+    if e.get("lines"):
+        return f"{e['token']}{via} silenced: it would add Couple lines"
+    if e.get("cycle"):
+        if by:
+            return f"{b}{e['by'][0]} and {e['token']} ban each other: {e['token']}{via} silenced (first in prompt wins)"
+        return f"{e['token']}{via} silenced (ban cycle)"
     if e.get("empty"):
-        return f"{by}: {e['token']} silenced (every block of it is banned)"
-    if e.get("via"):
-        return f"{by}: {e['token']} (picked by {e['via']}) silenced"
-    return f"{by}: {e['token']} silenced"
+        return _with_by(by, f"{e['token']} silenced (every block of it is banned)")
+    return _with_by(by, f"{e['token']}{via} silenced")
 
 
 def ban_lines(events, prefix="⛔ ", arrow="→"):

@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from pb_core import adetailer, bulk, formsave, guard, health, parser, picks, storage, subrows, subs
+from pb_core import adetailer, bulk, expansion, formsave, guard, health, parser, picks, storage, subrows, subs
 
 NF = len(subrows.FORM_FIELDS)
 
@@ -148,9 +148,10 @@ AD_BLOCKS = {
 
 
 def additions(prompt, seed, blocks=AD_BLOCKS, errors=None):
-    uses = []
-    parser.expand(prompt, blocks, random.Random(seed), uses=uses)
-    return adetailer.image_additions(blocks, uses, seed, errors)
+    # As at Generate (section 54 step 3b): the positive prompt through picks.expand_one, then the image's
+    # uses and occupied map.
+    r = picks.expand_one(prompt, blocks, seed)
+    return adetailer.image_additions(blocks, r.uses, seed, errors, occupied=r.occupied)
 
 
 def test_category_pick_of_the_image_is_reused():
@@ -180,8 +181,11 @@ def test_category_not_in_main_prompt_is_deterministic():
     for seed in range(30):
         a = additions("~saber", seed, blocks)[0]
         b = additions("~saber, more text", seed, blocks)[0]
-        assert a == b  # the image's block seed, a fresh Random: independent of the main template
-        assert a == [("saber", parser.expand("at %Place", blocks, random.Random(seed), lora=False))]
+        assert a == b  # the image's block seed in the text's own scope: independent of the main template
+        # Section 54: drawn in the scope ad/all/saber/tab0 with the IMAGE's seed (no stream, no region seed).
+        want = expansion.ad_text("at %Place", blocks, seed, block="saber", tab=0, forced={"PChar": "saber"},
+                                 occupied={}, bans={})
+        assert a == [("saber", want)]
         seen.add(a[0][1])
     assert seen == {"at beach", "at night"}
 

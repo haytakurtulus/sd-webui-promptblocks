@@ -1,12 +1,14 @@
 """Design notes 54 step 0 (P6): the preview honours "Add ADetailer text" and the ADetailer integration
 setting in every path (no Couple payload, Couple payload without regions, regions), as Generate does:
 off -> no ADetailer additions at all (no tabs, errors, ban lines or ADetailer-only warnings).
-On / not sent -> byte-identical to the response before the fix (tests/legacy_preview_p6.py)."""
+On / not sent -> byte-identical to the response without the flags.
+Section 54 step 3b: the comparison with a verbatim copy of the pre-fix preview.py (legacy_preview_p6.py,
+old engine) was retargeted to the current preview itself (flags on / missing vs not sent): the preview now
+runs on engine v2, so the old module no longer describes the same expansion."""
 import json
 
 import pytest
 
-import legacy_preview_p6
 from pb_core import preview, storage
 
 BLOCKS = {
@@ -87,7 +89,8 @@ def test_adetailer_text_off_without_regions(path, off):
     assert_no_adetailer(body)
     assert "regions" not in body
     # The main expansion itself is unchanged.
-    ref = run(legacy_preview_p6.preview_response, PROMPT, **PATHS[path])
+    ref = run(preview.preview_response, PROMPT, **PATHS[path])
+    assert ref["adetailer"]["tabs"]  # the reference really has ADetailer output
     assert body["text"] == ref["text"] and body["subs_picked"] == ref["subs_picked"]
     assert body["bans"] == [line for line in ref["bans"] if "ADetailer" not in line]
 
@@ -113,9 +116,9 @@ def test_keep_loras_off_alone_keeps_adetailer_lines():
 def test_on_or_missing_is_identical_to_before(prompt, path, flags):
     kw = dict(PATHS.get(path, {"couple_payload": couple_payload(), "ad_payload": ad_payload(),
                                "couple_enabled": True}))
+    ref = run(preview.preview_response, prompt, **kw)  # flags not sent
     kw.update(flags)
-    assert dumps(run(preview.preview_response, prompt, **kw)) == \
-        dumps(run(legacy_preview_p6.preview_response, prompt, **kw))
+    assert dumps(run(preview.preview_response, prompt, **kw)) == dumps(ref)
 
 
 def test_cycle_in_main_prompt_still_an_error():

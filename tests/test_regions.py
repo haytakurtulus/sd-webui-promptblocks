@@ -3,7 +3,7 @@ import random
 
 import pytest
 
-from pb_core import parser, picks, regions, storage
+from pb_core import expansion, parser, picks, regions, storage
 
 SEEDS = range(60)
 
@@ -312,15 +312,10 @@ def test_expand_recorded_without_regions_unchanged():
     prompts = ["%PChar\n~Alice.armor, ~Bella", "~Ninja, %PEmotion"]
     us, ev = [], []
     got = picks.expand_recorded(prompts, [5, 6], blocks, uses=us, ban_events=ev)
-    exp_text, exp_picks, exp_traces, exp_uses = [], [], [], []
-    for p, s in zip(prompts, [5, 6]):
-        pk, tr, u = [], [], []
-        exp_text.append(parser.expand(p, blocks, random.Random(s), trace=tr, picks=pk, uses=u, ban_events=[]))
-        exp_picks.append(pk)
-        exp_traces.append(tr)
-        exp_uses.append(u)
-    assert got == (exp_text, exp_picks, exp_traces)
-    assert us == exp_uses
+    # Section 54 step 3b: without regions every prompt is engine v2 (expansion.expand_positive).
+    want = [expansion.expand_positive(p, blocks, s) for p, s in zip(prompts, [5, 6])]
+    assert got == ([w.text for w in want], [w.picks for w in want], [w.trace for w in want])
+    assert us == [w.uses for w in want] and ev == [w.ban_events for w in want]
     assert all("region" not in u for x in us for u in x)
 
 

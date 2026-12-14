@@ -1,8 +1,6 @@
 """Create a new block from a prompt selection (design notes section 16). No WebUI imports."""
 
-import random
-
-from . import parser, storage
+from . import expansion, parser, storage
 
 
 def build_new_block(blocks, name, category, text):
@@ -29,7 +27,7 @@ def build_new_block(blocks, name, category, text):
     # Same idea as the tab's save-time check: one seed (CLAUDE.md 2b). Nothing can reference the new
     # name yet, but its text can reference an existing cycle.
     try:
-        parser.expand(parser.BLOCK_SYMBOL + n, candidate, random.Random(0), apply_bans=False)
+        expansion.check(parser.BLOCK_SYMBOL + n, candidate)
     except parser.BlockCycleError as e:
         return None, f"Not saved: {e}"
     return candidate, None

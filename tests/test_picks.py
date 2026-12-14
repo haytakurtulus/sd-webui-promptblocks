@@ -3,7 +3,7 @@ import random
 
 import pytest
 
-from pb_core import parser, picks, state, storage
+from pb_core import expansion, parser, picks, state, storage
 
 SEEDS = range(300)
 
@@ -120,8 +120,13 @@ def test_expand_recorded_is_index_aligned():
     blocks = make_blocks()
     prompts = ["%Color", "~saber*outfit", "plain"]
     seeds = [5, 6, 7]
-    expanded, pks, trs = picks.expand_recorded(prompts, seeds, blocks)
-    assert expanded == [parser.expand(p, blocks, random.Random(s)) for p, s in zip(prompts, seeds)]
+    occ = []
+    expanded, pks, trs = picks.expand_recorded(prompts, seeds, blocks, occupied=occ)
+    # Section 54 step 3b: each prompt is expansion.expand_positive with its own seed (engine v2).
+    want = [expansion.expand_positive(p, blocks, s) for p, s in zip(prompts, seeds)]
+    assert expanded == [w.text for w in want]
+    assert pks == [w.picks for w in want] and trs == [w.trace for w in want]
+    assert occ == [w.occupied for w in want]
     assert [len(p) for p in pks] == [1, 1, 0]
     assert len(trs) == 3 and trs[2] == []
 

@@ -22,12 +22,18 @@ errors, and there are no ADetailer ban lines or ADetailer-only unknown / all_ina
   the 1st tab's "every face" entry of "adetailer" is then dropped).
   couple.warnings() texts (Vertical, sort order, Advanced / Mask, separator inside a block) go to "notes".
 Keys are added only when they have content, so a payload that changes nothing gives today's body.
+
+Section 54 step 3b: the prompt is expanded with picks.expand_one, the SAME call Generate makes for image
+0's positive prompt (engine v2 unless picks.uses_old_regions: the Couple-regions path, still the old
+engine until step 3c), and the ADetailer additions with the same arguments as at Generate (forced first
+uses, the occupied map), so the same seed gives the same text and records. "occupied_slots" on the v2
+path is the survivors' occupied map (every depth, design notes 54.11 R7).
 """
 import random
 import re
 import types
 
-from . import ad_regions, adetailer, bans, chance, couple, parser, regions as region_rules, storage, subrows
+from . import ad_regions, adetailer, bans, chance, couple, parser, picks, regions as region_rules, storage, subrows
 
 BACKGROUND_LABEL = "Background"
 REGION_LABEL = "Region {n}"
@@ -191,6 +197,15 @@ def region_slots(prompt, blocks, separator, background, chance_events):
     return result
 
 
+def occupied_slot_list(result, prompt, blocks):
+    """Sorted slot names for "occupied_slots" of an expand_one() result: the survivors' occupied map on the
+    v2 path (design notes 54.11 R7: nested occupiers count too); on the old Couple-regions path (no map)
+    the explicit calls of `prompt` plus the slots its won %Category?NN picks take, as before."""
+    if result.occupied is None:
+        return chance.occupied_slots(parser.occupied_slots(prompt, blocks), result.chance_events)
+    return sorted(slot for slot, who in result.occupied.items() if who)
+
+
 def preview_response(prompt, seed=None, *, load=None, couple_payload=None, ad_payload=None,
                      add_adetailer=None, keep_loras=None, couple_enabled=False, adetailer_enabled=True,
                      ad_sort=None, new_seed=_random_seed):
@@ -208,20 +223,16 @@ def preview_response(prompt, seed=None, *, load=None, couple_payload=None, ad_pa
 
     reading, notes = couple_state(couple_payload, couple_enabled)
     settings = reading.settings if reading is not None else None
-    use_regions = couple.regions_used(settings, [prompt])
+    regions = picks.regions_of(settings)
+    # The same condition as at Generate (picks.expand_recorded), so both pick the same path.
+    use_regions = picks.uses_old_regions(prompt, regions)
 
-    trace, uses, ban_events, chance_events = [], [], [], []
     try:
-        if use_regions:
-            text = region_rules.expand_regions(prompt, blocks, random.Random(seed),
-                                               separator=settings["separator"],
-                                               background=settings["background"], trace=trace, uses=uses,
-                                               ban_events=ban_events, chance_events=chance_events)
-        else:
-            text = parser.expand(prompt, blocks, random.Random(seed), trace=trace, uses=uses,
-                                 ban_events=ban_events, chance_events=chance_events)
+        result = picks.expand_one(prompt, blocks, seed, regions)
     except parser.BlockCycleError as e:
         return {"error": str(e)}
+    text, trace, uses = result.text, result.trace, result.uses
+    ban_events, chance_events = result.ban_events, result.chance_events
     unknown, all_inactive = parser.preview_warnings(text, blocks)
     # As at Generate (generate.process): "Add ADetailer text" or the ADetailer integration off -> nothing
     # is added, so no ADetailer tabs, errors, ban lines or warnings (section 54 P6: in every path).
@@ -230,7 +241,8 @@ def preview_response(prompt, seed=None, *, load=None, couple_payload=None, ad_pa
     # Section 38 step 4: resolved under the image's ban set, like at Generate.
     ad_errors, ad_ban_events, additions = [], [], []
     if ad_text:
-        additions = adetailer.image_additions(blocks, uses, seed, ad_errors, ban_events=ad_ban_events)
+        additions = adetailer.image_additions(blocks, uses, seed, ad_errors, ban_events=ad_ban_events,
+                                              occupied=result.occupied)
         unknown, all_inactive = adetailer.preview_warnings(additions, blocks, unknown, all_inactive)
     body = {
         "text": text,
@@ -239,7 +251,7 @@ def preview_response(prompt, seed=None, *, load=None, couple_payload=None, ad_pa
         "unknown": unknown,
         "all_inactive": all_inactive,
         "subs_picked": subrows.api_trace(trace),
-        "occupied_slots": chance.occupied_slots(parser.occupied_slots(prompt, blocks), chance_events),
+        "occupied_slots": occupied_slot_list(result, prompt, blocks),
         # Section 43: one line per depth-0 %Category?NN token of the example.
         "chance": chance.chance_lines(chance_events),
         "adetailer": {"tabs": adetailer.preview_entries(additions), "errors": ad_errors},

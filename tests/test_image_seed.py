@@ -90,7 +90,8 @@ def test_value_at_keeps_zero_drops_none_empty_false():
 
 
 def test_expansion_output_unchanged():
-    # RNG contract: image i is expanded with Random(base + i) in all four lists.
+    # RNG contract: image i is expanded with seed base + i in all four lists (section 54: keyed engine v2,
+    # positive scope pos/main for main + hires, neg/main for both negatives; generate.expand_list).
     p = run(FakeP(3, 2), 41)
     seeds = [41 + i for i in range(6)]
     assert p.all_prompts == p.all_hr_prompts == generate.expand_list([TEMPLATE] * 6, seeds, BLOCKS)

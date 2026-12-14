@@ -9,18 +9,19 @@ Missing / broken = four empty texts; stored only when at least one text is non-e
 otherwise), always as exactly four stripped strings.
 
 Data flow at Generate (scripts/promptblocks.py): the positive prompt of image i is expanded with
-parser.expand(..., uses=[...]); image_additions(blocks, uses_i, seed_i) turns that list into the
-additions per tab, a list of (block name, resolved text) (section 31a rule 2: not pre-joined); the table
-of all images is stored on `p` (P_ATTR). The hook appends them to the prompt parts ADetailer's own
-get_prompt() returned, with assign().
+picks.expand_one (uses and the occupied map recorded); image_additions(blocks, uses_i, seed_i,
+occupied=...) turns that list into the additions per tab, a list of (block name, resolved text)
+(section 31a rule 2: not pre-joined); the table of all images is stored on `p` (P_ATTR). The hook
+appends them to the prompt parts ADetailer's own get_prompt() returned, with assign().
+Section 54 (engine v2): each ADetailer text is resolved in its own key scope ad/all/{block}/tab{t}
+(ad/r{k}/... when routed to a Couple region) with the IMAGE's Block seed (expansion.ad_text).
 """
 import functools
 import inspect
-import random
 import re
 import types
 
-from . import bans as ban_rules, lora, parser
+from . import bans as ban_rules, engine, expansion, lora, parser
 
 FIELD = "adetailer"
 TABS = 4
@@ -143,7 +144,7 @@ def rewrite_texts(block, fn):
 # ---- block uses -> additions ----
 
 def used_blocks(uses):
-    """Block names of a parser.expand(uses=...) list: each once, in order of first use."""
+    """Block names of an expand(uses=...) list (engine / parser record shape): each once, in order of first use."""
     seen, result = set(), []
     for u in uses or []:
         name = u.get("block") if isinstance(u, dict) else None
@@ -154,7 +155,8 @@ def used_blocks(uses):
 
 
 def category_picks(uses):
-    """{category: block} of the FIRST %category pick at any depth in a uses list (section 31a)."""
+    """{category: block} of the FIRST %category pick at any depth in a uses list (section 31a).
+    No longer the ADetailer forced map (section 54 O6: engine.first_uses, every use in text order)."""
     result = {}
     for u in uses or []:
         if isinstance(u, dict) and u.get("via") == "category":
@@ -164,22 +166,25 @@ def category_picks(uses):
     return result
 
 
-def resolve_text(text, blocks, seed, forced, bans=None, ban_events=None):
-    """One ADetailer text with its tokens expanded (section 31a): %Category -> the block that category
-    picked in this image's prompt (`forced`, at any depth), everything else with a fresh
-    random.Random(seed). No block LoRA. Only normal block texts are reached, so no ADetailer text is
-    added recursively. May raise parser.BlockCycleError.
+def resolve_text(text, blocks, seed, forced, bans=None, ban_events=None, *, block, tab, region=None,
+                 occupied=None):
+    """One ADetailer text with its tokens expanded (section 31a): %Category -> the block of that category
+    the image's prompt used first (`forced`, engine.first_uses, section 54 O6), everything else drawn
+    with the image's Block seed `seed` in the text's own key scope (expansion.ad_text: block `block`,
+    tab index `tab`, Couple region `region`). `occupied`: the main prompt's occupied map (inherited:
+    steers slotted sub-blocks and *slot pools), None = none. No block LoRA. Only normal block texts are
+    reached, so no ADetailer text is added recursively. May raise parser.BlockCycleError.
     Section 38 step 4: `bans` ({banner: tokens}, the image's ban set) is active from the start, so banned
     ~b / ~b.sub / ~b*slot / %C tokens are silenced (separators cleaned) and a banned forced pick silences
     its %C token; bans of blocks reached by the text itself apply as in the main prompt. No bans at all
     -> exactly the plain expansion. `ban_events`: as in parser.expand.
     Section 43: a %Category?NN token rolls when it is reached (no roll for a forced category), inserts its
     pick or nothing and never occupies a slot."""
-    return parser.expand(text, blocks, random.Random(seed), lora=False, forced=forced, bans=bans,
-                         ban_events=ban_events, nested_chance=True).strip()
+    return expansion.ad_text(text, blocks, seed, block=block, tab=tab, region=region, forced=forced,
+                             occupied=occupied, bans=bans, ban_events=ban_events)
 
 
-def image_additions(blocks, uses, seed, errors=None, ban_events=None, forced=None):
+def image_additions(blocks, uses, seed, errors=None, ban_events=None, forced=None, occupied=None, region=None):
     """Additions of one image: a list of TABS lists, tab k = [(block name, resolved text), ...] for every
     block in `uses` (order of first use, each once) whose tab-k ADetailer text is non-empty and resolves
     to a non-empty text. `seed` is the image's block seed. A text whose expansion raises
@@ -188,22 +193,26 @@ def image_additions(blocks, uses, seed, errors=None, ban_events=None, forced=Non
     including the block's own bans (they filter its own ADetailer text like its main text; a ~block token
     is still never silenced by that block's own bans). A text that is empty after silencing adds nothing. `ban_events`: if a list, the ban effects of every resolved
     text are appended to it.
-    `forced` ({category: block}): the forced %Category picks; None (default) -> category_picks(uses).
-    ad_regions passes its own (a region's own picks before the common line's, review fix for section 52)."""
+    `forced` ({category: block}): the forced %Category picks; None (default) -> engine.first_uses(blocks,
+    uses) (section 54 O6: first use per category in text order, via %Cat or ~block). ad_regions passes its
+    own (a region's own uses before the common line's, review fix for section 52).
+    `occupied`: the image's (or region's) positive occupied map, None = none. `region`: Couple region
+    index k for the key scope (None = not routed)."""
     if forced is None:
-        forced = category_picks(uses)
+        forced = engine.first_uses(blocks, uses)
     image_bans = ban_rules.used_bans(blocks, uses)
     result = [[] for _ in range(TABS)]
     for name in used_blocks(uses):
         block = blocks.get(name) if isinstance(blocks, dict) else None
-        if not isinstance(block, dict):
+        if not isinstance(block, dict) or not parser.is_valid_name(name):
             continue
         texts = adetailer_texts(block)
         if not texts:
             continue
         for k, raw in texts:
             try:
-                text = resolve_text(raw, blocks, seed, forced, image_bans, ban_events)
+                text = resolve_text(raw, blocks, seed, forced, image_bans, ban_events, block=name, tab=k,
+                                    region=region, occupied=occupied)
             except parser.BlockCycleError as e:
                 if errors is not None:
                     errors.append(f"{parser.BLOCK_SYMBOL}{name} ADetailer {tab_label(k)}: {e}")
@@ -213,10 +222,13 @@ def image_additions(blocks, uses, seed, errors=None, ban_events=None, forced=Non
     return result
 
 
-def all_additions(blocks, uses_per_image, seeds, errors=None):
+def all_additions(blocks, uses_per_image, seeds, errors=None, occupied=None):
     """image_additions for every image (index-aligned lists of uses and block seeds; each image with its
-    own ban set, section 38 step 4), or None when no image has any addition (nothing to store on `p`)."""
-    table = [image_additions(blocks, u, s, errors) for u, s in zip(uses_per_image, seeds)]
+    own ban set, section 38 step 4), or None when no image has any addition (nothing to store on `p`).
+    `occupied`: None or a list of per-image occupied maps (index-aligned; missing / None = none)."""
+    occ = list(occupied) if occupied is not None else []
+    table = [image_additions(blocks, u, s, errors, occupied=occ[i] if i < len(occ) else None)
+             for i, (u, s) in enumerate(zip(uses_per_image, seeds))]
     return table if any(any(tab) for tab in table) else None
 
 

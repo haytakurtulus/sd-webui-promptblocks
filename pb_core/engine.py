@@ -123,7 +123,8 @@ class _Section:
 
 
 class _Solver:
-    def __init__(self, prompt, blocks, seed, prefix, forced, apply_bans, nested_chance, image_bans, occupied):
+    def __init__(self, prompt, blocks, seed, prefix, forced, apply_bans, nested_chance, image_bans, occupied,
+                 cache=None):
         self.prompt = prompt
         self.blocks = blocks
         self.seed = seed
@@ -148,6 +149,9 @@ class _Solver:
         self._ranks = {}
         self._matches = {}
         self._bans = {}
+        # Category pools may be shared by several calls over the same unchanged blocks (expand(cache=)).
+        self._pools = cache.setdefault("pools", {}) if isinstance(cache, dict) else {}
+        self._subs = {}
         self.decisions = {}  # keys of seed-dependent decisions made during the solve (ordered set, see expand)
 
     # ---- small helpers ----
@@ -161,6 +165,28 @@ class _Solver:
         if found is None:
             found = self._bans[name] = block_bans(self.blocks.get(name)) if self.apply_bans else []
         return found
+
+    def pool(self, category):
+        """weights.category_pool, memoized for this solve (every round rebuilds the tree; the blocks never
+        change during one call)."""
+        found = self._pools.get(category)
+        if found is None:
+            found = self._pools[category] = category_pool(self.blocks, category)
+        return found
+
+    def subs_of(self, name):
+        """normalize_subs of block `name`, memoized for this solve (read only: never modify the list)."""
+        found = self._subs.get(name)
+        if found is None:
+            found = self._subs[name] = normalize_subs(self.blocks[name])
+        return found
+
+    def sub_of(self, name, sub):
+        """subs.get_sub(blocks[name], sub) through the memo: the normalised sub-block dict or None."""
+        for s in self.subs_of(name):
+            if s["name"] == sub:
+                return s
+        return None
 
     def matches(self, text):
         found = self._matches.get(text)
@@ -261,7 +287,7 @@ class _Solver:
                     self.decide(dkey)
                     n.drawn = rng.pick_weighted(self.seed, dkey, [(c, 1) for c in cands])
             elif sub is not None:
-                if get_sub(block, sub) is None:
+                if self.sub_of(name, sub) is None:
                     return n
                 n.kind, n.sub = "sub", sub
             else:
@@ -271,7 +297,7 @@ class _Solver:
             if anc is not None:
                 n.status, n.anc_block = "ancestor", anc
             return n
-        pool = category_pool(blocks, name)
+        pool = self.pool(name)
         if not pool:
             return n
         k = cat_occ.get(name, 0)
@@ -321,14 +347,14 @@ class _Solver:
         E = n.exp
         anc = n.ancestors + (n,)
         if n.kind in ("sub", "draw"):
-            s = get_sub(blocks[n.cur], n.drawn if n.kind == "draw" else n.sub)
+            s = self.sub_of(n.cur, n.drawn if n.kind == "draw" else n.sub)
             return [(0, None, self.section(s["text"], E + "/text", n.depth + 1, n, n.order + (0,), n.stage, anc))]
         block = blocks[n.cur]
         own = block.get("text")
         secs = [(0, None, self.section(own if isinstance(own, str) else "", E + "/text", n.depth + 1, n,
                                        n.order + (0,), n.stage, anc))]
         chosen = self.slotted.get((n.id, E))
-        for i, s in enumerate(normalize_subs(block)):
+        for i, s in enumerate(self.subs_of(n.cur)):
             if s["slot"] is None:
                 if s["mode"] == "exclude":
                     continue
@@ -345,7 +371,7 @@ class _Solver:
 
     def node_slot(self, n):
         if n.kind == "sub":
-            return get_sub(self.blocks[n.cur], n.sub)["slot"]
+            return self.sub_of(n.cur, n.sub)["slot"]
         if n.kind == "draw":
             return n.slot
         return block_slot(self.blocks[n.cur])
@@ -530,7 +556,7 @@ class _Solver:
         for n in self.parts:
             if self.lab[n.id] != ALIVE or n.kind not in ("block", "cat") or (n.id, n.exp) in self.slotted:
                 continue
-            subs = [s for s in normalize_subs(self.blocks[n.cur]) if s["slot"] is not None]
+            subs = [s for s in self.subs_of(n.cur) if s["slot"] is not None]
             if not subs:
                 continue
             busy = self.occupied_for(n.cur, n)
@@ -789,7 +815,8 @@ class _Renderer:
 
 def expand(prompt, blocks, seed, *, domain=None, region=None, scope=None, lora=True, trace=None, occupied=None,
            picks=None, uses=None, forced=None, apply_bans=True, ban_events=None, bans=None,
-           chance_events=None, nested_chance=False, occupied_out=None, marker=None, decisions_out=None):
+           chance_events=None, nested_chance=False, occupied_out=None, marker=None, decisions_out=None,
+           cache=None):
     """Expand ~name, ~name.sub, ~name*slot, %Category and %Category?NN with the v2 engine (one scope).
 
     `seed`: the image's Block seed (int). `scope`: the key prefix as a tuple / list of PARTS, joined with
@@ -828,11 +855,16 @@ def expand(prompt, blocks, seed, *, domain=None, region=None, scope=None, lora=T
     possible outcome. If `decisions_out` is a list, the distinct keys of those draws are appended (order
     of first draw); if a dict, it is cleared and set to {"decided": bool, "keys": [keys]}. It is filled
     after the solve and before rendering, so it is also filled when rendering raises BlockCycleError
-    (MAX_DEPTH); not when the solve itself raises."""
+    (MAX_DEPTH); not when the solve itself raises.
+
+    `cache`: optional dict owned by the caller and shared by several calls over the SAME blocks dict while
+    it does not change (the health check: thousands of calls over one report); it memoizes the category
+    pools (weights.category_pool) between the calls. Never reuse it after the blocks changed. None: no
+    sharing (results are identical either way)."""
     _check_seed(seed)
     marker = _check_marker(marker)
     prefix = rng.key(*_scope_parts(scope, domain, region, ("pos", "main")))
-    solver = _solve_one(prompt, blocks, seed, prefix, forced, apply_bans, nested_chance, bans, occupied)
+    solver = _solve_one(prompt, blocks, seed, prefix, forced, apply_bans, nested_chance, bans, occupied, cache)
     _report_decisions(decisions_out, solver.decisions)
     return _render_one(solver, lora, trace, picks, uses, ban_events, chance_events, occupied_out, marker)
 
@@ -882,9 +914,10 @@ def _marker_re(marker):
     return re.compile(f"(?<![{_WORD}])" + re.escape(marker) + f"(?![{_WORD}])")
 
 
-def _solve_one(prompt, blocks, seed, prefix, forced, apply_bans, nested_chance, bans, occupied):
+def _solve_one(prompt, blocks, seed, prefix, forced, apply_bans, nested_chance, bans, occupied, cache=None):
     image = normalize_initial(bans) if apply_bans else {}
-    solver = _Solver(prompt, blocks, seed, prefix, forced, apply_bans, bool(nested_chance), image, occupied)
+    solver = _Solver(prompt, blocks, seed, prefix, forced, apply_bans, bool(nested_chance), image, occupied,
+                     cache=cache)
     solver.run()
     return solver
 

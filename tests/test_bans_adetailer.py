@@ -4,7 +4,7 @@ under the ban set of the image's positive prompt."""
 import copy
 import random
 
-from pb_core import adetailer, bans, generate, parser, picks, state
+from pb_core import adetailer, bans, engine, expansion, generate, parser, picks, state
 
 BLOCKS = {
     "ninja": {"category": "PCharacter", "text": "ninja, mask", "bans": ["%PEmotion"],
@@ -26,9 +26,15 @@ def with_changes(**changes):
 
 
 def run(prompt, blocks, seed):
-    uses = []
-    out = parser.expand(prompt, blocks, random.Random(seed), uses=uses)
-    return out, uses
+    # The image's positive prompt as at Generate (section 54 step 3b: picks.expand_one, engine v2).
+    r = picks.expand_one(prompt, blocks, seed)
+    return r.text, r.uses
+
+
+def no_ban_text(raw, blocks, seed, name, tab, forced):
+    # Section 54: an ADetailer text resolved without any ban, in its own scope ad/all/{name}/tab{tab}.
+    return engine.expand(raw, blocks, seed, scope=expansion.ad_scope(name, tab), lora=False, forced=forced,
+                         apply_bans=False, nested_chance=True).strip()
 
 
 def tab1(additions):
@@ -76,7 +82,7 @@ def test_category_in_adetailer_text_uses_the_forced_pick_which_is_never_banned()
     seen = set()
     for seed in range(60):
         out, uses = run("~ninja, %PEmotion, ~facer", blocks, seed)
-        pick = adetailer.category_picks(uses)["PEmotion"]
+        pick = engine.first_uses(blocks, uses)["PEmotion"]
         assert pick != "happy"
         seen.add(pick)
         text = dict(tab1(adetailer.image_additions(blocks, uses, seed)))["facer"]
@@ -85,21 +91,25 @@ def test_category_in_adetailer_text_uses_the_forced_pick_which_is_never_banned()
 
 
 def test_forced_pick_banned_later_in_the_prompt_is_silenced_not_redrawn():
-    # left wins in the main prompt (happy is used, then ~blocker bans it); the ADetailer text uses the
-    # final ban set, so %PEmotion there gives nothing instead of happy.
+    # Section 54 (engine v2, rewritten in step 3b): a nested ~happy and its sibling ~blocker (which bans
+    # ~happy) take part in ONE ban fixpoint now, so happy is silenced in the main prompt (no longer
+    # "left wins"): it is not used, gives no forced pick and adds no ADetailer text.
     blocks = with_changes(blocker={"category": "X", "text": "b", "bans": ["~happy"]},
                           wrap={"category": "X", "text": "~happy, ~blocker"})
     out, uses = run("~wrap, ~facer", blocks, 0)
-    assert "smile" in out
-    assert adetailer.category_picks(uses) == {}
-    ev = []
-    adds = adetailer.image_additions(blocks, uses, 0, ban_events=ev)
-    # happy was used, so its own ADetailer text is still added (it is in the main prompt).
-    assert ("happy", "happy face") in tab1(adds)
-    blocks["wrap"]["text"] = "%PEmotion, ~blocker"
+    assert "smile" not in out and out.startswith("b, ")
+    assert "PEmotion" not in engine.first_uses(blocks, uses)
+    adds = adetailer.image_additions(blocks, uses, 0)
+    assert "happy" not in dict(tab1(adds))
+    # A banner that can still come after a used block: a slotted automatic sub-block is solved in a late
+    # stage (54.8 (1): it never silences anything earlier). The forced pick happy stays in the main prompt,
+    # but the ADetailer text uses the final ban set: %PEmotion there gives nothing instead of happy.
+    blocks["wrap"] = {"category": "X", "text": "%PEmotion",
+                      "subs": [{"name": "acc", "text": "~blocker", "mode": "include", "slot": "acc"}]}
     for seed in range(40):
         out, uses = run("~wrap, ~facer", blocks, seed)
-        if adetailer.category_picks(uses).get("PEmotion") == "happy":
+        if engine.first_uses(blocks, uses).get("PEmotion") == "happy":
+            assert "smile" in out and "b" in out.split(", ")
             ev = []
             facer = dict(tab1(adetailer.image_additions(blocks, uses, seed, ban_events=ev)))["facer"]
             assert facer == "face"
@@ -135,12 +145,12 @@ def test_own_ban_only_text_adds_nothing():
 def test_batch_each_image_gets_its_own_ban_set():
     prompts = ["%PCharacter, ~facer"] * 40
     seeds = list(range(100, 140))
-    uses = []
-    picks.expand_recorded(prompts, seeds, BLOCKS, uses=uses)
-    table = adetailer.all_additions(BLOCKS, uses, seeds)
+    uses, occ = [], []
+    picks.expand_recorded(prompts, seeds, BLOCKS, uses=uses, occupied=occ)
+    table = adetailer.all_additions(BLOCKS, uses, seeds, occupied=occ)
     chars = set()
     for i, row in enumerate(table):
-        char = adetailer.category_picks(uses[i])["PCharacter"]
+        char = engine.first_uses(BLOCKS, uses[i])["PCharacter"]
         chars.add(char)
         facer = dict(row[0])["facer"]
         if char == "ninja":
@@ -148,8 +158,7 @@ def test_batch_each_image_gets_its_own_ban_set():
             assert row[0][0] == ("ninja", "wolf mask")
         else:
             # No ban in this image: the same text as resolved without any bans.
-            want = parser.expand("face, %PEmotion", BLOCKS, random.Random(seeds[i]), lora=False,
-                                 forced=adetailer.category_picks(uses[i]), apply_bans=False).strip()
+            want = no_ban_text("face, %PEmotion", BLOCKS, seeds[i], "facer", 0, engine.first_uses(BLOCKS, uses[i]))
             assert facer == want and facer != "face"
     assert chars == {"ninja", "saber"}
 
@@ -190,16 +199,15 @@ def test_generate_stores_per_image_additions_and_infotext_shows_silenced_result(
 # ---------------------------------------------------------------- acceptance 4: no bans -> as before
 
 def _legacy_image_additions(blocks, uses, seed):
-    # The step-3 implementation: resolve_text with apply_bans=False.
-    forced = adetailer.category_picks(uses)
+    # The step-3 implementation (resolve_text without bans), in the section 54 scopes and forced map.
+    forced = engine.first_uses(blocks, uses)
     result = [[] for _ in range(adetailer.TABS)]
     for name in adetailer.used_blocks(uses):
         block = blocks.get(name)
         if not isinstance(block, dict):
             continue
         for k, raw in adetailer.adetailer_texts(block):
-            text = parser.expand(raw, blocks, random.Random(seed), lora=False, forced=forced,
-                                 apply_bans=False).strip()
+            text = no_ban_text(raw, blocks, seed, name, k, forced)
             if text:
                 result[k].append((name, text))
     return result
@@ -222,9 +230,9 @@ def test_resolve_text_without_bans_is_the_fast_path():
     plain["ninja"].pop("bans")
     for seed in range(20):
         for b in (None, {}, {"ninja": []}):
-            assert adetailer.resolve_text("face, %PEmotion, %PCharacter", plain, seed, {}, b) == \
-                parser.expand("face, %PEmotion, %PCharacter", plain, random.Random(seed), lora=False,
-                              forced={}, apply_bans=False).strip()
+            assert adetailer.resolve_text("face, %PEmotion, %PCharacter", plain, seed, {}, b, block="facer",
+                                          tab=0) == \
+                no_ban_text("face, %PEmotion, %PCharacter", plain, seed, "facer", 0, {})
 
 
 # ---------------------------------------------------------------- the image's ban set

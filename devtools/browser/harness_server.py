@@ -29,7 +29,7 @@ EXT = str(devenv.EXT_ROOT)
 FORGE_STYLE = devenv.FORGE_ROOT / "style.css"
 sys.path.insert(0, EXT)
 
-from pb_core import api, bans, chance, create, parser, picks, subrows  # noqa: E402
+from pb_core import api, bans, chance, create, parser, picks, preview, subrows  # noqa: E402
 
 GRADIO_CSS = None
 try:
@@ -271,21 +271,19 @@ class Handler(BaseHTTPRequestHandler):
         seed_in = req.get("seed")
         from_field = seed_in is not None and seed_in >= 0
         seed = seed_in if from_field else random.randrange(2**32)
-        trace, ban_events, chance_events = [], [], []
+        # Same central call as Generate / the real preview route (picks.expand_one, engine v2, no Couple).
         try:
-            text = parser.expand(req.get("prompt", ""), BLOCKS, random.Random(seed), trace=trace,
-                                 ban_events=ban_events, chance_events=chance_events)
+            r = picks.expand_one(req.get("prompt", ""), BLOCKS, seed)
         except parser.BlockCycleError as e:
             return self._json({"error": str(e)})
-        unknown, all_inactive = parser.preview_warnings(text, BLOCKS)
+        unknown, all_inactive = parser.preview_warnings(r.text, BLOCKS)
         self._json({
-            "text": text, "seed": seed, "from_field": from_field,
+            "text": r.text, "seed": seed, "from_field": from_field,
             "unknown": unknown, "all_inactive": all_inactive,
-            "subs_picked": subrows.api_trace(trace),
-            "occupied_slots": chance.occupied_slots(parser.occupied_slots(req.get("prompt", ""), BLOCKS),
-                                                    chance_events),
-            "chance": chance.chance_lines(chance_events),
-            "bans": bans.ban_lines(ban_events),
+            "subs_picked": subrows.api_trace(r.trace),
+            "occupied_slots": preview.occupied_slot_list(r, req.get("prompt", ""), BLOCKS),
+            "chance": chance.chance_lines(r.chance_events),
+            "bans": bans.ban_lines(r.ban_events),
         })
 
     def log_message(self, *args):
