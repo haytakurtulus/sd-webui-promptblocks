@@ -1,9 +1,8 @@
 import json
-import random
 
 import pytest
 
-from pb_core import parser, storage, subrows, subs, suggest
+from pb_core import engine, parser, storage, subrows, subs, suggest
 
 
 def row(name="", text="", mode="include", slot=None, orig=None):
@@ -300,11 +299,11 @@ def test_cycle_through_excluded_sub_is_caught_by_direct_token():
     blocks = {"loop": {"category": "C", "text": "a",
                        "subs": [{"name": "s", "text": "~loop.s", "mode": "exclude"}]}}
     # ~loop alone does not reach the excluded sub ...
-    parser.expand("~loop", blocks, random.Random(0))
+    engine.expand("~loop", blocks, 0)
     # ... but expanding ~loop.s directly does.
     with pytest.raises(parser.BlockCycleError):
         for token in subrows.cycle_tokens("loop", blocks["loop"]):
-            parser.expand(token, blocks, random.Random(0))
+            engine.expand(token, blocks, 0)
 
 
 # --- API shapes -------------------------------------------------------------------------------------
@@ -313,7 +312,7 @@ def test_api_trace():
     assert subrows.api_trace([("saber", "outfit")]) == [{"parent": "saber", "sub": "outfit"}]
     assert subrows.api_trace(None) == []
     trace = []
-    parser.expand("~saber", {"saber": saber()}, random.Random(0), trace=trace)
+    engine.expand("~saber", {"saber": saber()}, 0, trace=trace)
     assert subrows.api_trace(trace)[0] == {"parent": "saber", "sub": "outfit"}
 
 

@@ -1,15 +1,24 @@
 import math
-import random
 
 import pytest
 
-from pb_core.parser import expand, find_all_inactive, preview_warnings
+from pb_core import engine
+from pb_core.parser import find_all_inactive, preview_warnings
 from pb_core.parser import BLOCK_SYMBOL as B, CATEGORY_SYMBOL as C
 from pb_core.weights import is_active, category_pool, chances, chance_line
 
 
 def rng(seed=1):
-    return random.Random(seed)
+    return seed  # engine v2 takes the Block seed itself (section 54)
+
+
+def expand(prompt, blocks, seed, **kw):
+    return engine.expand(prompt, blocks, seed, **kw)
+
+
+def _plain(names):
+    # Reference blocks: only `names`, every field at its default (text = name).
+    return {n: {"category": "Cat", "text": n} for n in names}
 
 
 def _blocks():
@@ -83,13 +92,13 @@ def test_category_never_picks_inactive_over_1000_seeds():
     assert picks == {"bravo", "charlie", "delta"}
 
 
-def test_equal_weight_active_pool_uses_choice():
-    # Equal-weights rule applies to the remaining active pool.
+def test_inactive_block_is_as_if_absent_from_the_pool():
+    # Engine v2 (rendezvous ranking): an inactive block changes no pick of the remaining active pool.
     blocks = {n: {"category": "Cat", "text": n} for n in ["delta", "alpha", "charlie", "bravo"]}
     blocks["alpha"]["active"] = False
-    pool = ["bravo", "charlie", "delta"]
+    ref = _plain(["bravo", "charlie", "delta"])
     for s in range(1000):
-        assert expand(f"{C}Cat", blocks, rng(s)) == random.Random(s).choice(pool)
+        assert expand(f"{C}Cat", blocks, rng(s)) == expand(f"{C}Cat", ref, rng(s))
 
 
 def test_direct_call_of_inactive_block_still_expands():
@@ -108,8 +117,9 @@ def test_old_json_without_active_all_blocks_active():
     blocks = {n: {"category": "Cat", "text": n} for n in names}
     pool = sorted(names)
     assert chances(blocks, "Cat") == {n: 0.25 for n in pool}
+    explicit = {n: dict(b, active=True) for n, b in blocks.items()}
     for s in range(1000):
-        assert expand(f"{C}Cat", blocks, rng(s)) == random.Random(s).choice(pool)
+        assert expand(f"{C}Cat", blocks, rng(s)) == expand(f"{C}Cat", explicit, rng(s))
     assert find_all_inactive(f"{C}Cat", blocks) == []
 
 
@@ -117,9 +127,9 @@ def test_broken_active_value_stays_in_pool():
     names = ["delta", "alpha", "charlie", "bravo"]
     blocks = {n: {"category": "Cat", "text": n} for n in names}
     blocks["alpha"]["active"] = "no"
-    pool = sorted(names)
+    ref = _plain(names)
     for s in range(200):
-        assert expand(f"{C}Cat", blocks, rng(s)) == random.Random(s).choice(pool)
+        assert expand(f"{C}Cat", blocks, rng(s)) == expand(f"{C}Cat", ref, rng(s))
 
 
 # --- all inactive category ---

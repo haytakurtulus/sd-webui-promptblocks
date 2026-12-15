@@ -132,19 +132,14 @@ def mark_processed(p):
     setattr(p, DONE_ATTR, prompt_lists(p))
 
 
-def expand_list(prompts, rng_seeds, blocks, lora=True, ban_events=None, marker=None):
-    """Expanded copies of `prompts` (image i with Block seed rng_seeds[i]). lora=False: NEGATIVE prompts
-    (design notes section 13: no block LoRA; section 54: scope neg/main, expansion.expand_negative);
-    lora=True: positive prompts (picks.expand_one, the same call as the recorded positive list).
-    Each prompt has its own ban set (section 38). `ban_events`: if a list, one events list per prompt.
-    `marker`: the region marker setting (54.7; written as a new line in block texts, 54.9 4.3)."""
+def expand_negative_list(prompts, rng_seeds, blocks, ban_events=None, marker=None):
+    """Expanded copies of the NEGATIVE `prompts` (image i with Block seed rng_seeds[i]; design notes section
+    13: no block LoRA; section 54: scope neg/main, expansion.expand_negative). Positive lists go through
+    picks.expand_recorded. Each prompt has its own ban set (section 38). `ban_events`: if a list, one events
+    list per prompt. `marker`: the region marker setting (54.7; written as a new line in block texts, 54.9 4.3)."""
     result = []
     for pr, sd in zip(prompts, rng_seeds):
-        if lora:
-            r = picks.expand_one(pr, blocks, sd, marker=marker)
-            text, ev = r.text, r.ban_events
-        else:
-            text, ev = expansion.expand_negative(pr, blocks, sd, marker=marker)
+        text, ev = expansion.expand_negative(pr, blocks, sd, marker=marker)
         result.append(text)
         if ban_events is not None:
             ban_events.append(ev)
@@ -294,7 +289,7 @@ def has_regions(structures):
     return any(isinstance(st, dict) and st.get("kind") == ad_regions.REGIONS for st in structures or ())
 
 
-def couple_warnings(p, reading, templates, expanded, ad_text, routed, sort_by, used=None):
+def couple_warnings(p, reading, templates, expanded, ad_text, routed, sort_by, used):
     """couple.warnings() for this generation; reads p.batch_size and (only for Basic Vertical with
     `ad_text`) ADetailer's face / person tabs from `p`. `used`: whether the generation has Couple regions
     (has_regions of the final structures). Never raises."""
@@ -402,14 +397,14 @@ def process(p, tab, args, load_blocks, hook_ready, log=print, debug=_noop, adeta
                                                                uses=img_uses, ban_events=pos_bans,
                                                                regions=regions, occupied=img_occupied,
                                                                structures=img_structures, marker=marker)
-        new_neg = expand_list(p.all_negative_prompts, img_seeds, blocks, lora=False, ban_events=neg_bans,
-                              marker=marker)
+        new_neg = expand_negative_list(p.all_negative_prompts, img_seeds, blocks, ban_events=neg_bans,
+                                       marker=marker)
         hr_pos = getattr(p, "all_hr_prompts", None)
         hr_neg = getattr(p, "all_hr_negative_prompts", None)
         # Hires positive: the same picks.expand_one call as the main positive list (same scope, same seed).
         new_hr_pos = (picks.expand_recorded(hr_pos, img_seeds, blocks, regions=hr_regions, marker=marker)[0]
                       if hr_pos else None)
-        new_hr_neg = expand_list(hr_neg, img_seeds, blocks, lora=False, marker=marker) if hr_neg else None
+        new_hr_neg = expand_negative_list(hr_neg, img_seeds, blocks, marker=marker) if hr_neg else None
     except parser.BlockCycleError as e:
         log(f"[PromptBlocks] ERROR: {e} - prompts left unchanged")
         mark_processed(p)  # see the "not blocks" case above

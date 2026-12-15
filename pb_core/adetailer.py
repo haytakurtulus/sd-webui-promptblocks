@@ -144,25 +144,13 @@ def rewrite_texts(block, fn):
 # ---- block uses -> additions ----
 
 def used_blocks(uses):
-    """Block names of an expand(uses=...) list (engine / parser record shape): each once, in order of first use."""
+    """Block names of an expand(uses=...) list (engine record shape): each once, in order of first use."""
     seen, result = set(), []
     for u in uses or []:
         name = u.get("block") if isinstance(u, dict) else None
         if isinstance(name, str) and name not in seen:
             seen.add(name)
             result.append(name)
-    return result
-
-
-def category_picks(uses):
-    """{category: block} of the FIRST %category pick at any depth in a uses list (section 31a).
-    No longer the ADetailer forced map (section 54 O6: engine.first_uses, every use in text order)."""
-    result = {}
-    for u in uses or []:
-        if isinstance(u, dict) and u.get("via") == "category":
-            c, b = u.get("category"), u.get("block")
-            if isinstance(c, str) and isinstance(b, str) and c not in result:
-                result[c] = b
     return result
 
 
@@ -178,7 +166,7 @@ def resolve_text(text, blocks, seed, forced, bans=None, ban_events=None, *, bloc
     ~b / ~b.sub / ~b*slot / %C tokens are silenced (separators cleaned) and a banned forced pick silences
     its %C token; bans of blocks reached by the text itself apply as in the main prompt. `marker`: the
     region marker setting (expansion.ad_text; written as a new line in block texts). No bans at all
-    -> exactly the plain expansion. `ban_events`: as in parser.expand.
+    -> exactly the plain expansion. `ban_events`: as in engine.expand.
     Section 43: a %Category?NN token rolls when it is reached (no roll for a forced category), inserts its
     pick or nothing and never occupies a slot."""
     return expansion.ad_text(text, blocks, seed, block=block, tab=tab, region=region, forced=forced,

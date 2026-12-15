@@ -5,7 +5,7 @@ import copy
 
 import pytest
 
-from pb_core import generate, state
+from pb_core import generate, picks, state
 
 BLOCKS = {
     **{f"c{i}": {"category": "PChar", "text": f"char {i}", "subs": [
@@ -91,11 +91,11 @@ def test_value_at_keeps_zero_drops_none_empty_false():
 
 def test_expansion_output_unchanged():
     # RNG contract: image i is expanded with seed base + i in all four lists (section 54: keyed engine v2,
-    # positive scope pos/main for main + hires, neg/main for both negatives; generate.expand_list).
+    # positive scope pos/main for main + hires (picks.expand_one), neg/main for both negatives).
     p = run(FakeP(3, 2), 41)
     seeds = [41 + i for i in range(6)]
-    assert p.all_prompts == p.all_hr_prompts == generate.expand_list([TEMPLATE] * 6, seeds, BLOCKS)
-    neg = generate.expand_list([NEGATIVE] * 6, seeds, BLOCKS, lora=False)
+    assert p.all_prompts == p.all_hr_prompts == [picks.expand_one(TEMPLATE, BLOCKS, s).text for s in seeds]
+    neg = generate.expand_negative_list([NEGATIVE] * 6, seeds, BLOCKS)
     assert p.all_negative_prompts == p.all_hr_negative_prompts == neg
 
 

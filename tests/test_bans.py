@@ -2,11 +2,10 @@
 health. No parser change: expansion ignores bans in this step."""
 import copy
 import json
-import random
 
 import pytest
 
-from pb_core import bans, bulk, formsave, guard, health, parser, storage, subrows, subs, suggest
+from pb_core import bans, bulk, engine, formsave, guard, health, parser, storage, subrows, subs, suggest
 
 BLOCKS = {
     "ninja": {"category": "PChar", "text": "ninja, mask", "bans": ["~happy", "%PEmotion"]},
@@ -294,8 +293,8 @@ def test_expansion_without_apply_bans_ignores_bans():
         b.pop("bans", None)
     for seed in range(20):
         for prompt in ("~ninja, %PEmotion", "~scene", "%PChar, ~happy"):
-            a = parser.expand(prompt, BLOCKS, random.Random(seed), apply_bans=False)
-            b = parser.expand(prompt, plain, random.Random(seed))
+            a = engine.expand(prompt, BLOCKS, seed, apply_bans=False)
+            b = engine.expand(prompt, plain, seed)
             assert a == b
-    assert "smile" in parser.expand("~ninja, ~happy", BLOCKS, random.Random(0), apply_bans=False)
-    assert "smile" not in parser.expand("~ninja, ~happy", BLOCKS, random.Random(0))
+    assert "smile" in engine.expand("~ninja, ~happy", BLOCKS, 0, apply_bans=False)
+    assert "smile" not in engine.expand("~ninja, ~happy", BLOCKS, 0)

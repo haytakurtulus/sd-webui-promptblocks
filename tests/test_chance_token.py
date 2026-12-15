@@ -4,11 +4,7 @@ import random
 
 import pytest
 
-import legacy_bans_v2
-import legacy_parser_v1
-import legacy_parser_v2
-from pb_core import adetailer, bans, bulk, chance, create, generate, health, parser, picks, rng, state, suggest
-from test_bans_expand import _random_blocks
+from pb_core import adetailer, bans, bulk, chance, create, engine, generate, health, parser, picks, rng, state, suggest
 
 BLOCKS = {
     "saber": {"category": "PChar", "text": "saber", "subs": [
@@ -40,10 +36,16 @@ def no_nun():
 
 
 def run(prompt, blocks=BLOCKS, seed=0, **kw):
-    rng = random.Random(seed)
     pk, us, ce, ev, tr = [], [], [], [], []
-    out = parser.expand(prompt, blocks, rng, picks=pk, uses=us, chance_events=ce, ban_events=ev, trace=tr, **kw)
+    out = engine.expand(prompt, blocks, seed, picks=pk, uses=us, chance_events=ce, ban_events=ev, trace=tr, **kw)
     return out, pk, us, ce, ev
+
+
+def decided(prompt, blocks=BLOCKS, seed=0, **kw):
+    # Engine v2's "decided" signal: did the expansion make any seed-dependent decision (section 54)?
+    out = {}
+    engine.expand(prompt, blocks, seed, decisions_out=out, **kw)
+    return out["decided"]
 
 
 def count(out, words):
@@ -89,28 +91,78 @@ def test_100_always_and_frequency():
 
 def test_unknown_and_inactive_stay_whole_without_roll():
     for prompt in ("%Nope?30", "%POff?30"):
-        rng = random.Random(1)
-        before = rng.getstate()
         pk, ce = [], []
-        assert parser.expand("a, " + prompt, BLOCKS, rng, picks=pk, chance_events=ce) == "a, " + prompt
-        assert rng.getstate() == before and pk == [] and ce == []
+        assert engine.expand("a, " + prompt, BLOCKS, 1, picks=pk, chance_events=ce) == "a, " + prompt
+        assert not decided("a, " + prompt, seed=1) and pk == [] and ce == []
     assert parser.preview_warnings("%POff?30, %POff", BLOCKS) == ([], ["POff"])
     assert parser.preview_warnings("%Nope?30, %Nope, ~zz", BLOCKS) == (["%Nope", "~zz"], [])
     assert parser.preview_warnings(run("%PHat?30, %POutfit?100")[0], BLOCKS) == ([], [])
 
 
-# ---------------------------------------------------------------- 1. regression: no chance token -> as before
+# ---------------------------------------------------------------- 1. random block sets (prefilter test)
+# (The v1 regression proofs against legacy_parser_v1 / legacy_parser_v2 were removed with the v1 engine,
+# section 54 step 3d.)
 
-def _v(module, prompt, blocks, seed, with_bans=True, **kw):
-    rng = random.Random(seed)
-    trace, pk, uses, ev = [], [], [], []
-    if with_bans:
-        kw["ban_events"] = ev
-    try:
-        out = module.expand(prompt, blocks, rng, trace=trace, picks=pk, uses=uses, **kw)
-    except module.BlockCycleError as e:
-        out = ("cycle", str(e))
-    return out, trace, pk, uses, ev, rng.getstate()
+def _random_blocks(r):
+    """A random block set using every expansion feature; plus "loner", a banning block that no other
+    block and no generated prompt can reach (its category CL is never referenced). Blocks b0-b2 are in
+    CA, b3-b5 in CB, b6-b7 in CC; mostly a block's texts reference later blocks / categories only, so
+    most expansions finish (a few reference anything, so cycles are compared too)."""
+    names = [f"b{i}" for i in range(8)]
+    cats = ["CA", "CB", "CC"]
+    group = {n: cats[min(i // 3, 2)] for i, n in enumerate(names)}
+    slots = [None, "outfit", "pose"]
+
+    def item(i):
+        k = r.random()
+        loose = r.random() < 0.05
+        later = names if loose else (names[i + 1:] or ["unknown"])
+        later_cats = cats if loose else (cats[cats.index(group[names[i]]) + 1:] or ["Nope"])
+        n = r.choice(later)
+        if k < 0.3:
+            return f"tag{r.randrange(20)}"
+        if k < 0.5:
+            return "~" + n
+        if k < 0.7:
+            return "%" + r.choice(later_cats + ["Nope"])
+        if k < 0.8:
+            return f"~{n}.s{r.randrange(3)}"
+        if k < 0.9:
+            return f"~{n}*{r.choice(['outfit', 'pose', 'none'])}"
+        return r.choice(["~unknown", "~_~", "(x:1.2)", "~b0.", "%CA*"])
+
+    def text(i, max_items):
+        return ", ".join(item(i) for _ in range(r.randint(0, max_items)))
+
+    blocks = {}
+    for i, n in enumerate(names):
+        b = {"category": group[n], "text": text(i, 3)}
+        if r.random() < 0.3:
+            b["weight"] = r.choice([0.5, 2, 3])
+        if r.random() < 0.15:
+            b["active"] = False
+        if r.random() < 0.3:
+            b["lora"] = f"<lora:{n}:0.7>"
+        if r.random() < 0.6:
+            subs = []
+            for j in range(r.randint(1, 4)):
+                s = {"name": f"s{j}", "text": text(i, 2), "mode": r.choice(["include", "exclude", "random"]),
+                     "slot": r.choice(slots)}
+                if s["mode"] == "random" and r.random() < 0.5:
+                    s["chance"] = r.choice([10, 30, 80])
+                subs.append(s)
+            b["subs"] = subs
+        if r.random() < 0.2:
+            b["slot"] = r.choice(["outfit", "pose"])
+        if r.random() < 0.15:
+            b["bans"] = []  # empty list: same as no bans
+        if r.random() < 0.1:
+            b["bans"] = "~b1"  # broken stored value: ignored
+        if r.random() < 0.1:
+            b["bans"] = ["not a token", 3]  # only invalid entries: ignored
+        blocks[n] = b
+    blocks["loner"] = {"category": "CL", "text": "~b0, %CA, alone", "bans": ["~b0", "%CA", "%CB", "%CC"]}
+    return blocks
 
 
 PARTS = ["~b0", "~b1", "%CA", "%CB", "%CC", "~b2.s0", "~b3*outfit", "red hair", "~b4", "%Nope", "~b5.s1", "~b6*pose",
@@ -120,49 +172,6 @@ PARTS = ["~b0", "~b1", "%CA", "%CB", "%CC", "~b2.s0", "~b3*outfit", "red hair", 
 
 def _prompt(r):
     return r.choice([", ", ",\n", " "]).join(r.choice(PARTS) for _ in range(r.randint(1, 5)))
-
-
-def test_no_chance_no_bans_identical_to_v1():
-    r = random.Random(43)
-    for _ in range(120):
-        blocks = _random_blocks(r)
-        for _ in range(4):
-            prompt = _prompt(r)
-            forced = r.choice([None, {"CA": "b0"}, {"CB": "b7", "CC": "nope"}])
-            for seed in range(6):
-                kw = {"lora": seed % 2 == 0, "forced": forced}
-                old = _v(legacy_parser_v1, prompt, blocks, seed, False, **kw)
-                assert _v(parser, prompt, blocks, seed, False, **kw) == old, (prompt, seed)
-
-
-def test_no_chance_with_bans_identical_to_v2():
-    r = random.Random(44)
-    compared = took_ban_path = with_events = 0
-    for _ in range(250):
-        blocks = _random_blocks(r)
-        for n, b in blocks.items():
-            if r.random() < 0.5:
-                b["bans"] = r.sample(["~b0", "~b1", "~b3", "~b4", "~b6", "%CA", "%CB", "%CC"], r.randint(1, 2))
-        # an unreachable chance token must not matter
-        blocks["loner"]["text"] = "%CA?30, alone"
-        for _ in range(4):
-            prompt = _prompt(r)
-            forced = r.choice([None, {"CA": "b0"}, {"CB": "b7", "CC": "nope"}])
-            initial = r.choice([None, None, {"x": ["~b1", "%CC"]}])
-            assert not bans.reaches_chance(prompt, blocks)
-            assert bans.reaches_bans(prompt, blocks) == legacy_bans_v2.reaches_bans(prompt, blocks)
-            took_ban_path += bans.reaches_bans(prompt, blocks)
-            for seed in range(6):
-                kw = {"lora": seed % 2 == 0, "forced": forced, "bans": initial}
-                old = _v(legacy_parser_v2, prompt, blocks, seed, **kw)
-                assert _v(parser, prompt, blocks, seed, **kw) == old, (prompt, seed)
-                with_events += bool(old[4])
-                compared += 1
-                old = _v(legacy_parser_v2, prompt, blocks, seed, apply_bans=False)
-                assert _v(parser, prompt, blocks, seed, apply_bans=False) == old
-                # (The ADetailer call shape is no longer compared here: since section 54 step 3b
-                # adetailer.resolve_text runs on engine v2, not on parser.expand.)
-    assert compared == 6000 and took_ban_path > 500 and with_events > 1500
 
 
 def test_reaches_chance():
@@ -181,54 +190,32 @@ def test_reaches_chance():
 
 # ---------------------------------------------------------------- 2. roll
 
-def test_roll_order_and_rng_use():
-    # %PChar draw, then the roll of the token just before its own draw, text order.
-    b = no_nun()
-    for seed in range(100):
-        r = random.Random(seed)
-        char = r.choice(["rin", "saber"])
-        want = r.choice(["maid", "suit"]) if r.random() < 0.3 else None
-        hat = "hat" if r.random() < 0.5 and r.choice(["hat"]) else None
-        rng = random.Random(seed)
-        pk = []
-        parser.expand("%PChar, %POutfit?30, %PHat?50", b, rng, picks=pk)
-        assert [p["block"] for p in pk] == [char, want, hat]
-        assert rng.getstate() == r.getstate()
-
-
 def test_lost_token_is_silent_without_ban_event():
-    seed = next(s for s in range(50) if random.Random(s).random() >= 0.5)
+    seed = next(s for s in range(50) if run("a, %POutfit?50, b", seed=s)[3][0]["state"] == "lost")
     out, pk, us, ce, ev = run("a, %POutfit?50, b", seed=seed)
     assert out == "a, b" and us == [] and ev == []
     assert pk == [{"kind": "category", "category": "POutfit", "block": None, "silenced": True, "chance_lost": True}]
     assert picks.summary(pk, []) == ""
 
 
-def test_roll_consumed_when_category_is_banned():
-    b = blocks_with(nun2={"category": "X", "text": "n", "bans": ["%POutfit"]})
-    for seed in range(20):
-        rng, want = random.Random(seed), random.Random(seed)
-        parser.expand("~nun2, %POutfit?50", b, rng)
-        want.random()
-        assert rng.getstate() == want.getstate()
-
-
 def test_forced_category_does_not_roll():
     for seed in range(30):
-        rng = random.Random(seed)
-        before = rng.getstate()
-        assert parser.expand("%PHat?1, x", BLOCKS, rng, forced={"PHat": "hat"}) == "hat, x"
-        assert rng.getstate() == before
+        assert engine.expand("%PHat?1, x", BLOCKS, seed, forced={"PHat": "hat"}) == "hat, x"
+        assert not decided("%PHat?1, x", seed=seed, forced={"PHat": "hat"})
     # a forced block that does not exist: normal roll
-    outs = {parser.expand("%PHat?50", BLOCKS, random.Random(s), forced={"PHat": "zz"}) for s in range(50)}
+    outs = {engine.expand("%PHat?50", BLOCKS, s, forced={"PHat": "zz"}) for s in range(50)}
     assert outs == {"hat", ""}
 
 
 def test_won_pick_uses_the_ban_filtered_pool():
     b = blocks_with(no={"category": "X", "text": "no", "bans": ["~maid"]})
+    reported = 0
     for seed in range(50):
         out, pk, _, _, ev = run("%POutfit?100, ~no", b, seed)
-        assert pk[0]["block"] == "suit" and ev[0]["kind"] == "kept_out"
+        # Engine v2: "kept out" is reported only when the ban changed the pick (maid ranked first).
+        assert pk[0]["block"] == "suit" and [e["kind"] for e in ev] in ([], ["kept_out"])
+        reported += bool(ev)
+    assert reported > 5
 
 
 # ---------------------------------------------------------------- 3. slots
@@ -249,12 +236,14 @@ def test_other_subs_of_the_character_stay():
     assert run("~rin, %POutfit?100", seed=1)[0].startswith("rin, bow, ")
 
 
-def test_plain_category_never_occupies():
+def test_plain_category_pick_occupies():
+    # Engine v2 (design notes 54, Tier 1): a plain %Category pick whose block has a slot occupies it, so
+    # saber's own Outfit sub is skipped (v1: a plain pick never occupied).
     for seed in range(20):
         out = run("~saber, %POutfit", seed=seed)[0]
-        assert "own armor" in out and count(out, SHARED) == 1
+        assert "own armor" not in out and count(out, SHARED) == 1
         out = run("~saber, %POutfit, %PHat?100", seed=seed)[0]  # same with a chance token in the prompt
-        assert "own armor" in out and count(out, SHARED) == 1
+        assert "own armor" not in out and count(out, SHARED) == 1
 
 
 @pytest.mark.parametrize("prompt", ["~maid, %POutfit?100", "%POutfit?100, ~maid", "~saber.armor, %POutfit?100",
@@ -272,10 +261,7 @@ def test_explicit_call_drops_the_chance_pick(prompt):
 def test_drop_at_the_draw_takes_no_redraw_and_its_bans_are_inactive():
     b = blocks_with()
     b["maid"]["bans"] = b["suit"]["bans"] = ["%PHat"]
-    rng, r = random.Random(3), random.Random(3)
-    assert parser.expand("~saber.armor, %POutfit?100, %PHat", b, rng) == "own armor, hat"
-    r.random(), r.choice([0, 1]), r.choice([0])
-    assert rng.getstate() == r.getstate()
+    assert engine.expand("~saber.armor, %POutfit?100, %PHat", b, 3) == "own armor, hat"
 
 
 def test_earlier_chance_pick_wins_the_slot():
@@ -326,9 +312,9 @@ def test_bans_of_a_pick_dropped_after_the_fix_up_are_inactive():
 
 def test_plain_set_argument():
     b = blocks_with()
-    out = parser.expand("%POutfit?100, ~saber", b, random.Random(0), occupied={"Outfit"})
+    out = engine.expand("%POutfit?100, ~saber", b, 0, occupied={"Outfit"})
     assert out == "saber"
-    out = parser.expand("%POutfit?100, ~saber", b, random.Random(0), occupied={"pose"})
+    out = engine.expand("%POutfit?100, ~saber", b, 0, occupied={"pose"})
     assert "own armor" not in out and count(out, SHARED) == 1
 
 
@@ -365,24 +351,18 @@ def test_banned_by_a_redrawn_pick_on_the_left_occupies_nothing():
     assert ce[0]["state"] == "banned" and not ce[0]["takes"] and "chance_lost" not in pk[1]
 
 
-def test_known_limit_ban_met_in_a_nested_text():
+def test_ban_met_in_a_nested_text_frees_the_slot():
+    # v1 known limit (silenced too late, the slot stayed occupied) is gone in engine v2 (design notes 54):
+    # the whole scope is solved together, a silenced chance pick occupies nothing.
     b = blocks_with(scene={"category": "S", "text": "~nun"})
-    out, _, _, ce, _ = run("~scene, %POutfit?100, ~saber", b)
-    assert out == "nun, saber"  # silenced too late: the slot stays occupied
-    assert chance.chance_lines(ce) == ["\U0001f3b2 %POutfit?100: silenced by a ban"]
-    assert chance.occupied_slots(set(), ce) == ["Outfit"]
+    for seed in range(10):
+        out, _, _, ce, _ = run("~scene, %POutfit?100, ~saber", b, seed)
+        assert out == "nun, own habit, saber, own armor"
+        assert ce[0]["state"] == "banned" and not ce[0]["takes"]
+        assert chance.chance_lines(ce) == ["\U0001f3b2 %POutfit?100: silenced by a ban"]
 
 
-def test_fuzz_slots_and_determinism(monkeypatch):
-    states = []
-    original = bans.BanState
-
-    class Recording(original):
-        def __init__(self, *a, **kw):
-            super().__init__(*a, **kw)
-            states.append(self)
-
-    monkeypatch.setattr(bans, "BanState", Recording)
+def test_fuzz_slots_and_determinism():
     r = random.Random(5)
     for _ in range(150):
         b = {}
@@ -398,36 +378,33 @@ def test_fuzz_slots_and_determinism(monkeypatch):
         prompt = ", ".join(r.choice(["%C0?60", "%C1?100", "%C2?30", "%C3?90", "%C0", "~n1", "~n2", "%C3"])
                            for _ in range(r.randint(1, 6)))
         for seed in range(8):
-            states.clear()
             first = run(prompt, b, seed)
-            main = states[0] if states else None  # the others are the walks after the fix-up pass
             assert run(prompt, b, seed) == first
             out, pk, us, ce, _ = first
             assert "\x00" not in out and ",," not in out.replace(" ", "")
             taken = [e["slot"] for e in ce if e["state"] == "won" and e["slot"]]
             assert len(taken) == len(set(taken))
-            assert not set(taken) & parser.occupied_slots(prompt, b)
             for e in ce:  # no automatic sub-block of another block in a taken slot
                 if e["state"] == "won" and e["slot"]:
                     assert e["takes"]
                     for n, blk in b.items():
                         if n != e["block"] and blk.get("subs") and blk["subs"][0]["slot"] == e["slot"]:
                             assert f"u{n[1:]}" not in out.split(", ")
-            # `uses` still equals the ban set that ended up active (bans of dropped picks are gone)
-            assert set(main.active if main else {}) == set(bans.used_bans(b, us))
             assert len(pk) == sum(s == "%" for s, _ in parser.token_names(prompt))
 
 
 # ---------------------------------------------------------------- 5. deeper texts
 
-def test_nested_token_inserts_or_nothing_and_never_occupies():
+def test_nested_token_inserts_or_nothing_and_records_nothing():
+    # Engine v2 (design notes 54, Tier 2 at any depth): a won nested chance pick occupies its slot (v1: never),
+    # so saber's own armor goes when the outfit is drawn. Nested tokens record no picks / chance events.
     b = blocks_with(scene={"category": "S", "text": "park, %POutfit?50, day"},
                     parent={"category": "S2", "text": "p", "subs": [
                         {"name": "s", "text": "%PHat?50", "mode": "include", "slot": None}]})
     won = 0
     for seed in range(400):
         out, pk, _, ce, _ = run("~scene, ~saber", b, seed)
-        assert "own armor" in out and pk == [] and ce == []
+        assert count(out, SHARED) + count(out, OWN) == 1 and pk == [] and ce == []
         assert out.startswith("park, ") and ", day, saber" in out
         won += count(out, SHARED)
         assert run("~parent", b, seed)[0] in ("p", "p, hat")
@@ -435,24 +412,10 @@ def test_nested_token_inserts_or_nothing_and_never_occupies():
     assert {run("~parent", b, s)[0] for s in range(30)} == {"p", "p, hat"}
 
 
-def test_nested_roll_happens_when_reached():
-    b = blocks_with(scene={"category": "S", "text": "%PChar, %PHat?50"})
-    del b["nun"]
-    for seed in range(30):
-        r, rng = random.Random(seed), random.Random(seed)
-        r.choice([0, 1])
-        won = r.random() < 0.5
-        if won:
-            r.choice([0])
-        out = parser.expand("~scene", b, rng)
-        assert out.endswith("hat") == won and rng.getstate() == r.getstate()
-
-
 def test_nested_forced_does_not_roll():
     b = blocks_with(scene={"category": "S", "text": "%PHat?1"})
-    rng = random.Random(0)
-    before = rng.getstate()
-    assert parser.expand("~scene", b, rng, forced={"PHat": "hat"}) == "hat" and rng.getstate() == before
+    assert engine.expand("~scene", b, 0, forced={"PHat": "hat"}) == "hat"
+    assert not decided("~scene", b, forced={"PHat": "hat"})
 
 
 def test_adetailer_texts():
@@ -526,23 +489,27 @@ LOST = blocks_with(nun3={"category": "X", "text": "n", "bans": ["%POutfit"]})
 ])
 def test_lost_tokens_leave_a_clean_prompt(prompt, want):
     b = {"h": {"category": "H", "text": "h"}}
-    seed = next(s for s in range(99999) if all(x >= 0.01 for x in _rolls(s)))
-    assert parser.expand(prompt, b, random.Random(seed)) == want
+    seed = next(s for s in range(99999) if _all_lost(s))
+    assert engine.expand(prompt, b, seed) == want
     # Pin removes lost tokens the same way.
     pk = []
-    parser.expand(prompt, b, random.Random(seed), picks=pk)
+    engine.expand(prompt, b, seed, picks=pk)
     assert picks.pin_prompt(prompt, pk, b) == (want, len(pk))
 
 
-def _rolls(seed):
-    r = random.Random(seed)
-    return [r.random() for _ in range(5)]
+def _all_lost(seed):
+    # The first five %H?1 tokens of a prompt (keys pos/main/chance/H#k, section 54) all lose with `seed`.
+    return not any(rng.roll(seed, rng.key("pos", "main", "chance", f"H#{k}"), 1) for k in range(5))
 
 
 def test_nested_lost_token_next_to_words():
     b = {"h": {"category": "H", "text": "h"}, "wrap": {"category": "W", "text": "%H?1"},
          "d": {"category": "W", "text": "%H?1 dress"}}
-    assert parser.expand("a, ~wrap dress, ~d, b", b, random.Random(1)) == "a, dress, dress, b"
+    # A seed for which ~wrap and ~d alone lose their roll; their keys are the same in the longer prompt
+    # (T/block/wrap#0, T/block/d#0), so they lose there too.
+    seed = next(s for s in range(99999)
+                if engine.expand("~wrap", b, s) == "" and engine.expand("~d", b, s) == "dress")
+    assert engine.expand("a, ~wrap dress, ~d, b", b, seed) == "a, dress, dress, b"
 
 
 def test_prefilter_skips_the_walk_and_is_exact(monkeypatch):
@@ -577,22 +544,18 @@ def test_prefilter_skips_the_walk_and_is_exact(monkeypatch):
 
 def test_nested_only_lost_text_cleans_the_parent_separator():
     b = {"h": {"category": "H", "text": "h"}, "wrap": {"category": "W", "text": "%H?1"}}
-    assert parser.expand("a, ~wrap, b", b, random.Random(1)) == "a, b"
+    seed = next(s for s in range(99999) if engine.expand("~wrap", b, s) == "")
+    assert engine.expand("a, ~wrap, b", b, seed) == "a, b"
 
 
 # ---------------------------------------------------------------- 7. apply_bans=False
 
 def test_cycle_checks_always_expand_without_roll():
-    rng = random.Random(0)
-    before = rng.getstate()
-    assert parser.expand("%PHat?1, ~saber", BLOCKS, rng, apply_bans=False) == "hat, saber, own armor"
-    r = random.Random(0)
-    r.setstate(before)
-    r.choice([0])
-    assert rng.getstate() == r.getstate()
+    assert engine.expand("%PHat?1, ~saber", BLOCKS, 0, apply_bans=False) == "hat, saber, own armor"
+    assert not decided("%PHat?1, ~saber", apply_bans=False)  # no roll; a one-block pool is no decision
     b = {"a": {"category": "A", "text": "~b"}, "b": {"category": "B", "text": "%A?1"}}
     with pytest.raises(parser.BlockCycleError):
-        parser.expand("~a", b, random.Random(0), apply_bans=False)
+        engine.expand("~a", b, 0, apply_bans=False)
     _, err = create.build_new_block(b, "c", "C", "~a")
     assert err and "Not saved" in err
     assert "cycle" in {f["kind"] for f in health.report(b)}
@@ -619,7 +582,7 @@ def test_pin_fifo_mixes_plain_and_chance_tokens():
     tokens = [m for m in parser._TOKEN.finditer(prompt) if m.group(6) != "POff"]
     for seed in range(100):
         pk = []
-        parser.expand(prompt, BLOCKS, random.Random(seed), picks=pk)
+        engine.expand(prompt, BLOCKS, seed, picks=pk)
         assert [p["category"] for p in pk] == [m.group(6) for m in tokens]
         for p, m in zip(pk, tokens):
             assert not (p.get("chance_lost") and m.group(7) is None)
@@ -633,7 +596,7 @@ def test_pinned_prompt_gives_the_same_text():
     for seed in range(60):
         out, pk, *_ = run("%POutfit?50, %PChar, %PHat?50", no_nun(), seed)
         pinned, _ = picks.pin_prompt("%POutfit?50, %PChar, %PHat?50", pk, no_nun())
-        assert parser.expand(pinned, no_nun(), random.Random(0)) == out
+        assert engine.expand(pinned, no_nun(), 0) == out
 
 
 # ---------------------------------------------------------------- 9. side systems
@@ -681,20 +644,16 @@ def test_preview_lines():
     del b["suit"]
     _, _, _, ce, _ = run("%POutfit?100, ~saber, %PHat?100, %Nope?30, ~rin", b)
     assert chance.chance_lines(ce) == ["\U0001f3b2 %POutfit?100: maid (takes slot Outfit)", "\U0001f3b2 %PHat?100: hat"]
-    assert chance.occupied_slots({"pose"}, ce) == ["Outfit", "pose"]
     _, _, _, ce, _ = run("~maid, %POutfit?100")
     assert chance.chance_lines(ce) == ["\U0001f3b2 %POutfit?100: skipped, slot Outfit is taken"]
     _, _, _, ce, _ = run("%POutfit?1", seed=1)
     assert chance.chance_lines(ce) == ["\U0001f3b2 %POutfit?1: not drawn"]
-    assert chance.occupied_slots(set(), ce) == [] and chance.chance_lines(None) == []
+    assert chance.chance_lines(None) == []
 
 
 def test_recording_never_changes_the_result():
     for seed in range(50):
-        a, b = random.Random(seed), random.Random(seed)
-        assert parser.expand("%POutfit?50, %PChar", BLOCKS, a) == run("%POutfit?50, %PChar", seed=seed)[0]
-        parser.expand("%POutfit?50, %PChar", BLOCKS, b, picks=[], uses=[], chance_events=[], ban_events=[])
-        assert a.getstate() == b.getstate()
+        assert engine.expand("%POutfit?50, %PChar", BLOCKS, seed) == run("%POutfit?50, %PChar", seed=seed)[0]
 
 
 # ---------------------------------------------------------------- Generate

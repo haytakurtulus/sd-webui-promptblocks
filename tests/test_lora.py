@@ -1,10 +1,9 @@
 """Block LoRA field (design notes section 9)."""
 import copy
-import random
 
 import pytest
 
-from pb_core import parser, subrows
+from pb_core import engine, parser, subrows
 from pb_core.lora import block_lora, set_block_lora
 
 LORA = "<lora:saber_v2:0.8>"
@@ -24,7 +23,7 @@ def make_blocks(lora=LORA):
 
 
 def run(prompt, blocks, seed=0, **kw):
-    return parser.expand(prompt, blocks, random.Random(seed), **kw)
+    return engine.expand(prompt, blocks, seed, **kw)
 
 
 # ---- helpers ----
@@ -104,9 +103,8 @@ def test_two_blocks_with_lora_both_appear():
 
 def test_once_per_call_not_per_process():
     blocks = make_blocks()
-    rng = random.Random(0)
-    a = parser.expand("~saber", blocks, rng)
-    b = parser.expand("~saber", blocks, rng)
+    a = run("~saber", blocks)
+    b = run("~saber", blocks)
     assert a.count(LORA) == 1 and b.count(LORA) == 1
 
 
@@ -135,7 +133,7 @@ def test_unknown_sub_no_lora():
 
 
 @pytest.mark.parametrize("lora", [..., None, "", "   ", 5, [], {"a": 1}])
-def test_no_lora_identical_and_rng_parity(lora):
+def test_no_lora_identical(lora):
     blocks = make_blocks(lora)
     blocks["saber"]["subs"].append({"name": "hat", "text": "hat", "mode": "random"})
     blocks["saber2"] = {"category": "PCharacter", "text": "%PCharacter b"}
@@ -143,30 +141,26 @@ def test_no_lora_identical_and_rng_parity(lora):
     plain["saber"].pop("lora", None)
     prompt = "%PCharacter, ~saber, ~saber.armor, ~scene, %PCharacter"
     for seed in range(30):
-        r1, r2 = random.Random(seed), random.Random(seed)
         try:
-            a = parser.expand(prompt, blocks, r1)
+            a = run(prompt, blocks, seed)
         except parser.BlockCycleError:
             a = "cycle"
         try:
-            b = parser.expand(prompt, plain, r2)
+            b = run(prompt, plain, seed)
         except parser.BlockCycleError:
             b = "cycle"
         assert a == b
-        assert r1.random() == r2.random()
 
 
-def test_lora_rng_parity_with_lora_set():
-    # Same picks with and without a lora: the lora consumes no RNG.
+def test_lora_changes_no_pick():
+    # Same picks with and without a lora: the lora is no random decision.
     with_l, without = make_blocks(), make_blocks(...)
     with_l["saber"]["subs"].append({"name": "hat", "text": "hat", "mode": "random"})
     without["saber"]["subs"].append({"name": "hat", "text": "hat", "mode": "random"})
     for seed in range(30):
-        r1, r2 = random.Random(seed), random.Random(seed)
-        a = parser.expand("~saber, %PCharacter, ~scene", with_l, r1)
-        b = parser.expand("~saber, %PCharacter, ~scene", without, r2)
+        a = run("~saber, %PCharacter, ~scene", with_l, seed)
+        b = run("~saber, %PCharacter, ~scene", without, seed)
         assert a.replace(", " + LORA, "") == b
-        assert r1.random() == r2.random()
 
 
 def test_token_like_lora_inserted_literally():

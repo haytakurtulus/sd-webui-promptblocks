@@ -1,9 +1,8 @@
 """Picks in infotext + "Pin last picks" (design notes section 15)."""
-import random
 
 import pytest
 
-from pb_core import expansion, parser, picks, state, storage
+from pb_core import engine, expansion, parser, picks, state, storage
 
 SEEDS = range(300)
 
@@ -44,7 +43,7 @@ def isolated_data(tmp_path, monkeypatch):
 
 def record(prompt, blocks, seed=0):
     pk, tr = [], []
-    text = parser.expand(prompt, blocks, random.Random(seed), trace=tr, picks=pk)
+    text = engine.expand(prompt, blocks, seed, trace=tr, picks=pk)
     return text, pk, tr
 
 
@@ -100,20 +99,18 @@ def test_recorder_single_candidate_is_recorded():
     assert pk == [cat("Solo", "solo")]
 
 
-def test_recorder_no_effect_on_output_or_rng():
+def test_recorder_no_effect_on_output():
     blocks = make_blocks()
     prompts = ["%Color, ~saber*outfit, %PCharacter, ~scene", "%PCharacter, %PCharacter, ~rin*outfit",
                "plain text", "%Scene, ~saber"]
     for prompt in prompts:
         for seed in SEEDS:
-            r1, r2 = random.Random(seed), random.Random(seed)
-            plain = parser.expand(prompt, blocks, r1, trace=[])
-            recorded = parser.expand(prompt, blocks, r2, trace=[], picks=[])
+            plain = engine.expand(prompt, blocks, seed, trace=[])
+            recorded = engine.expand(prompt, blocks, seed, trace=[], picks=[])
             assert plain == recorded
-            assert r1.random() == r2.random()
             for lora in (True, False):
-                assert (parser.expand(prompt, blocks, random.Random(seed), lora=lora)
-                        == parser.expand(prompt, blocks, random.Random(seed), lora=lora, picks=[]))
+                assert (engine.expand(prompt, blocks, seed, lora=lora)
+                        == engine.expand(prompt, blocks, seed, lora=lora, picks=[]))
 
 
 def test_expand_recorded_is_index_aligned():

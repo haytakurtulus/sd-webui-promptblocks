@@ -1,10 +1,12 @@
-"""Block bans, step 3 (design notes section 38): the fix-up pass. A depth-0 %Category pick banned by a pick
-further right is redrawn once; mutual bans: left wins; bounded and deterministic."""
+"""Block bans, step 3 (design notes section 38): a depth-0 %Category pick banned by a pick further right is
+redrawn; mutual bans: left wins; bounded and deterministic. Engine v2 since section 54 step 3d: a redraw is the
+next entry of the same keyed rank list (so it equals the pick the same seed gives without the banned block),
+reported as "kept out". The v1 fix-up pass internals (parser._fix_up, bans.BanState) were removed with the v1
+engine; termination / determinism on random ban graphs is tested in test_engine.py."""
 
 import copy
-import random
 
-from pb_core import bans, generate, parser, picks, rng, state
+from pb_core import bans, engine, generate, picks, rng, state
 
 POSES = ["kiss_pose", "sit", "walk"]  # category_pool order (sorted by name)
 CHARS = ["ninja", "saber"]
@@ -27,24 +29,29 @@ def with_changes(**changes):
 
 
 def expand(prompt, blocks, seed, **kw):
-    return parser.expand(prompt, blocks, random.Random(seed), **kw)
+    return engine.expand(prompt, blocks, seed, **kw)
 
 
-def _redraw_seeds(n=400):
-    # Seeds whose selection pass draws kiss_pose, then ninja (equal weights -> rng.choice each).
-    found = []
-    for seed in range(n):
-        r = random.Random(seed)
-        if r.choice(POSES) == "kiss_pose" and r.choice(CHARS) == "ninja":
-            found.append(seed)
-    return found
+def without_bans(blocks):
+    return {n: {k: v for k, v in b.items() if k != "bans"} for n, b in blocks.items()}
 
 
-def _expected_redraw(seed):
-    r = random.Random(seed)
-    r.choice(POSES)
-    r.choice(CHARS)
-    return r, r.choice(["sit", "walk"])  # the redraw: after both selection draws, pool minus the ban
+def first_picks(prompt, blocks, seed):
+    # The picks `seed` gives when no ban exists (the first entry of every rank list).
+    pk = []
+    expand(prompt, without_bans(blocks), seed, picks=pk)
+    return [p["block"] for p in pk]
+
+
+def _redraw_seeds(n=400, blocks=BLOCKS):
+    # Seeds whose rank lists start with kiss_pose (PPose) and ninja (PCharacter).
+    return [seed for seed in range(n) if first_picks("%PPose, %PCharacter", blocks, seed) == ["kiss_pose", "ninja"]]
+
+
+def _expected_redraw(seed, blocks=BLOCKS):
+    # The redraw: the next entry of the PPose rank list = the pick without kiss_pose in the pool.
+    rest = {n: b for n, b in without_bans(blocks).items() if n != "kiss_pose"}
+    return first_picks("%PPose, %PCharacter", rest, seed)[0]
 
 
 # ---------------------------------------------------------------- acceptance 1: redraw, never silenced
@@ -54,14 +61,14 @@ def test_banned_earlier_pick_is_redrawn_from_the_rest():
     assert len(seeds) > 20
     got = set()
     for seed in seeds:
-        _, want = _expected_redraw(seed)
+        want = _expected_redraw(seed)
         got.add(want)
         pk, ev, tr = [], [], []
         out = expand("%PPose, %PCharacter", BLOCKS, seed, picks=pk, ban_events=ev, trace=tr)
         assert [p["block"] for p in pk] == [want, "ninja"]
         assert not any(p.get("silenced") for p in pk)
         assert out == BLOCKS[want]["text"] + ", ninja, mask"
-        assert bans.ban_lines(ev) == [f"⛔ ninja: ~kiss_pose redrawn in %PPose → ~{want}"]
+        assert bans.ban_lines(ev) == ["⛔ ninja: ~kiss_pose kept out of %PPose"]
         # Picks / Pin show the final pick.
         assert picks.summary(pk, tr) == f"PPose={want}, PCharacter=ninja"
         assert picks.pin_prompt("%PPose, %PCharacter", pk, BLOCKS) == (f"~{want}, ~ninja", 2)
@@ -81,19 +88,15 @@ def test_never_silenced_when_another_pose_exists():
 
 def test_redraw_keeps_the_weights_of_the_rest():
     blocks = with_changes(walk={"weight": 3})
-    seen = 0
-    for seed in range(400):
-        r = random.Random(seed)
-        first = r.choices(POSES, weights=[1, 1, 3], k=1)[0]
-        second = r.choice(CHARS)
-        if not (first == "kiss_pose" and second == "ninja"):
-            continue
-        seen += 1
-        want = r.choices(["sit", "walk"], weights=[1, 3], k=1)[0]
+    seeds = _redraw_seeds(4000, blocks)
+    got = []
+    for seed in seeds:
         pk = []
         expand("%PPose, %PCharacter", blocks, seed, picks=pk)
-        assert pk[0]["block"] == want
-    assert seen > 10
+        assert pk[0]["block"] == _expected_redraw(seed, blocks)
+        got.append(pk[0]["block"])
+    assert len(got) > 80
+    assert 0.62 <= got.count("walk") / len(got) <= 0.88  # weights 3 : 1 of the rest
 
 
 def test_redraw_with_an_empty_pool_silences_the_token():
@@ -102,16 +105,6 @@ def test_redraw_with_an_empty_pool_silences_the_token():
     assert expand("%PPose, %PCharacter", blocks, 0, picks=pk, ban_events=ev) == "ninja, mask"
     assert pk[0] == {"kind": "category", "category": "PPose", "block": None, "silenced": True}
     assert bans.ban_lines(ev) == ["⛔ ninja: %PPose silenced (every block of it is banned)"]
-
-
-def test_rng_order_redraw_after_selection_before_expansion():
-    blocks = with_changes(sit={"text": "sitting, %PMood"}, walk={"text": "walking, %PMood"},
-                          m1={"category": "PMood", "text": "m1"}, m2={"category": "PMood", "text": "m2"})
-    for seed in _redraw_seeds():
-        r, pose = _expected_redraw(seed)
-        mood = r.choice(["m1", "m2"])  # the nested draw comes after the redraw
-        text = "sitting" if pose == "sit" else "walking"
-        assert expand("%PPose, %PCharacter", blocks, seed) == f"{text}, {mood}, ninja, mask"
 
 
 def test_console_line_and_picks_infotext_show_the_redraw(monkeypatch):
@@ -188,39 +181,6 @@ def test_mutual_ban_through_categories_left_wins():
             assert out == "ninja, mask" and pk[0]["silenced"]
 
 
-def _state(blocks, selected):
-    ban = bans.BanState([])
-    for key, name in selected.items():
-        ban.selected[key] = name
-        ban.add(name, blocks[name])
-    order = [[key, blocks[name]["category"], parser.category_pool(blocks, blocks[name]["category"])]
-             for key, name in sorted(selected.items())]
-    return ban, order
-
-
-def test_fix_up_mutual_redraws_the_later_pick():
-    # The selection pass never lets an earlier pick ban a later one (the earlier pick's bans already
-    # filter the later pool), so the fix-up's mutual branch is exercised with a hand-made selection.
-    blocks = with_changes(kiss_pose={"bans": ["~ninja"]})
-    ban, order = _state(blocks, {0: "kiss_pose", 11: "ninja"})
-    parser._fix_up(order, blocks, random.Random(0), None, ban)
-    assert ban.selected == {0: "kiss_pose", 11: "saber"}
-    assert bans.ban_lines(ban.events) == [
-        "⛔ ~kiss_pose and ~ninja ban each other: ~ninja redrawn in %PCharacter → ~saber (first in prompt wins)"]
-    blocks = with_changes(kiss_pose={"bans": ["~ninja", "~saber"]})
-    ban, order = _state(blocks, {0: "kiss_pose", 11: "ninja"})
-    parser._fix_up(order, blocks, random.Random(0), None, ban)
-    assert ban.selected == {0: "kiss_pose", 11: None}
-    assert bans.ban_lines(ban.events) == ["⛔ kiss_pose: %PCharacter silenced (every block of it is banned)"]
-
-
-def test_fix_up_mutual_and_plain_banner_redraws_the_earlier_pick():
-    blocks = with_changes(kiss_pose={"bans": ["~ninja"]}, calm={"bans": ["~kiss_pose"]})
-    ban, order = _state(blocks, {0: "kiss_pose", 11: "ninja", 25: "calm"})
-    parser._fix_up(order, blocks, random.Random(0), None, ban)
-    assert ban.selected[0] in ("sit", "walk") and ban.selected[11] == "ninja" and ban.selected[25] == "calm"
-
-
 # ---------------------------------------------------------------- acceptance 3: all active bans
 
 def test_redraw_honours_bans_of_explicit_calls():
@@ -244,7 +204,7 @@ def test_redraw_honours_bans_of_other_picks():
         expand("%PPose, %PCharacter, %PEmotion", blocks, seed, picks=pk, ban_events=ev)
         if pk[1]["block"] == "ninja":
             assert pk[0]["block"] == "sit"
-            if "⛔ ninja: ~kiss_pose redrawn in %PPose → ~sit" in bans.ban_lines(ev):
+            if "⛔ ninja: ~kiss_pose kept out of %PPose" in bans.ban_lines(ev):
                 hit += 1
     assert hit > 5
 
@@ -259,36 +219,37 @@ def test_redraw_honours_a_category_ban_by_silencing():
 # ---------------------------------------------------------------- acceptance 4: bounded, deterministic
 
 def test_chain_redrawn_pick_bans_a_pick_further_right_which_is_silenced():
-    # x1 is banned by z1 (right) -> redrawn to x2; x2 bans z1: no further redraw, z1 is silenced at the
-    # expansion (a redrawn pick's bans apply to what is expanded after it).
+    # x1 is banned by z1 (right) -> redrawn to x2; x2 bans z1, so %Z (only z1) is silenced. Engine v2: a rank
+    # cursor never moves back, so x2 stays although its banner z1 died; no event is reported for that
+    # redraw (known residual, engine.py docstring).
     blocks = {"x1": {"category": "X", "text": "x1"}, "x2": {"category": "X", "text": "x2", "bans": ["~z1"]},
               "z1": {"category": "Z", "text": "z1", "bans": ["~x1"]}}
     hit = 0
     for seed in range(50):
         pk, ev = [], []
         out = expand("%X, %Z", blocks, seed, picks=pk, ban_events=ev)
-        if random.Random(seed).choice(["x1", "x2"]) == "x1":
+        if first_picks("%X, %Z", blocks, seed)[0] == "x1":
             hit += 1
             assert out == "x2" and pk[0]["block"] == "x2" and pk[1]["silenced"]
-            assert bans.ban_lines(ev) == ["⛔ z1: ~x1 redrawn in %X → ~x2", "⛔ x2: ~z1 (picked by %Z) silenced"]
+            assert bans.ban_lines(ev) == ["⛔ x2: %Z silenced (every block of it is banned)"]
         else:
             # x2 picked first: its bans keep z1 out of %Z, which is then empty.
             assert out == "x2" and pk[1]["silenced"]
     assert hit > 10
 
 
-def test_chain_redrawn_pick_never_affects_a_pick_to_its_left():
-    # w1 | x1 banned by y1 -> redrawn to x2, x2 bans w1 (left): w1 stays (left wins), no loop.
+def test_chain_redrawn_pick_bans_a_pick_to_its_left_too():
+    # w1 | x1 banned by y1 -> redrawn to x2, x2 bans w1 (left). Engine v2 (design notes 54): an ALIVE banner
+    # silences its targets wherever they stand (left wins only breaks ban cycles), so w1 is silenced in both
+    # cases (v1: a redrawn pick never affected a pick to its left). No loop.
     blocks = {"w1": {"category": "W", "text": "w1"},
               "x1": {"category": "X", "text": "x1"}, "x2": {"category": "X", "text": "x2", "bans": ["~w1"]},
               "y1": {"category": "Y", "text": "y1", "bans": ["~x1"]}}
     hit = 0
     for seed in range(50):
-        r = random.Random(seed)
-        r.choice(["w1"])
-        if r.choice(["x1", "x2"]) == "x1":
+        if first_picks("%W, %X, %Y", blocks, seed)[1] == "x1":
             hit += 1
-            assert expand("%W, %X, %Y", blocks, seed) == "w1, x2, y1"
+            assert expand("%W, %X, %Y", blocks, seed) == "x2, y1"
         else:
             # x2 drawn by the selection pass is an ordinary banner further right: w1 is redrawn, its
             # pool (only w1) is empty -> silenced.
@@ -306,35 +267,6 @@ def test_chain_a_bans_b_redraw_c_bans_a_finishes():
         pk, ev = [], []
         out = expand("%K1, %K2, %K1", blocks, seed, picks=pk, ban_events=ev)
         assert out == expand("%K1, %K2, %K1", blocks, seed)
-        assert sum(1 for e in ev if e["kind"] == "redrawn") <= 3
+        assert sum(1 for e in ev if e["kind"] in ("redrawn", "kept_out")) <= 3
         outputs.add(out)
     assert len(outputs) > 1
-
-
-def test_random_ban_graphs_terminate_and_are_deterministic():
-    r = random.Random(7)
-    cats = ["C0", "C1", "C2", "C3"]
-    redraws = 0
-    for _ in range(150):
-        blocks = {}
-        for i in range(10):
-            b = {"category": cats[i % 4], "text": f"t{i}"}
-            if r.random() < 0.6:
-                b["bans"] = sorted({r.choice([f"~n{r.randrange(10)}", "%" + r.choice(cats)])
-                                    for _ in range(r.randint(1, 3))})
-            if r.random() < 0.2:
-                b["weight"] = r.choice([0.5, 2])
-            blocks[f"n{i}"] = b
-        prompt = ", ".join(r.choice(["%" + c for c in cats] + [f"~n{r.randrange(10)}"])
-                           for _ in range(r.randint(2, 6)))
-        for seed in range(10):
-            rng, rng2 = random.Random(seed), random.Random(seed)
-            pk, ev, pk2, ev2 = [], [], [], []
-            out = parser.expand(prompt, blocks, rng, picks=pk, ban_events=ev)
-            assert parser.expand(prompt, blocks, rng2, picks=pk2, ban_events=ev2) == out
-            assert pk == pk2 and ev == ev2 and rng.getstate() == rng2.getstate()
-            n_cat = sum(1 for p in pk if p["kind"] == "category")
-            n_redraw = sum(1 for e in ev if e["kind"] == "redrawn")
-            assert n_redraw <= n_cat
-            redraws += n_redraw
-    assert redraws > 20

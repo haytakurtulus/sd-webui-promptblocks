@@ -1,9 +1,7 @@
 """Slot draw ~name*slot (design notes section 10)."""
-import random
-
 import pytest
 
-from pb_core import parser, storage, subs, suggest
+from pb_core import engine, parser, storage, subs, suggest
 
 SEEDS = range(400)
 LORA = "<lora:saber_v2:0.8>"
@@ -44,7 +42,14 @@ def isolated_data(tmp_path, monkeypatch):
 
 
 def run(prompt, blocks, seed=0, **kw):
-    return parser.expand(prompt, blocks, random.Random(seed), **kw)
+    return engine.expand(prompt, blocks, seed, **kw)
+
+
+def occupiers(prompt, blocks, seed=0):
+    # {slot: occupiers} of the survivors (engine v2 occupied_out, design notes 54.11 R7).
+    out = {}
+    engine.expand(prompt, blocks, seed, occupied_out=out)
+    return out
 
 
 # ---- token shape ----
@@ -99,21 +104,18 @@ def test_draw_exactly_one_any_mode_parent_not_inserted():
     assert seen == OUTFITS  # Exclude (DRESS) and Random (BIKINI) included
 
 
-def test_draw_equal_chance_uses_rng_choice():
+def test_draw_equal_chance():
     blocks = make_blocks()
-    names = ["armor", "dress", "bikini", "gown"]
-    for seed in range(50):
-        expected = random.Random(seed).choice(names)
-        assert run("~saber*outfit", blocks, seed) == subs.get_sub(blocks["saber"], expected)["text"]
+    outs = [run("~saber*outfit", blocks, seed) for seed in range(2000)]
+    assert all(0.20 <= outs.count(t) / len(outs) <= 0.30 for t in OUTFITS)
 
 
-def test_single_candidate_consumes_no_rng():
+def test_single_candidate_makes_no_random_decision():
     blocks = {"rin": {"category": "P", "text": "rin", "subs": [sub("uniform", "UNIFORM", "exclude", "outfit"),
                                                                sub("hair", "TWINTAILS")]}}
-    rng = random.Random(7)
-    before = rng.getstate()
-    assert parser.expand("~rin*outfit", blocks, rng) == "UNIFORM"
-    assert rng.getstate() == before
+    decisions = {}
+    assert run("~rin*outfit", blocks, 7, decisions_out=decisions) == "UNIFORM"
+    assert decisions["decided"] is False
 
 
 def test_drawn_sub_text_is_expanded():
@@ -124,11 +126,10 @@ def test_drawn_sub_text_is_expanded():
 @pytest.mark.parametrize("prompt", ["~saber*nosuch", "~nope*outfit", "~rin*hair"])
 def test_unknown_left_untouched_and_reported(prompt):
     blocks = make_blocks()
-    rng = random.Random(0)
-    before = rng.getstate()
-    out = parser.expand("x, " + prompt + ", y", blocks, rng)
+    decisions = {}
+    out = run("x, " + prompt + ", y", blocks, 0, decisions_out=decisions)
     assert out == "x, " + prompt + ", y"
-    assert rng.getstate() == before
+    assert decisions["decided"] is False
     assert parser.find_unknown(out) == [prompt]
     assert parser.preview_warnings(out, blocks) == ([prompt], [])
 
@@ -171,8 +172,8 @@ def test_nested_slot_draw_in_block_text():
 
 def test_draw_occupies_slot_and_skips_own_automatic_subs():
     blocks = make_blocks()
-    assert parser.occupied_slots("~saber*outfit, ~saber", blocks) == {"outfit"}
-    assert parser.occupied_slots("~saber*outfit", blocks) == {"outfit"}
+    assert set(occupiers("~saber*outfit, ~saber", blocks)) == {"outfit"}
+    assert set(occupiers("~saber*outfit", blocks)) == {"outfit"}
     for seed in SEEDS:
         out = run("~saber*outfit, ~saber", blocks, seed)
         first, second = out.split(", ")
@@ -182,7 +183,7 @@ def test_draw_occupies_slot_and_skips_own_automatic_subs():
 
 def test_draw_occupier_distinct_from_block_and_sub_calls():
     blocks = make_blocks()
-    occ = parser.slot_occupiers("~saber*outfit, ~saber.armor", blocks)
+    occ = occupiers("~saber*outfit, ~saber.armor", blocks)
     assert occ == {"outfit": {("saber", "*outfit"), ("saber", "armor")}}
     assert ("saber", None) not in occ["outfit"]
 
@@ -196,14 +197,16 @@ def test_draw_occupies_slot_for_other_blocks():
 
 def test_unresolved_draw_occupies_nothing():
     blocks = make_blocks()
-    assert parser.occupied_slots("~saber*nosuch, ~nope*outfit, ~rin*hair", blocks) == set()
+    assert occupiers("~saber*nosuch, ~nope*outfit, ~rin*hair", blocks) == {}
 
 
-def test_draw_inside_block_text_does_not_occupy():
+def test_draw_inside_block_text_occupies():
+    # Engine v2 (design notes 54, Tier 1 at any depth): a draw inside ~scene's text occupies the slot for
+    # the whole scope (v1: only draws in the prompt itself did).
     blocks = make_blocks()
-    assert parser.occupied_slots("~scene", blocks) == set()
+    assert set(occupiers("~scene", blocks)) == {"outfit"}
     outs = {run("~scene, ~rin", blocks, s) for s in range(50)}
-    assert all("UNIFORM" in o for o in outs)
+    assert not any("UNIFORM" in o for o in outs)
 
 
 def test_explicit_draw_not_suppressed_by_occupied_slot():

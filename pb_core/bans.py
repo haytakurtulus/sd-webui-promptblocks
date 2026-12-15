@@ -1,7 +1,7 @@
 """Block bans (design notes section 38): the stored field, the form box, hints, rename / delete / health
-helpers (step 1), and the runtime pieces parser.expand() uses (step 2): reaches_bans() for the fast-path
-decision, BanState (the active bans of one expand() call + what they changed) and ban_lines() /
-console_line() for the preview panel and the debug console.
+helpers (step 1), the runtime pieces the engine (pb_core/engine.py) uses: covers() / block_bans(),
+normalize_initial() for image bans, reaches_chance(), used_bans(), and ban_lines() / console_line() for the
+preview panel and the debug console.
 
 Pure Python, no WebUI / gradio imports. Stored shape: optional block field "bans": ["~happy", "%PEmotion"],
 a list of tokens `~name` (a block) or `%Category` (a whole category), names by parser.NAME_PATTERN.
@@ -243,23 +243,12 @@ def ignored_details(block, show=repr):
 
 # ---- at Generate / Preview (step 2) ----
 
-def reaches_bans(prompt, blocks):
-    """True when some block that `prompt` can reach has non-empty usable bans: blocks called directly
-    (~x, ~x.sub, ~x*slot), every block of a called category (active or not), and, transitively, the blocks
-    reached through their texts and all their sub-block texts (whatever the mode or slot). A superset of
-    what expand() can insert, so False guarantees the plain expansion (fast path). Block LoRA texts are
-    never expanded and are not scanned. Never raises on broken entries."""
-    if not isinstance(prompt, str) or not isinstance(blocks, dict):
-        return False
-    banning = {n for n, b in blocks.items() if block_bans(b)}
-    if not banning:
-        return False
-    return any(n in banning for n, _ in _reached(prompt, blocks) if n is not None)
-
-
 def reaches_chance(prompt, blocks):
-    """True when `prompt` itself or a text it can reach (same superset as reaches_bans) contains a chance
-    token %Category?NN (design notes section 43). Never raises on broken entries."""
+    """True when `prompt` itself or a text it can reach contains a chance token %Category?NN (design notes
+    section 43). The reached texts are a superset of what an expansion can insert: blocks called directly
+    (~x, ~x.sub, ~x*slot), every block of a called category (active or not), and, transitively, the blocks
+    reached through their texts and all their sub-block texts (whatever the mode or slot). Block LoRA texts
+    are never scanned. Never raises on broken entries."""
     if not isinstance(prompt, str) or not isinstance(blocks, dict):
         return False
     if parser.has_chance_token(prompt):
@@ -288,7 +277,7 @@ def _any_chance_text(blocks):
 
 
 def _reached(prompt, blocks):
-    # (None, text) for `prompt` and every text it can reach (see reaches_bans), (name, None) for every
+    # (None, text) for `prompt` and every text it can reach (see reaches_chance), (name, None) for every
     # reached block; each block once.
     members = None
     seen, seen_cats, stack = set(), set(), [prompt]
@@ -320,7 +309,7 @@ def _reached(prompt, blocks):
 
 
 def normalize_initial(initial):
-    """{banner name: normalised bans} of a parser.expand(bans=...) argument (a dict name -> list of
+    """{banner name: normalised bans} of an engine.expand(bans=...) argument (a dict name -> list of
     tokens), in its order; non-string names and banners without usable bans are dropped. Not a dict ->
     {}. Never raises."""
     if not isinstance(initial, dict):
@@ -337,9 +326,9 @@ def normalize_initial(initial):
 
 def used_bans(blocks, uses):
     """Step 4: the ban set of one expanded prompt, {banner name: bans} of every block in a
-    parser.expand(uses=...) list (each once, order of first use) with non-empty bans. On the ban path a
-    banned / silenced block leaves no `uses` entry and a redrawn pick is recorded with its final block,
-    so this is exactly the set of bans active when that expansion ended (every used block's bans).
+    engine.expand(uses=...) list (each once, order of first use) with non-empty bans. A banned / silenced
+    block leaves no `uses` entry and a redrawn pick is recorded with its final block, so this is the ban
+    set of every block the expansion used.
     No bans reachable -> {}."""
     result = {}
     if not isinstance(blocks, dict):
@@ -352,71 +341,6 @@ def used_bans(blocks, uses):
         if found:
             result[name] = found
     return result
-
-
-class BanState:
-    """The active bans of one parser.expand() call on the ban path, plus what they changed.
-
-    `active`: {banner name: [count, bans]} in the order the banners were first used; a block used several
-    times is counted, remove() drops one use. Only blocks with non-empty bans are listed. `events`: the
-    caller's list (or None) that note() appends to. `pre_added` / `selected` / `top` are filled by
-    parser's pre-scan / selection pass (keys = token start offsets in the outermost string). `redrawn`:
-    keys of the depth-0 picks the fix-up pass redrew (or silenced while redrawing); `late`: {key: name}
-    of the redrawn picks whose bans are added only when that token is expanded.
-    `initial` (step 4, ADetailer texts): {banner name: bans} active from the start (normalised here;
-    banners whose bans are empty are skipped), one use each.
-    Chance tokens (section 43): `chance`: {key: {"token", "state", "slot"}} of the depth-0 ones;
-    `has_chance`: the prompt reaches a chance token; `nested_chance`: its own chance tokens behave like
-    those of deeper texts; `chance_events`: the caller's list or None (all set by parser.expand)."""
-
-    def __init__(self, events=None, initial=None):
-        self.active = {}
-        for name, found in normalize_initial(initial).items():
-            self.active[name] = [1, found]
-        self.events = events
-        self.pre_added = {}
-        self.selected = {}
-        self.redrawn = set()
-        self.late = {}
-        self.top = 0
-        self.chance = {}
-        self.has_chance = False
-        self.nested_chance = False
-        self.chance_events = None
-
-    def add(self, name, block):
-        found = block_bans(block)
-        if found:
-            self.active.setdefault(name, [0, found])[0] += 1
-
-    def remove(self, name):
-        entry = self.active.get(name)
-        if entry is not None:
-            entry[0] -= 1
-            if entry[0] <= 0:
-                del self.active[name]
-
-    def covering(self, name, block):
-        """Banners (other than `name` itself: a block is never banned by its own bans) whose bans cover
-        block `name` by `~name` or by its category. [] = not banned."""
-        return [n for n, (_, b) in self.active.items() if n != name and covers(b, name, block)]
-
-    def category_banners(self, category):
-        """Banners whose bans list `%category`."""
-        token = parser.CATEGORY_SYMBOL + category
-        return [n for n, (_, b) in self.active.items() if token in b]
-
-    def note(self, kind, by, **details):
-        """Record one ban effect: kind "kept_out" (block=, category=), "silenced" (token=, optional
-        via= the %Category token that had picked it, empty=True when every pool block was banned) or
-        "redrawn" (block= the banned pick, category=, new= the new pick, optional mutual_with= the
-        earlier pick that bans it back and kept its place)."""
-        if self.events is not None:
-            banners = []
-            for b in by:
-                if b not in banners:
-                    banners.append(b)
-            self.events.append({"kind": kind, "by": banners, **details})
 
 
 def _with_by(by, text):

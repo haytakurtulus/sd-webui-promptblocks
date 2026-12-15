@@ -186,7 +186,7 @@ def _form_column(c, blocks, status=""):
                                             info="in %Category picks", elem_id="pb_active"))
             c.add("chance", gr.Markdown("", elem_classes=["pb-hintline"]))
             c.add("block_slot_hint", gr.Markdown("", elem_classes=["pb-hintline"]))
-            # Section 38: applied at Generate and in the preview (parser.expand).
+            # Section 38: applied at Generate and in the preview (engine v2, pb_core/engine.py).
             c.add("bans", gr.Textbox(label="Bans", lines=1, max_lines=1, placeholder="~happy, %PEmotion",
                                      info="Blocks (~name) or categories (%Category) that must not be used "
                                           "together with this block, comma separated.",

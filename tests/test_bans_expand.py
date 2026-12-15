@@ -1,151 +1,12 @@
 """Block bans at Generate / Preview (design notes section 38, steps 2 and 3; the redraw rules are in
-test_bans_redraw.py): fast path, pool filtering, silencing, negative prompts, reporting."""
+test_bans_redraw.py): pool filtering, silencing, negative prompts, reporting. Engine v2 (design notes 54) since
+step 3d; the v1 fast-path parity proofs against legacy_parser_v1 were removed with the v1 engine."""
 
 import copy
-import random
 
 import pytest
 
-import legacy_parser_v1 as legacy
-from pb_core import adetailer, bans, generate, parser, picks, state
-
-
-# ---------------------------------------------------------------- acceptance 1: fast path
-
-def _random_blocks(r):
-    """A random block set using every expansion feature; plus "loner", a banning block that no other
-    block and no generated prompt can reach (its category CL is never referenced). Blocks b0-b2 are in
-    CA, b3-b5 in CB, b6-b7 in CC; mostly a block's texts reference later blocks / categories only, so
-    most expansions finish (a few reference anything, so cycles are compared too)."""
-    names = [f"b{i}" for i in range(8)]
-    cats = ["CA", "CB", "CC"]
-    group = {n: cats[min(i // 3, 2)] for i, n in enumerate(names)}
-    slots = [None, "outfit", "pose"]
-
-    def item(i):
-        k = r.random()
-        loose = r.random() < 0.05
-        later = names if loose else (names[i + 1:] or ["unknown"])
-        later_cats = cats if loose else (cats[cats.index(group[names[i]]) + 1:] or ["Nope"])
-        n = r.choice(later)
-        if k < 0.3:
-            return f"tag{r.randrange(20)}"
-        if k < 0.5:
-            return "~" + n
-        if k < 0.7:
-            return "%" + r.choice(later_cats + ["Nope"])
-        if k < 0.8:
-            return f"~{n}.s{r.randrange(3)}"
-        if k < 0.9:
-            return f"~{n}*{r.choice(['outfit', 'pose', 'none'])}"
-        return r.choice(["~unknown", "~_~", "(x:1.2)", "~b0.", "%CA*"])
-
-    def text(i, max_items):
-        return ", ".join(item(i) for _ in range(r.randint(0, max_items)))
-
-    blocks = {}
-    for i, n in enumerate(names):
-        b = {"category": group[n], "text": text(i, 3)}
-        if r.random() < 0.3:
-            b["weight"] = r.choice([0.5, 2, 3])
-        if r.random() < 0.15:
-            b["active"] = False
-        if r.random() < 0.3:
-            b["lora"] = f"<lora:{n}:0.7>"
-        if r.random() < 0.6:
-            subs = []
-            for j in range(r.randint(1, 4)):
-                s = {"name": f"s{j}", "text": text(i, 2), "mode": r.choice(["include", "exclude", "random"]),
-                     "slot": r.choice(slots)}
-                if s["mode"] == "random" and r.random() < 0.5:
-                    s["chance"] = r.choice([10, 30, 80])
-                subs.append(s)
-            b["subs"] = subs
-        if r.random() < 0.2:
-            b["slot"] = r.choice(["outfit", "pose"])
-        if r.random() < 0.15:
-            b["bans"] = []  # empty list: same as no bans
-        if r.random() < 0.1:
-            b["bans"] = "~b1"  # broken stored value: ignored
-        if r.random() < 0.1:
-            b["bans"] = ["not a token", 3]  # only invalid entries: ignored
-        blocks[n] = b
-    blocks["loner"] = {"category": "CL", "text": "~b0, %CA, alone", "bans": ["~b0", "%CA", "%CB", "%CC"]}
-    return blocks
-
-
-def _run(module, prompt, blocks, seed, lora, forced):
-    rng = random.Random(seed)
-    trace, pk, uses = [], [], []
-    try:
-        out = module.expand(prompt, blocks, rng, trace=trace, lora=lora, picks=pk, uses=uses, forced=forced)
-    except module.BlockCycleError as e:
-        out = ("cycle", str(e))
-    return out, trace, pk, uses, rng.getstate()
-
-
-def test_fast_path_is_byte_identical_to_the_old_parser():
-    r = random.Random(1234)
-    compared = 0
-    for _ in range(120):
-        blocks = _random_blocks(r)
-        for _ in range(4):
-            prompt = ", ".join(r.choice(["~b0", "~b1", "%CA", "%CB", "%CC", "~b2.s0", "~b3*outfit", "red hair",
-                                         "~b4", "%Nope", "~b5.s1", "~b6*pose", "~b7"])
-                               for _ in range(r.randint(1, 4)))
-            assert not bans.reaches_bans(prompt, blocks)
-            forced = r.choice([None, {"CA": "b0"}, {"CB": "b7", "CC": "nope"}])
-            for seed in range(8):
-                lora = seed % 2 == 0
-                old = _run(legacy, prompt, blocks, seed, lora, forced)
-                new = _run(parser, prompt, blocks, seed, lora, forced)
-                assert new == old, (prompt, seed)
-                compared += 1
-    assert compared == 120 * 4 * 8
-
-
-def test_apply_bans_false_is_the_old_parser_even_when_bans_are_reachable():
-    r = random.Random(99)
-    for _ in range(40):
-        blocks = _random_blocks(r)
-        blocks["b0"]["bans"] = ["~b1", "%CB"]
-        for prompt in ("~b0, %CB, ~b1", "%CA, %CB, %CC", "~loner, ~b2"):
-            for seed in range(5):
-                rng_old, rng_new = random.Random(seed), random.Random(seed)
-                try:
-                    old = legacy.expand(prompt, blocks, rng_old)
-                except legacy.BlockCycleError:
-                    old = "cycle"
-                try:
-                    new = parser.expand(prompt, blocks, rng_new, apply_bans=False)
-                except parser.BlockCycleError:
-                    new = "cycle"
-                assert new == old and rng_new.getstate() == rng_old.getstate()
-
-
-def test_reaches_bans():
-    blocks = {
-        "ninja": {"category": "PChar", "text": "ninja", "bans": ["~happy"]},
-        "off": {"category": "PHidden", "text": "x", "active": False, "bans": ["~happy"]},
-        "happy": {"category": "PEmo", "text": "smile"},
-        "pose": {"category": "PPose", "text": "run, ~ninja"},
-        "parent": {"category": "PPose", "text": "p", "lora": "<lora:x~ninja:1>",
-                   "subs": [{"name": "s", "text": "%PHidden", "mode": "exclude", "slot": "z"}]},
-        "lonely": {"category": "PPose", "text": "lonely"},
-    }
-    assert bans.reaches_bans("~ninja", blocks)
-    assert bans.reaches_bans("%PChar", blocks)
-    assert bans.reaches_bans("%PHidden", blocks)  # inactive members count (superset)
-    assert bans.reaches_bans("~pose", blocks)  # through a text
-    assert bans.reaches_bans("%PPose", blocks)
-    assert bans.reaches_bans("~parent", blocks)  # through an excluded sub text
-    assert bans.reaches_bans("~parent*z", blocks)
-    assert not bans.reaches_bans("~happy, %PEmo, ~lonely, ~unknown, %Nope", blocks)
-    assert not bans.reaches_bans("~lonely", {**blocks, "parent": {**blocks["parent"], "subs": []}})
-    # A LoRA text is never expanded, so "~ninja" inside it reaches nothing.
-    no_sub = {**blocks, "parent": {**blocks["parent"], "subs": []}}
-    assert not bans.reaches_bans("~parent", no_sub)
-    assert not bans.reaches_bans("~ninja", {"ninja": {"category": "C", "text": "k", "bans": []}})
+from pb_core import adetailer, bans, engine, generate, parser, picks, state
 
 
 # ---------------------------------------------------------------- acceptance 2: pool filtering
@@ -172,12 +33,13 @@ def with_bans(**changes):
 
 
 def expand(prompt, blocks, seed, **kw):
-    return parser.expand(prompt, blocks, random.Random(seed), **kw)
+    return engine.expand(prompt, blocks, seed, **kw)
 
 
 def test_banned_block_is_kept_out_of_the_pool():
+    # Engine v2: the line is reported only when the ban changed the pick (happy ranked first).
     seen = set()
-    ninja_seen = 0
+    ninja_seen = reported = 0
     for seed in range(300):
         pk, ev = [], []
         out = expand("%PCharacter, %PEmotion", BLOCKS, seed, picks=pk, ban_events=ev)
@@ -186,25 +48,25 @@ def test_banned_block_is_kept_out_of_the_pool():
             assert pk[1]["block"] in ("sad", "angry")
             seen.add(pk[1]["block"])
             assert "smile" not in out and out.startswith("ninja, mask, ")
-            assert bans.ban_lines(ev) == ["⛔ ninja: ~happy kept out of %PEmotion"]
+            assert bans.ban_lines(ev) in ([], ["⛔ ninja: ~happy kept out of %PEmotion"])
+            reported += bool(ev)
         else:
             assert ev == []
+    assert reported > 10
     assert ninja_seen > 50 and seen == {"sad", "angry"}
 
 
 def test_pool_filter_keeps_the_weights_of_the_rest():
     blocks = copy.deepcopy(BLOCKS)
     blocks["sad"]["weight"] = 3
-    for seed in range(200):
-        rng = random.Random(seed)
-        first = rng.choice(["ninja", "saber"])
-        if first == "ninja":
-            second = rng.choices(["angry", "sad"], weights=[1, 3], k=1)[0]
-        else:
-            second = rng.choices(["angry", "happy", "sad"], weights=[1, 1, 3], k=1)[0]
+    counts = {"angry": 0, "sad": 0}
+    for seed in range(3000):
         pk = []
         expand("%PCharacter, %PEmotion", blocks, seed, picks=pk)
-        assert [p["block"] for p in pk] == [first, second]
+        if pk[0]["block"] == "ninja":
+            counts[pk[1]["block"]] += 1  # never "happy" (KeyError otherwise)
+    share = counts["sad"] / sum(counts.values())
+    assert 0.68 <= share <= 0.82  # weights 3 : 1 of the rest
 
 
 def test_banned_category_silences_the_token_with_clean_commas():
@@ -284,8 +146,10 @@ def test_the_banner_is_never_silenced_by_its_own_bans():
     blocks = with_bans(ninja=["%PCharacter", "~ninja"])
     assert expand("~ninja, ~ninja", blocks, 0) == "ninja, mask, ninja, mask"
     assert expand("~ninja, ~saber", blocks, 0) == "ninja, mask"
-    # A %PCharacter token is a call of the banned category: silenced (explicit bans are active from the start).
-    assert expand("%PCharacter, ~ninja", blocks, 0) == "ninja, mask"
+    # A %PCharacter token is a call of the banned category; engine v2 (design notes 54): its only candidate
+    # left is the banner itself, which its own bans never cover, so it resolves to ninja (v1: silenced).
+    for seed in range(20):
+        assert expand("%PCharacter, ~ninja", blocks, seed) == "ninja, mask, ninja, mask"
     # Picked by its own category before any ban is active, the banner itself stays.
     blocks = with_bans(ninja=["%PCharacter"])
     for seed in range(50):
@@ -306,19 +170,26 @@ def test_mutual_explicit_bans_left_one_wins():
 
 def test_earlier_pick_banned_by_a_later_pick_is_redrawn():
     # Step 3 replaced the step-2 interim rule (silence): happy, banned by ninja further right, is
-    # redrawn from the rest of %PEmotion after the selection draws.
+    # redrawn from the rest of %PEmotion. Engine v2: the redraw is the next entry of the same keyed rank,
+    # so it is the pick the same seed gives when happy is not in the pool at all.
+    no_happy = {n: b for n, b in BLOCKS.items() if n != "happy"}
     hit = 0
     for seed in range(300):
-        r = random.Random(seed)
-        first, second = r.choice(["angry", "happy", "sad"]), r.choice(["ninja", "saber"])
+        plain = []
+        expand("%PEmotion, %PCharacter", {n: {k: v for k, v in b.items() if k != "bans"}
+                                          for n, b in BLOCKS.items()}, seed, picks=plain)
+        first, second = plain[0]["block"], plain[1]["block"]
         pk, ev, tr = [], [], []
         out = expand("%PEmotion, %PCharacter", BLOCKS, seed, picks=pk, ban_events=ev, trace=tr)
         if first == "happy" and second == "ninja":
             hit += 1
-            want = r.choice(["angry", "sad"])
+            alt = []
+            expand("%PEmotion", no_happy, seed, picks=alt)
+            want = alt[0]["block"]
             assert [p["block"] for p in pk] == [want, "ninja"]
             assert out == BLOCKS[want]["text"] + ", ninja, mask"
-            assert bans.ban_lines(ev) == [f"⛔ ninja: ~happy redrawn in %PEmotion → ~{want}"]
+            # Engine v2 reports a redraw as "kept out" (the rank moved past it; no "redrawn" events).
+            assert bans.ban_lines(ev) == ["⛔ ninja: ~happy kept out of %PEmotion"]
             assert picks.summary(pk, tr) == f"PEmotion={want}, PCharacter=ninja"
             assert picks.pin_prompt("%PEmotion, %PCharacter", pk, BLOCKS) == (f"~{want}, ~ninja", 2)
         else:

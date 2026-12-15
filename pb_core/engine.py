@@ -1,7 +1,7 @@
 """Randomness engine v2 for ONE scope (design notes section 54, step 2a). Pure Python, no WebUI imports.
 
-NOT wired in yet: parser.expand() is still what generate / preview / ADetailer call. engine.expand() has the
-same keyword arguments and record shapes so step 3 can swap the callers. expand() is ONE scope (one line).
+Every runtime expansion goes through this module (called via pb_core/expansion.py, which decides the key
+scopes; steps 3b / 3c). The old v1 engine (parser.expand) was removed in step 3d. expand() is ONE scope (one line).
 expand_lines() (step 2b, bottom of this module) adds Forge Couple lines: 54.6 lines / regions / structural
 blocks and 54.7 separator / marker translation; see its docstring for breaks, line count, scopes, keys and
 the returned structure.
@@ -824,15 +824,19 @@ def expand(prompt, blocks, seed, *, domain=None, region=None, scope=None, lora=T
     ("pos", "main"), ("neg", "main"), ("ad", "all", block, "tab0"), ("ad", "r1", block, "tab0").
     `domain` / `region` are the short form scope=(domain, region) (missing ones default to "pos" / "main");
     giving `scope` together with `domain` or `region` -> ValueError. Nothing given -> ("pos", "main").
-    The keyword arguments and record shapes mirror parser.expand():
-    trace [(parent, sub)] of automatic / drawn sub-blocks; picks (depth-0 random tokens, text order);
-    uses (every block use at any depth, insertion-start order); forced {category: block}; apply_bans=False
+    Keyword arguments and record shapes (the same as the removed v1 parser.expand had):
+    trace [(parent, sub)] of automatic / drawn sub-blocks; picks (depth-0 random tokens, text order:
+    {"kind": "category", "category", "block"} / {"kind": "slot", "name", "slot", "sub"}, a silenced one with
+    "block" / "sub" None and "silenced": True, a lost / dropped chance token also "chance_lost": True);
+    uses (every block use at any depth, insertion-start order: {"block", "via": "block" | "category" | "sub" |
+    "slot", "depth"} plus "category" / "sub" / "slot" as applicable); forced {category: block}; apply_bans=False
     (no bans, no chance rolls, every %Cat?NN expands as plain %Cat); ban_events (bans.ban_lines shape);
     bans {banner: tokens} active from the start; chance_events (depth-0 %Cat?NN, chance.chance_lines
     shape); nested_chance=True: chance tokens roll but never take / check slots and report no events.
     `occupied`: slots occupied from outside ({slot: occupiers} or a set of slot names, applying to every
     block). `occupied_out`: if a dict, filled with the survivors' occupiers {slot: set of occupiers}
-    (occupier tuples as parser.slot_occupiers; the given `occupied` is not copied into it).
+    (occupier tuples: (name, None) for a block-level use, (parent, sub) for a sub use, (parent, "*slot") for a
+    slot draw; the given `occupied` is not copied into it).
     `marker`: the "Region marker in blocks" word (design notes 54.7) for the Couple-off path: when given
     (non-blank), every whole-word marker in block texts (own and sub-block texts; not inside a ~ / %
     token) is written as a new line, so it never reaches the model as text; the prompt itself is never
@@ -932,7 +936,7 @@ def _render_one(solver, lora, trace, picks, uses, ban_events, chance_events, occ
 
 
 # =====================================================================================================
-# Lines / Forge Couple regions / structural blocks (design notes 54.6, 54.7; step 2b, not wired in)
+# Lines / Forge Couple regions / structural blocks (design notes 54.6, 54.7; step 2b, wired in by step 3c)
 # =====================================================================================================
 
 _LINES = "\x01lines"  # incompatible() result for a candidate that would add region lines (see _LineSolver)
@@ -1410,7 +1414,7 @@ class _LineRenderer(_Renderer):
 
 
 def _append_loras(text, loras):
-    # As regions.py: LoRA texts joined with ", " at the end of `text`; trailing whitespace and one trailing
+    # LoRA texts joined with ", " at the end of `text` (section 52 rule); trailing whitespace and one trailing
     # "," of the text are dropped first. A blank text gets just the LoRAs.
     if not loras:
         return text

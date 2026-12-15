@@ -1,17 +1,19 @@
 import json
-import random
-import re
 
 import pytest
 
-from pb_core import parser, storage, subs, suggest
-from pb_core.parser import (BLOCK_SYMBOL as B, CATEGORY_SYMBOL as C, BlockCycleError, expand,
+from pb_core import engine, parser, storage, subs, suggest
+from pb_core.parser import (BLOCK_SYMBOL as B, CATEGORY_SYMBOL as C, BlockCycleError,
                             find_unknown, preview_warnings, references, rename_sub_tokens,
                             rename_token, sub_references)
 
 
 def rng(seed=1):
-    return random.Random(seed)
+    return seed  # engine v2 takes the Block seed itself (section 54)
+
+
+def expand(prompt, blocks, seed, **kw):
+    return engine.expand(prompt, blocks, seed, **kw)
 
 
 def sub(name, text, mode=None, slot=None, **extra):
@@ -36,28 +38,6 @@ def saber_blocks(mode="include", active=True):
 
 # --- old behaviour --------------------------------------------------------------------------------
 
-_OLD_TOKEN = re.compile("(~|%)(" + parser.NAME_PATTERN + ")")
-
-
-def old_expand(prompt, blocks, r, depth=0):
-    # Copy of expand() before sub-blocks existed (with weights and active), as the reference.
-    if depth > parser.MAX_DEPTH:
-        raise BlockCycleError("deep")
-
-    def repl(m):
-        symbol, name = m.group(1), m.group(2)
-        if symbol == "~":
-            block = blocks.get(name)
-        else:
-            pool = parser.category_pool(blocks, name)
-            block = blocks[parser._pick(pool, blocks, r)] if pool else None
-        if block is None:
-            return m.group(0)
-        return old_expand(block["text"], blocks, r, depth + 1)
-
-    return _OLD_TOKEN.sub(repl, prompt)
-
-
 OLD_BLOCKS = {
     "saber": {"category": "PChar", "text": "1girl, saber, %Hair"},
     "rin": {"category": "PChar", "text": "1girl, rin", "weight": 2},
@@ -75,32 +55,29 @@ OLD_PROMPT = "masterpiece, %Pose, %PChar, ~run, ~saber. ~nope, %Missing, ~saber.
 
 
 def test_old_json_loads_and_expands_as_before(tmp_path, monkeypatch):
+    # A file without any sub-block field loads unchanged and expands exactly like the same dict in memory.
     path = tmp_path / "blocks.json"
     path.write_text(json.dumps({"version": 1, "blocks": OLD_BLOCKS}), encoding="utf-8")
     monkeypatch.setattr(storage, "DATA_FILE", str(path))
     blocks = storage.load_blocks()
-    for s in range(1000):
-        r_new, r_old = rng(s), rng(s)
-        assert expand(OLD_PROMPT, blocks, r_new) == old_expand(OLD_PROMPT, blocks, r_old)
-        # Same RNG consumption: the next draw is identical.
-        assert r_new.random() == r_old.random()
+    assert blocks == OLD_BLOCKS
+    for s in range(300):
+        assert expand(OLD_PROMPT, blocks, rng(s)) == expand(OLD_PROMPT, OLD_BLOCKS, rng(s))
 
 
 @pytest.mark.parametrize("subs_value", [[], [sub("a", "x", "exclude"), sub("b", "y", "exclude")]])
-def test_block_without_selected_random_subs_consumes_no_extra_rng(subs_value):
+def test_block_without_selected_random_subs_changes_nothing(subs_value):
+    # Engine v2: sub-blocks that add nothing change no pick of the prompt (keyed decisions, section 54).
     blocks = {k: dict(v) for k, v in OLD_BLOCKS.items()}
     for b in blocks.values():
         b["subs"] = subs_value
     for s in range(200):
-        r_new, r_old = rng(s), rng(s)
-        assert expand(OLD_PROMPT, blocks, r_new) == old_expand(OLD_PROMPT, blocks, r_old)
-        assert r_new.random() == r_old.random()
+        assert expand(OLD_PROMPT, blocks, rng(s)) == expand(OLD_PROMPT, OLD_BLOCKS, rng(s))
 
 
 def test_dot_letter_after_block_is_now_sub_token():
     # Intended change: before sub-blocks, "~saber.x" expanded saber and kept ".x"; now it is the
     # (unknown) sub-block token ~saber.x and is left untouched as a whole.
-    assert old_expand("~saber.x", OLD_BLOCKS, rng()).startswith("1girl, saber")
     assert expand("~saber.x", OLD_BLOCKS, rng()) == "~saber.x"
 
 
@@ -135,13 +112,6 @@ def test_random_is_about_half():
     assert 0.45 <= hits / 2000 <= 0.55
 
 
-def test_random_draw_is_rng_random_below_half():
-    blocks = saber_blocks("random")
-    for s in range(200):
-        expected = "1girl, saber, armor" if random.Random(s).random() < 0.5 else "1girl, saber"
-        assert expand("~saber", blocks, rng(s)) == expected
-
-
 def test_independent_random_draws_all_combinations():
     blocks = {"p": {"category": "P", "text": "p", "subs": [sub("a", "A", "random"), sub("b", "B", "random")]}}
     results = {expand("~p", blocks, rng(s)) for s in range(300)}
@@ -164,35 +134,26 @@ def test_modes_apply_via_category_pick():
     assert results == {"rin", "saber, INC", "saber, INC, RND"}
 
 
-def test_rng_order_parent_text_first_then_subs():
-    # Parent text contains a %Category pick; the random sub draws after it.
+def test_parent_text_pick_and_random_sub_are_independent():
+    # Parent text contains a %Category pick; the random sub roll is its own keyed decision (section 54).
     blocks = {
         "p": {"category": "P", "text": "%Hair", "subs": [sub("r", "R", "random")]},
         "h1": {"category": "Hair", "text": "h1"},
         "h2": {"category": "Hair", "text": "h2"},
     }
-    for s in range(200):
-        r = random.Random(s)
-        hair = r.choice(["h1", "h2"])
-        expected = hair + (", R" if r.random() < 0.5 else "")
-        assert expand("~p", blocks, rng(s)) == expected
+    results = {expand("~p", blocks, rng(s)) for s in range(300)}
+    assert results == {"h1", "h2", "h1, R", "h2, R"}
 
 
-def test_selected_random_sub_expanded_before_next_draw():
-    # Sub text with a %Category pick is expanded right after its draw, before the next sub draws.
+def test_selected_random_sub_text_is_expanded_in_place():
+    # Sub text with a %Category pick is expanded at the sub's position; every combination occurs.
     blocks = {
         "p": {"category": "P", "text": "p", "subs": [sub("a", "%Hair", "random"), sub("b", "B", "random")]},
         "h1": {"category": "Hair", "text": "h1"},
         "h2": {"category": "Hair", "text": "h2"},
     }
-    for s in range(200):
-        r = random.Random(s)
-        parts = ["p"]
-        if r.random() < 0.5:
-            parts.append(r.choice(["h1", "h2"]))
-        if r.random() < 0.5:
-            parts.append("B")
-        assert expand("~p", blocks, rng(s)) == ", ".join(parts)
+    results = {expand("~p", blocks, rng(s)) for s in range(400)}
+    assert results == {"p", "p, h1", "p, h2", "p, B", "p, h1, B", "p, h2, B"}
 
 
 def test_inactive_parent_not_picked_with_subs():
@@ -223,11 +184,11 @@ def test_direct_sub_works_when_parent_inactive():
     assert expand("~saber.outfit", blocks, rng()) == "armor"
 
 
-def test_direct_sub_consumes_no_rng():
-    blocks = saber_blocks("random")
-    r = rng(5)
-    expand("~saber.outfit", blocks, r)
-    assert r.random() == rng(5).random()
+def test_direct_sub_makes_no_random_decision():
+    # Engine v2's "decided" signal: a direct ~parent.sub call draws nothing (no Random sub roll).
+    decisions = {}
+    expand("~saber.outfit", saber_blocks("random"), rng(5), decisions_out=decisions)
+    assert decisions == {"decided": False, "keys": []}
 
 
 def test_direct_sub_not_traced():

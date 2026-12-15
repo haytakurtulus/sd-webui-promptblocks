@@ -218,7 +218,7 @@ def test_regions_used_for_positive_and_negatives_unchanged():
     _, logs, _ = run(p)
     assert p.all_prompts == expected_regions(PROMPT, [7, 8, 9])
     assert all(x.startswith("ARMOR, ") and "BELLA_DRESS" in x for x in p.all_prompts)
-    assert p.all_negative_prompts == generate.expand_list([p.negative_prompt] * 3, [7, 8, 9], BLOCKS, lora=False)
+    assert p.all_negative_prompts == generate.expand_negative_list([p.negative_prompt] * 3, [7, 8, 9], BLOCKS)
     assert p.extra_generation_params[generate.REGIONS_INFOTEXT_KEY] == "basic horizontal, background none"
     assert logs == []
 

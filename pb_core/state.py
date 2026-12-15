@@ -4,7 +4,7 @@
 last_image = None
 
 # Depth-0 picks of the first image of the last generation per tab (design notes section 15),
-# as recorded by parser.expand(..., picks=[...]). Empty until something was generated.
+# as recorded by engine.expand(..., picks=[...]). Empty until something was generated.
 last_picks = {"txt2img": [], "img2img": []}
 
 # True once Script.process() ran for that tab with blocks loaded, even when nothing random was picked

@@ -1,10 +1,9 @@
 """Design notes section 21 (small fixes) + robustness against broken hand-edited blocks.json entries."""
 import json
-import random
 
 import pytest
 
-from pb_core import browser, bulk, parser, storage, suggest, weights
+from pb_core import browser, bulk, engine, parser, storage, suggest, weights
 
 
 # ---- 1. "1 block" / "N blocks" wording ----
@@ -105,19 +104,19 @@ def test_category_pool_skips_non_dict():
 
 def test_expand_category_with_broken_entries():
     for seed in range(5):
-        out = parser.expand("%PCharacter", BROKEN, random.Random(seed))
+        out = engine.expand("%PCharacter", BROKEN, seed)
         assert out == "1girl, saber"
 
 
 def test_expand_non_dict_block_left_untouched():
-    out = parser.expand("~scene, ~junk.x, ~nums*s", BROKEN, random.Random(0))
+    out = engine.expand("~scene, ~junk.x, ~nums*s", BROKEN, 0)
     assert out == "running, 1girl, saber, ~junk, ~junk.x, ~nums*s"
 
 
 def test_expand_dict_block_without_text():
     blocks = {"a": {"category": "C"}, "b": {"category": "C", "text": 5}}
-    assert parser.expand("x ~a y", blocks, random.Random(0)) == "x  y"
-    assert parser.expand("~b", blocks, random.Random(0)) == ""
+    assert engine.expand("x ~a y", blocks, 0) == "x  y"
+    assert engine.expand("~b", blocks, 0) == ""
 
 
 def test_find_all_inactive_skips_non_dict():

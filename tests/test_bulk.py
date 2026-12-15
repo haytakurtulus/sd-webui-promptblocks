@@ -1,7 +1,6 @@
 import copy
-import random
 
-from pb_core import bulk, parser, storage
+from pb_core import bulk, engine, parser, storage
 
 
 def _blocks():
@@ -60,9 +59,11 @@ def test_rename_expands_like_before():
         "scene": {"category": "Scene", "text": "%PChar, %PPose"},
     }
     new, _, _ = bulk.rename_category(blocks, "PChar", "Hero")
-    for seed in range(50):
-        assert (parser.expand("%PChar, ~scene", blocks, random.Random(seed))
-                == parser.expand("%Hero, ~scene", new, random.Random(seed)))
+    # Engine v2 keys contain the category name (design notes 54, T/pick/{Cat}), so a rename may change
+    # which seed gives which pick; the possible results stay the same.
+    before = {engine.expand("%PChar, ~scene", blocks, seed) for seed in range(3000)}
+    after = {engine.expand("%Hero, ~scene", new, seed) for seed in range(3000)}
+    assert before == after and len(before) > 4
 
 
 def test_rename_merge_case():

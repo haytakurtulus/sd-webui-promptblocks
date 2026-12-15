@@ -239,7 +239,7 @@ def test_sort_warning_only_with_routing(make, kw):
 
 def test_sort_value_is_ascii_in_the_message():
     text = couple.warnings(couple.parse_args(couple_args()), [FIXED], [FIXED], 1, routed=True,
-                           sort_by="Größe")[0]
+                           sort_by="Größe", used=True)[0]
     assert text.isascii()
 
 
@@ -310,22 +310,22 @@ def test_lines_from_a_block_count_as_regions_for_warnings():
 
 def test_warnings_pure_none_and_not_used():
     r = couple.parse_args(couple_args(direction="Vertical"))
-    assert couple.warnings(None, [RANDOM], ["x"], 4, ad_text=True, routed=True, sort_by="None") == []
-    assert couple.warnings(r, ["no lines"], ["a\nb"], 4, ad_text=True, routed=True, sort_by="None") == []
-    assert couple.warnings(couple.parse_args(couple_args(enable=False)), [FIXED], [FIXED]) == []
-    assert couple.warnings(couple.NOT_INSTALLED, [FIXED], [FIXED]) == []
-    assert couple.warnings(couple.parse_args(couple_args(mode="Advanced")), [FIXED], [FIXED]) == \
+    assert couple.warnings(None, [RANDOM], ["x"], 4, ad_text=True, routed=True, sort_by="None", used=True) == []
+    assert couple.warnings(r, ["no lines"], ["a\nb"], 4, ad_text=True, routed=True, sort_by="None", used=False) == []
+    assert couple.warnings(couple.parse_args(couple_args(enable=False)), [FIXED], [FIXED], used=True) == []
+    assert couple.warnings(couple.NOT_INSTALLED, [FIXED], [FIXED], used=True) == []
+    assert couple.warnings(couple.parse_args(couple_args(mode="Advanced")), [FIXED], [FIXED], used=True) == \
         [couple.WARN_MODE.format(mode="Advanced")]
 
 
 def test_warnings_pure_order_and_face_tab_values():
     r = couple.parse_args(couple_args(direction="Vertical"))
     all_three = couple.warnings(r, [FIXED, FIXED], ["a\nb\nc\nd", "x\ny\nz"], 2, ad_text=True, face_tab=None,
-                                routed=True, sort_by="None")
+                                routed=True, sort_by="None", used=True)
     assert all_three == [couple.WARN_VERTICAL, SORT_NONE, couple.WARN_BATCH]
-    assert couple.WARN_VERTICAL in couple.warnings(r, [FIXED], [FIXED], 1, ad_text=True, face_tab=True)
-    assert couple.warnings(r, [FIXED], [FIXED], 1, ad_text=True, face_tab=False) == []
-    assert couple.warnings(r, [FIXED], [FIXED], 1, ad_text=False, face_tab=True) == []
+    assert couple.WARN_VERTICAL in couple.warnings(r, [FIXED], [FIXED], 1, ad_text=True, face_tab=True, used=True)
+    assert couple.warnings(r, [FIXED], [FIXED], 1, ad_text=True, face_tab=False, used=True) == []
+    assert couple.warnings(r, [FIXED], [FIXED], 1, ad_text=False, face_tab=True, used=True) == []
 
 
 def test_all_warning_texts_are_ascii():

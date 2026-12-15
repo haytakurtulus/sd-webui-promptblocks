@@ -209,7 +209,9 @@ def test_parse_args_common_parser():
 
 def _warn(prompt, parser_value, separator="\n"):
     r = couple.parse_args(couple_list_args(parser_value)[:3] + [separator] + couple_list_args(parser_value)[4:])
-    return couple.warnings(r, [prompt], [prompt])
+    # `used` (whether the generation has Couple regions) is computed by generate / preview from the final
+    # line structures; these prompts make regions exactly when they contain the separator.
+    return couple.warnings(r, [prompt], [prompt], used=separator in prompt)
 
 
 def test_common_warning_text():

@@ -1,11 +1,10 @@
 """Design notes section 36: new rows start as subs.NEW_ROW_MODE (A; Random in 36, Include again since 37 A), "Set sub-blocks of shown blocks" (B,
 removed in section 50), up to 6 sub-blocks per block (C)."""
 
-import random
 
 import pytest
 
-from pb_core import formsave, guard, health, parser, storage, subrows, subs
+from pb_core import engine, formsave, guard, health, parser, storage, subrows, subs
 
 N = subrows.ROW_COUNT
 NF = len(subrows.FORM_FIELDS)
@@ -91,7 +90,7 @@ def test_stored_sub_without_mode_still_include():
     assert [s["mode"] for s in subs.normalize_subs(block)] == ["include", "include"]
     assert [r["mode"] for r in subrows.rows_from_block(block)][:2] == ["include", "include"]
     # Expansion: both are always added.
-    assert parser.expand("~p", {"p": dict(block, category="C")}, random.Random(0)) == "t, A, B"
+    assert engine.expand("~p", {"p": dict(block, category="C")}, 0) == "t, A, B"
 
 
 def test_stored_sub_without_mode_loaded_form_not_modified():
@@ -123,12 +122,12 @@ def test_block_with_six_subs_saves_and_expands(tmp_path):
     assert subs.sub_names(blocks["six"]) == [f"s{i}" for i in range(6)]
     # expand: all six Include sub-blocks after the text; each one callable directly.
     trace = []
-    assert parser.expand("~six", blocks, random.Random(0), trace=trace) == "base, " + ", ".join(
+    assert engine.expand("~six", blocks, 0, trace=trace) == "base, " + ", ".join(
         f"T{i}" for i in range(6))
     assert trace == [("six", f"s{i}") for i in range(6)]  # preview's "subs_picked"
     for i in range(6):
-        assert parser.expand(f"~six.s{i}", blocks, random.Random(0)) == f"T{i}"
-    assert parser.find_unknown(parser.expand("~six.s5", blocks, random.Random(0))) == []
+        assert engine.expand(f"~six.s{i}", blocks, 0) == f"T{i}"
+    assert parser.find_unknown(engine.expand("~six.s5", blocks, 0)) == []
     # popup data (GET /promptblocks/blocks): all six sub-blocks.
     assert [s["name"] for s in subrows.api_block_slots(blocks["six"])["subs"]] == [f"s{i}" for i in range(6)]
     # The loaded form shows all six rows and is not modified.

@@ -7,7 +7,7 @@ import struct
 import pytest
 
 from pb_core import lora_info as li
-from pb_core import parser
+from pb_core import engine, parser
 
 
 # ---------------------------------------------------------------- fake files
@@ -769,19 +769,17 @@ ML_BLOCKS = {
 
 
 def test_multiline_block_expands_cleanly():
-    import random
-    out = parser.expand("1girl, ~saber, smile", ML_BLOCKS, random.Random(0))
+    out = engine.expand("1girl, ~saber, smile", ML_BLOCKS, 0)
     assert out == "1girl, saber \\(fate\\)\narmor, blue dress\nswimsuit, <lora:saber_v2:0.8>, smile"
     assert ", \n" not in out and "\n," not in out
-    out = parser.expand("1girl, %PCharacter, smile", ML_BLOCKS, random.Random(0), lora=False)
+    out = engine.expand("1girl, %PCharacter, smile", ML_BLOCKS, 0, lora=False)
     assert out == "1girl, saber \\(fate\\)\narmor, blue dress\nswimsuit, smile"
 
 
 def test_multiline_block_with_chance_and_bans_path():
-    import random
     blocks = dict(ML_BLOCKS, other={"category": "X", "text": "y", "bans": ["~saber"]})
     for seed in range(20):
-        out = parser.expand("a, %PCharacter?50\nb, ~saber", blocks, random.Random(seed))
+        out = engine.expand("a, %PCharacter?50\nb, ~saber", blocks, seed)
         lines = out.split("\n")
         assert "armor, blue dress" in lines and "swimsuit, <lora:saber_v2:0.8>" in lines
         assert ", ," not in out and not any(line.strip() in ("", ",") for line in lines)

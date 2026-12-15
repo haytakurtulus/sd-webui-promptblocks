@@ -3,12 +3,11 @@ additions, assign(), form / save / snapshot, rename / health / preview, and the 
 ADetailer objects."""
 
 import json
-import random
 import re
 
 import pytest
 
-from pb_core import adetailer, bulk, expansion, formsave, guard, health, parser, picks, storage, subrows, subs
+from pb_core import adetailer, bulk, engine, expansion, formsave, guard, health, parser, picks, storage, subrows, subs
 
 NF = len(subrows.FORM_FIELDS)
 
@@ -74,40 +73,38 @@ PROMPTS = ["~pose, %PEmo", "~saber*outfit, ~rin.x, ~saber.armor", "%PChar, %PCha
            "plain text", "~rin, ~saber.dress"]
 
 
-def test_uses_do_not_change_output_rng_or_picks():
+def test_uses_do_not_change_output_or_picks():
     for prompt in PROMPTS:
         for seed in range(30):
-            r1, r2 = random.Random(seed), random.Random(seed)
             p1, p2, t1, t2 = [], [], [], []
-            a = parser.expand(prompt, USES_BLOCKS, r1, trace=t1, picks=p1)
+            a = engine.expand(prompt, USES_BLOCKS, seed, trace=t1, picks=p1)
             uses = []
-            b = parser.expand(prompt, USES_BLOCKS, r2, trace=t2, picks=p2, uses=uses)
+            b = engine.expand(prompt, USES_BLOCKS, seed, trace=t2, picks=p2, uses=uses)
             assert a == b and p1 == p2 and t1 == t2
-            assert r1.getstate() == r2.getstate()
 
 
 def test_uses_are_ordered_with_via_and_depth():
     uses = []
-    parser.expand("~saber.armor, ~pose", USES_BLOCKS, random.Random(1), uses=uses)
+    engine.expand("~saber.armor, ~pose", USES_BLOCKS, 0, uses=uses)  # seed 0: %PChar picks rin
     assert uses[0] == {"block": "saber", "via": "sub", "depth": 0, "sub": "armor"}
     assert uses[1] == {"block": "pose", "via": "block", "depth": 0}
     assert uses[2]["via"] == "category" and uses[2]["category"] == "PChar" and uses[2]["depth"] == 1
     # The picked character comes before the blocks its text reaches.
     names = [u["block"] for u in uses]
-    assert names.index(uses[2]["block"]) == 2
+    assert uses[2]["block"] == "rin" and names.index("rin") == 2 and uses[3]["depth"] == 2
 
 
 def test_uses_slot_draw_and_lora_rule():
     uses = []
-    parser.expand("~saber*outfit", USES_BLOCKS, random.Random(3), uses=uses)
+    engine.expand("~saber*outfit", USES_BLOCKS, 3, uses=uses)
     assert uses[0]["block"] == "saber" and uses[0]["via"] == "slot" and uses[0]["slot"] == "outfit"
     assert uses[0]["sub"] in ("armor", "dress")
     uses = []
     # Unknown sub, empty slot draw, unknown block: nothing inserted, so nothing used (LoRA rule).
-    parser.expand("~saber.nope, ~saber*none, ~ghost, %Nope", USES_BLOCKS, random.Random(0), uses=uses)
+    engine.expand("~saber.nope, ~saber*none, ~ghost, %Nope", USES_BLOCKS, 0, uses=uses)
     assert uses == []
     uses = []
-    parser.expand("~saber", USES_BLOCKS, random.Random(0), uses=uses, lora=False)
+    engine.expand("~saber", USES_BLOCKS, 0, uses=uses, lora=False)
     assert [u["block"] for u in uses][:2] == ["saber", "eyes"]
 
 
@@ -120,14 +117,13 @@ def test_expand_recorded_uses_are_index_aligned_and_optional():
     assert [u[0]["block"] for u in uses] == ["rin", "saber"]
 
 
-def test_forced_category_uses_no_rng_at_any_depth():
-    r = random.Random(9)
-    before = r.getstate()
-    out = parser.expand("%PEmo and ~rin", USES_BLOCKS, r, forced={"PEmo": "angry"})
+def test_forced_category_makes_no_random_decision_at_any_depth():
+    decisions = {}
+    out = engine.expand("%PEmo and ~rin", USES_BLOCKS, 9, forced={"PEmo": "angry"}, decisions_out=decisions)
     assert out == "angry, green eyes and rin, angry, green eyes"
-    assert r.getstate() == before
+    assert decisions["decided"] is False
     # A forced block that does not exist is ignored (normal pick).
-    out = parser.expand("%PEmo", USES_BLOCKS, random.Random(0), forced={"PEmo": "ghost"})
+    out = engine.expand("%PEmo", USES_BLOCKS, 0, forced={"PEmo": "ghost"})
     assert out in ("smile", "angry, green eyes")
 
 
@@ -157,7 +153,7 @@ def additions(prompt, seed, blocks=AD_BLOCKS, errors=None):
 def test_category_pick_of_the_image_is_reused():
     for seed in range(40):
         uses, pk = [], []
-        main = parser.expand("~saber, %PEmo", AD_BLOCKS, random.Random(seed), uses=uses, picks=pk)
+        main = engine.expand("~saber, %PEmo", AD_BLOCKS, seed, uses=uses, picks=pk)
         emo = pk[0]["block"]
         tab1 = adetailer.image_additions(AD_BLOCKS, uses, seed)[0]
         saber_text = dict(tab1)["saber"]
@@ -170,7 +166,7 @@ def test_nested_category_pick_is_reused():
     blocks = dict(AD_BLOCKS, face={"category": "Face", "text": "face, %PEmo"})
     for seed in range(20):
         uses = []
-        main = parser.expand("~saber, ~face", blocks, random.Random(seed), uses=uses)
+        main = engine.expand("~saber, ~face", blocks, seed, uses=uses)
         text = dict(adetailer.image_additions(blocks, uses, seed)[0])["saber"]
         assert text.split(", ")[-1] in main.split(", ")
 
@@ -236,7 +232,7 @@ def test_cycle_in_adetailer_text_is_skipped_with_error():
 def test_all_additions_none_when_nothing():
     assert adetailer.all_additions(AD_BLOCKS, [[], []], [1, 2]) is None
     uses = []
-    parser.expand("~smile", AD_BLOCKS, random.Random(0), uses=uses)
+    engine.expand("~smile", AD_BLOCKS, 0, uses=uses)
     table = adetailer.all_additions(AD_BLOCKS, [[], uses], [1, 2])
     assert table[0] == [[], [], [], []] and table[1][0] == [("smile", "SMILE-AD")]
 
@@ -377,7 +373,7 @@ def test_preview_warnings_and_entries():
     blocks = {"a": {"category": "A", "text": "a", "adetailer": ["~ghost, %Off", "", "x", ""]},
               "b": {"category": "Off", "text": "b", "active": False}}
     adds = additions("~a, ~zzz", 0, blocks)
-    text = parser.expand("~a, ~zzz", blocks, random.Random(0))
+    text = engine.expand("~a, ~zzz", blocks, 0)
     unknown, inactive = parser.preview_warnings(text, blocks)
     unknown, inactive = adetailer.preview_warnings(adds, blocks, unknown, inactive)
     assert unknown == ["~zzz", "~ghost"] and inactive == ["Off"]

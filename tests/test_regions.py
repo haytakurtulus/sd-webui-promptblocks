@@ -1,9 +1,9 @@
-"""Region expansion (design notes section 52, step A): pb_core/regions.py and picks.expand_recorded(regions=)."""
-import random
-
+"""Region expansion (design notes section 52, step A), since section 54 step 3d on engine v2: engine.expand_lines
+(regions.expand_regions was removed) and picks.expand_recorded(regions=). The section 52 rules below still hold;
+v2-only line rules are in test_engine_lines.py."""
 import pytest
 
-from pb_core import expansion, parser, picks, regions, storage
+from pb_core import engine, expansion, parser, picks, storage
 
 SEEDS = range(60)
 
@@ -36,8 +36,9 @@ def isolated_data(tmp_path, monkeypatch):
     monkeypatch.setattr(storage, "THUMB_DIR", str(tmp_path / "thumbs"))
 
 
-def run(prompt, seed=0, blocks=None, **kw):
-    return regions.expand_regions(prompt, blocks or make_blocks(), random.Random(seed), **kw)
+def run(prompt, seed=0, blocks=None, separator="\n", background=None, **kw):
+    return engine.expand_lines(prompt, blocks or make_blocks(), seed, separator=separator, background=background,
+                               **kw)[0]
 
 
 # --- slots ---------------------------------------------------------------------------------------------
@@ -46,7 +47,7 @@ def test_explicit_sub_in_one_region_does_not_remove_outfit_in_another():
     blocks = make_blocks()
     assert run("~Alice.armor\n~Bella", lora=False) == "ARMOR\nbella, BELLA_DRESS"
     # Contrast: one prompt (today) -> the explicit call occupies the slot for the whole prompt.
-    assert parser.expand("~Alice.armor, ~Bella", blocks, random.Random(0), lora=False) == "ARMOR, bella"
+    assert engine.expand("~Alice.armor, ~Bella", blocks, 0, lora=False) == "ARMOR, bella"
 
 
 def test_region_own_occupancy_still_applies_inside_the_region():
@@ -86,7 +87,7 @@ def test_chance_slot_takeover_is_per_region():
         assert [(e["state"], e["slot"], e["takes"], e["region"]) for e in ce] == [("won", "Outfit", True, 0)]
     # Contrast: one prompt -> the won pick takes the slot for the whole prompt.
     blocks = make_blocks()
-    assert parser.expand("%POutfit?100, ~Alice, ~Bella", blocks, random.Random(0), lora=False) == "maid, alice, bella"
+    assert engine.expand("%POutfit?100, ~Alice, ~Bella", blocks, 0, lora=False) == "maid, alice, bella"
 
 
 def test_chance_takeover_in_common_region_reaches_every_region():
@@ -97,9 +98,10 @@ def test_chance_takeover_in_common_region_reaches_every_region():
 
 
 def test_region_chance_pick_dropped_when_common_occupies_slot_and_line_kept():
+    # Engine v2 (54.6): with a background line Couple needs 3 lines, else the prompt is one scope ("single").
     ce = []
-    out = run("~Snowman\n%POutfit?100", background="first", lora=False, chance_events=ce)
-    assert out == "snowman costume\n"
+    out = run("~Snowman\n%POutfit?100\nx", background="first", lora=False, chance_events=ce)
+    assert out == "snowman costume\n\nx"
     assert [(e["state"], e["slot"], e["region"]) for e in ce] == [("dropped", "Outfit", 0)]
 
 
@@ -132,8 +134,9 @@ def test_common_region_bans_apply_in_every_region():
 
 
 def test_common_region_not_affected_by_region_bans():
-    assert run("~happy\n~Ninja, %PEmotion", background="first", lora=False).split("\n")[0] == "smile"
-    assert emotions(SEEDS, "%PEmotion\n~Ninja", 0, background="first") == {"smile", "frown"}
+    # Engine v2 (54.6): with a background line Couple needs 3 lines, else the prompt is one scope ("single").
+    assert run("~happy\n~Ninja, %PEmotion\nx", background="first", lora=False).split("\n")[0] == "smile"
+    assert emotions(SEEDS, "%PEmotion\n~Ninja\nx", 0, background="first") == {"smile", "frown"}
 
 
 # --- LoRA ----------------------------------------------------------------------------------------------
@@ -146,8 +149,9 @@ def test_lora_once_at_end_of_last_line():
 
 
 def test_lora_order_follows_expansion_order_common_first():
-    out = run("~Alice\n~Bella", background="last")
-    assert out == "alice, ALICE_DRESS\nbella, BELLA_DRESS, <lora:bella:1>, <lora:alice:0.8>"
+    # Engine v2 (54.6): with a background line Couple needs 3 lines, else the prompt is one scope ("single").
+    out = run("~Alice\ny\n~Bella", background="last")
+    assert out == "alice, ALICE_DRESS\ny\nbella, BELLA_DRESS, <lora:bella:1>, <lora:alice:0.8>"
 
 
 def test_lora_off():
@@ -206,21 +210,6 @@ def test_deterministic_for_a_seed():
         assert run(prompt, seed, background="last") == run(prompt, seed, background="last")
 
 
-def test_common_region_expanded_first_with_one_shared_rng():
-    blocks = make_blocks()
-    prompt = "%PEmotion\n%PChar\n%PEmotion, %PChar"
-    for seed in SEEDS:
-        rng = random.Random(seed)
-        lines = prompt.split("\n")
-        common = parser.expand(lines[2], blocks, rng, lora=False)
-        first = parser.expand(lines[0], blocks, rng, lora=False)
-        second = parser.expand(lines[1], blocks, rng, lora=False)
-        r = random.Random(seed)
-        assert regions.expand_regions(prompt, blocks, r, background="last", lora=False) == \
-            "\n".join([first, second, common])
-        assert r.random() == rng.random()
-
-
 def test_records_in_text_order_with_region_index():
     trace, pk, us = [], [], []
     run("%PEmotion\n%PChar\n~Snowman", 3, background="last", trace=trace, picks=pk, uses=us)
@@ -234,10 +223,10 @@ def test_records_in_text_order_with_region_index():
 def test_picks_in_text_order_with_background_last():
     for seed in SEEDS:
         pk = []
-        out = run("%PChar\n%PEmotion", seed, background="last", lora=False, picks=pk)
+        out = run("%PChar\nx\n%PEmotion", seed, background="last", lora=False, picks=pk)  # 3 lines (54.6)
         lines = out.split("\n")
         assert [(p["category"], p["region"]) for p in pk] == [("PChar", 0), ("PEmotion", None)]
-        assert lines[1] == {"happy": "smile", "sad": "frown"}[pk[1]["block"]]
+        assert lines[2] == {"happy": "smile", "sad": "frown"}[pk[1]["block"]]
 
 
 def test_pin_prompt_pins_each_token_to_its_own_line_with_background_last():
@@ -246,14 +235,14 @@ def test_pin_prompt_pins_each_token_to_its_own_line_with_background_last():
     seen = set()
     for seed in SEEDS:
         pk = []
-        out = regions.expand_regions(prompt, blocks, random.Random(seed), background="last", lora=False, picks=pk)
+        out = run(prompt, seed, blocks, background="last", lora=False, picks=pk)
         pinned, n = picks.pin_prompt(prompt, pk, blocks)
         assert n == 2
         lines = out.split("\n")
         expected = [{"smile": "~happy", "frown": "~sad"}[lines[0].split(", ")[0]],
                     {"smile": "~happy", "frown": "~sad"}[lines[1]]]
         assert pinned == expected[0] + ", ~Bella\n" + expected[1]
-        assert regions.expand_regions(pinned, blocks, random.Random(0), background="last", lora=False) == out
+        assert run(pinned, 0, blocks, background="last", lora=False) == out
         seen.add(tuple(expected))
     assert ("~happy", "~sad") in seen or ("~sad", "~happy") in seen  # lines differ for some seed
 
@@ -280,29 +269,6 @@ def test_block_cycle_error_propagates():
         run("a\n~loop")
     with pytest.raises(parser.BlockCycleError):
         run("~loop\nb", background="first")
-
-
-# --- no-region equivalence ------------------------------------------------------------------------------
-
-@pytest.mark.parametrize("prompt", [
-    "~Alice.armor, ~Bella, %PEmotion",
-    "%PChar, %POutfit?40, ~Ninja, %PEmotion",
-    "plain text",
-    "",
-])
-@pytest.mark.parametrize("background", [None, "first", "last"])
-def test_no_separator_equals_parser_expand(prompt, background):
-    blocks = make_blocks()
-    for seed in range(25):
-        for lora in (True, False):
-            ra, rb = random.Random(seed), random.Random(seed)
-            rec_a = {k: [] for k in ("trace", "picks", "uses", "ban_events", "chance_events")}
-            rec_b = {k: [] for k in rec_a}
-            a = regions.expand_regions(prompt, blocks, ra, background=background, lora=lora, **rec_a)
-            b = parser.expand(prompt, blocks, rb, lora=lora, **rec_b)
-            assert a == b
-            assert rec_a == rec_b
-            assert ra.random() == rb.random()
 
 
 # --- picks.expand_recorded ------------------------------------------------------------------------------

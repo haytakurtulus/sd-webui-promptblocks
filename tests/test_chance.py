@@ -1,11 +1,10 @@
 """Adjustable chance for Random sub-blocks (design notes section 14, E2b)."""
 
 import json
-import random
 
 import pytest
 
-from pb_core import parser, storage, subrows, subs
+from pb_core import engine, storage, subrows, subs
 
 N = subrows.ROW_COUNT
 
@@ -24,7 +23,7 @@ def parent(chance=None, slot=None, mode="random", extra_subs=()):
 
 
 def share(blocks, token="~saber", needle="HAT", seeds=4000):
-    hits = sum(needle in parser.expand(token, blocks, random.Random(s)) for s in range(seeds))
+    hits = sum(needle in engine.expand(token, blocks, s) for s in range(seeds))
     return hits / seeds
 
 
@@ -52,24 +51,18 @@ def mixed_blocks(chance_value):
                                      None, [50]])
 def test_default_and_broken_chance_parity_over_seeds(variant):
     # Chance 50 (and every broken value, which behaves as 50) gives exactly the result of the old data
-    # without the key, seed by seed, and leaves the RNG in the same state.
+    # without the key, seed by seed.
     old, new = mixed_blocks(None), mixed_blocks(variant)
     for seed in range(300):
         for prompt in ("~saber", "%P, ~rin", "~saber, ~saber*outfit"):
-            r_old, r_new = random.Random(seed), random.Random(seed)
             t_old, t_new = [], []
-            assert (parser.expand(prompt, new, r_new, trace=t_new)
-                    == parser.expand(prompt, old, r_old, trace=t_old))
+            assert (engine.expand(prompt, new, seed, trace=t_new)
+                    == engine.expand(prompt, old, seed, trace=t_old))
             assert t_new == t_old
-            assert r_new.getstate() == r_old.getstate()
 
 
-def test_default_matches_plain_half_draw():
-    # Independent reference: a slot-less Random sub is added iff Random(seed).random() < 0.5.
-    blocks = parent()["blocks"]
-    for seed in range(500):
-        expected = "saber, HAT" if random.Random(seed).random() < 0.5 else "saber"
-        assert parser.expand("~saber", blocks, random.Random(seed)) == expected
+def test_default_is_about_half():
+    assert 0.45 <= share(parent()["blocks"]) <= 0.55
 
 
 def test_chance_100_always_and_1_almost_never():
@@ -86,15 +79,12 @@ def test_chance_ignored_for_include_and_exclude():
     assert share(parent(100, mode="exclude")["blocks"], seeds=200) == 0.0
 
 
-def test_non_default_chance_still_one_draw_per_random_sub():
-    # Same RNG consumption as chance 50: rin's subs are slot-less and their texts use no RNG, so the RNG
-    # state afterwards (and the following %Hair pick) must not depend on the chance.
+def test_non_default_chance_changes_no_other_pick():
+    # Keyed decisions (section 54): the chance of rin's subs never changes the following %Hair pick.
     for chance in (1, 25, 100):
         for seed in range(100):
-            r50, rc = random.Random(seed), random.Random(seed)
-            out50 = parser.expand("~rin, %Hair", mixed_blocks(50), r50)
-            outc = parser.expand("~rin, %Hair", mixed_blocks(chance), rc)
-            assert r50.getstate() == rc.getstate()
+            out50 = engine.expand("~rin, %Hair", mixed_blocks(50), seed)
+            outc = engine.expand("~rin, %Hair", mixed_blocks(chance), seed)
             assert out50.split(", ")[-1] == outc.split(", ")[-1]
 
 
@@ -109,12 +99,12 @@ def test_slotted_random_sub_competes_with_include():
     # Include + Random(100) in one slot: both always candidates -> rng.choice, each about half.
     inc = {"name": "armor", "text": "ARMOR", "mode": "include", "slot": "outfit"}
     blocks = parent(100, slot="outfit", extra_subs=[inc])["blocks"]
-    outs = [parser.expand("~saber", blocks, random.Random(s)) for s in range(2000)]
+    outs = [engine.expand("~saber", blocks, s) for s in range(2000)]
     assert all(("HAT" in o) != ("ARMOR" in o) for o in outs)
     assert 0.4 < sum("HAT" in o for o in outs) / len(outs) < 0.6
     # Random(1) + Include: the Include sub wins almost every time.
     blocks = parent(1, slot="outfit", extra_subs=[inc])["blocks"]
-    outs = [parser.expand("~saber", blocks, random.Random(s)) for s in range(2000)]
+    outs = [engine.expand("~saber", blocks, s) for s in range(2000)]
     assert sum("HAT" in o for o in outs) / len(outs) < 0.03
 
 
@@ -122,12 +112,12 @@ def test_slotted_random_sub_in_occupied_slot_is_still_skipped():
     blocks = parent(100, slot="outfit")["blocks"]
     blocks["swimsuit"] = {"category": "O", "text": "swimsuit", "slot": "outfit"}
     for s in range(50):
-        assert "HAT" not in parser.expand("~swimsuit, ~saber", blocks, random.Random(s))
+        assert "HAT" not in engine.expand("~swimsuit, ~saber", blocks, s)
 
 
 def test_direct_sub_call_ignores_chance():
     blocks = parent(1)["blocks"]
-    assert parser.expand("~saber.hat", blocks, random.Random(0)) == "HAT"
+    assert engine.expand("~saber.hat", blocks, 0) == "HAT"
 
 
 # --- normalisation / storage ----------------------------------------------------------------------

@@ -195,17 +195,6 @@ def _ascii(value):
     return str(value).encode("ascii", "backslashreplace").decode("ascii")
 
 
-def regions_used(settings, templates):
-    """True when Couple Basic `settings` apply and at least one template prompt contains the separator.
-    Only the fallback of warnings() for callers without line structures: generate / preview pass
-    `used` (whether a final structure has kind "regions", design notes 54.11 step 3c), because lines can
-    also come from inside blocks."""
-    if not settings:
-        return False
-    sep = settings.get("separator")
-    return isinstance(sep, str) and bool(sep) and any(isinstance(t, str) and sep in t for t in templates or ())
-
-
 def batch_differs(expanded, batch_size):
     """True when some batch (consecutive slices of `batch_size` prompts) holds prompts that differ from the
     batch's first one: Forge Couple builds the regions of the whole batch from that first prompt
@@ -238,14 +227,14 @@ def common_spans_separator(settings, prompts):
 
 
 def warnings(reading, templates=(), expanded=(), batch_size=None, ad_text=False, face_tab=None,
-             routed=False, sort_by=None, used=None):
+             routed=False, sort_by=None, *, used):
     """Console warning texts for one generation (section 52 step D), in a fixed order. `reading`: this
     generation's Reading, or None when the "Forge Couple integration" setting is off (-> []). Couple not
     installed / disabled / Tile mode / arguments not readable -> [].
     - Advanced / Mask mode: WARN_MODE (nothing else).
-    - Basic mode, only when regions are used: `used` (True when a final line structure of the generation
-      has kind "regions", engine.expand_lines; lines may come from inside blocks, design notes 54.6), or
-      regions_used(settings, templates) when `used` is None:
+    - Basic mode, only when regions are used: `used` (required keyword; True when a final line structure
+      of the generation has kind "regions", engine.expand_lines; lines may come from inside blocks, design
+      notes 54.6; the old template-separator fallback was removed in step 3d):
       WARN_VERTICAL when the direction is vertical, `ad_text` (ADetailer integration and "Add ADetailer
       text" on) and `face_tab` is not False (True = an enabled ADetailer tab with a face / person model,
       None = not known);
@@ -263,7 +252,7 @@ def warnings(reading, templates=(), expanded=(), batch_size=None, ad_text=False,
                 return [WARN_MODE.format(mode=reading.mode)]
             return []
         settings = reading.settings
-        if not (regions_used(settings, templates) if used is None else used):
+        if not used:
             return []
         result = []
         if settings.get("direction") == DIRECTIONS["Vertical"] and ad_text and face_tab is not False:

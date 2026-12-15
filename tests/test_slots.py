@@ -1,11 +1,9 @@
 """Slots (design notes section 4): occupied slots, Rules 1-3, block-level slot helpers, hints, row values."""
 import json
-import random
 
 import pytest
 
-from pb_core import parser, storage, subrows, subs, suggest
-from pb_core.weights import category_pool
+from pb_core import engine, storage, subrows, subs, suggest
 
 SEEDS = range(400)
 
@@ -40,8 +38,15 @@ def isolated_data(tmp_path, monkeypatch):
 
 def run(prompt, blocks, seed, **kw):
     trace = []
-    text = parser.expand(prompt, blocks, random.Random(seed), trace=trace, **kw)
+    text = engine.expand(prompt, blocks, seed, trace=trace, **kw)
     return text, trace
+
+
+def occupied(prompt, blocks, seed=0):
+    # Slots the survivors of `prompt` occupy (engine v2 occupied_out, design notes 54.11 R7).
+    out = {}
+    engine.expand(prompt, blocks, seed, occupied_out=out)
+    return set(out)
 
 
 def outfit_subs_added(blocks, trace):
@@ -52,29 +57,31 @@ def outfit_subs_added(blocks, trace):
 
 def test_occupied_slots_from_block_and_sub_calls():
     blocks = make_blocks()
-    assert parser.occupied_slots("~swimsuit", blocks) == {"outfit"}
-    assert parser.occupied_slots("~saber.armor", blocks) == {"outfit"}
-    assert parser.occupied_slots("~saber.sword, ~saber, ~rin", blocks) == set()
+    assert occupied("~swimsuit", blocks) == {"outfit"}
+    assert occupied("~saber.armor", blocks) == {"outfit"}
+    assert occupied("~saber.sword, ~saber, ~rin", blocks) == set()
 
 
-def test_occupied_slots_ignores_category_unknown_and_nested():
+def test_occupied_slots_unknown_never_category_and_nested_do():
+    # Engine v2 (design notes 54, Tier 1 at any depth): a %Category pick and a call inside a block text
+    # occupy too (v1 only counted explicit calls of the prompt itself). Unknown tokens never occupy.
     blocks = make_blocks()
-    assert parser.occupied_slots("%Clothes", blocks) == set()
-    assert parser.occupied_slots("~nope, ~saber.nope, ~nope.armor", blocks) == set()
-    # ~beach contains ~swimsuit only inside its text
-    assert parser.occupied_slots("~beach", blocks) == set()
+    assert occupied("~nope, ~saber.nope, ~nope.armor", blocks) == set()
+    assert occupied("%Clothes", blocks) == {"outfit"}
+    # ~beach contains ~swimsuit inside its text
+    assert occupied("~beach", blocks) == {"outfit"}
 
 
 def test_occupied_slots_ignores_broken_slot_values():
     blocks = {"a": {"category": "C", "text": "x", "slot": "bad slot"},
               "b": {"category": "C", "text": "y", "slot": 5}}
-    assert parser.occupied_slots("~a, ~b", blocks) == set()
+    assert occupied("~a, ~b", blocks) == set()
 
 
 def test_inactive_block_called_directly_still_occupies():
     blocks = make_blocks()
     blocks["swimsuit"]["active"] = False
-    assert parser.occupied_slots("~swimsuit", blocks) == {"outfit"}
+    assert occupied("~swimsuit", blocks) == {"outfit"}
 
 
 # --- Acceptance -------------------------------------------------------------------------------------
@@ -116,23 +123,22 @@ def test_occupied_slot_keeps_explicit_calls_and_category_picks():
         assert text == "ARMOR, swimsuit"
 
 
-def test_slot_only_inside_block_text_does_not_occupy():
+def test_slot_inside_block_text_occupies():
+    # Engine v2 (54): ~swimsuit inside ~beach's text occupies outfit for the whole scope.
     blocks = make_blocks()
-    seen = set()
     for seed in SEEDS:
         text, trace = run("~beach, ~saber", blocks, seed)
-        added = outfit_subs_added(blocks, trace)
-        assert len(added) == 1
-        seen.add(added[0][1])
-    assert seen == {"armor", "dress"}
+        assert outfit_subs_added(blocks, trace) == []
+        assert text == "swimsuit, beach, saber, SWORD"
 
 
-def test_slot_in_sub_text_does_not_occupy():
+def test_slot_in_sub_text_occupies():
+    # Engine v2 (54): ~saber.armor inside a slot-less automatic sub-block's text occupies outfit.
     blocks = make_blocks()
     blocks["scene"] = {"category": "Scene", "text": "park", "subs": [sub("wear", "~saber.armor")]}
     for seed in range(50):
         _, trace = run("~scene, ~rin", blocks, seed)
-        assert len([1 for p, s in trace if p == "rin" and s in ("uniform", "casual")]) == 1
+        assert [1 for p, s in trace if p == "rin" and s in ("uniform", "casual")] == []
 
 
 def test_occupied_set_reaches_nested_blocks_and_sub_texts():
@@ -229,20 +235,18 @@ def test_rule3_slotless_subs_unaffected_by_occupied_slot():
     assert ribbon == {True, False}
 
 
-def test_category_pick_with_slot_does_not_occupy():
+def test_category_pick_with_slot_occupies():
+    # Engine v2 (54, Tier 1): a %Category pick whose block has a slot occupies it (v1: it did not).
     blocks = make_blocks()
     for seed in range(100):
         _, trace = run("%Clothes, ~rin", blocks, seed)
-        assert len([s for p, s in trace if s in ("uniform", "casual")]) == 1
+        assert [s for p, s in trace if s in ("uniform", "casual")] == []
 
 
 def test_explicit_occupied_argument_and_nested_default():
     blocks = make_blocks()
     _, trace = run("~rin", blocks, 3, occupied={"outfit"})
     assert ("rin", "uniform") not in trace and ("rin", "casual") not in trace
-    # below depth 0 without an explicit set nothing is occupied (only the top-level prompt counts)
-    text = parser.expand("~swimsuit, ~saber", blocks, random.Random(0), depth=1)
-    assert "ARMOR" in text or "DRESS" in text
 
 
 def test_trace_lists_only_added_subs():
@@ -266,72 +270,10 @@ def test_broken_slot_on_sub_is_treated_as_slotless():
     assert run("~girl", blocks, 0)[0] == "girl, A, B"
 
 
-# --- RNG parity -------------------------------------------------------------------------------------
+# --- slotted subs that cannot draw ------------------------------------------------------------------
 
-def _old_expand(prompt, blocks, rng, depth=0):
-    # Sub-block expansion exactly as before slots existed (section 3), for RNG parity checks.
-    if depth > parser.MAX_DEPTH:
-        raise parser.BlockCycleError("too deep")
-
-    def block_text(name, block):
-        parts = [_old_expand(block["text"], blocks, rng, depth + 1)]
-        for s in subs.normalize_subs(block):
-            if s["mode"] == "exclude":
-                continue
-            if s["mode"] == "random" and not rng.random() < parser.DEFAULT_CHANCE / 100:
-                continue
-            parts.append(_old_expand(s["text"], blocks, rng, depth + 1))
-        if len(parts) == 1:
-            return parts[0]
-        return parser.SUB_JOINER.join(p for p in parts if p.strip())
-
-    def repl(m):
-        symbol, name, sub_name = parser._parts(m)
-        if symbol == parser.BLOCK_SYMBOL:
-            block = blocks.get(name)
-            if block is None:
-                return m.group(0)
-            if sub_name is not None:
-                s = subs.get_sub(block, sub_name)
-                return m.group(0) if s is None else _old_expand(s["text"], blocks, rng, depth + 1)
-        else:
-            pool = category_pool(blocks, name)
-            if not pool:
-                return m.group(0)
-            name = parser._pick(pool, blocks, rng)
-            block = blocks[name]
-        return block_text(name, block)
-
-    return parser._TOKEN.sub(repl, prompt)
-
-
-def _slotless_blocks():
-    return {
-        "a": {"category": "P", "text": "A %Q", "subs": [sub("r1", "R1 %Q", "random"), sub("i", "I")]},
-        "b": {"category": "P", "text": "B", "subs": [sub("r", "R", "random"), sub("e", "E", "exclude")]},
-        "c": {"category": "P", "text": "C", "weight": 3},
-        "q1": {"category": "Q", "text": "q1"},
-        "q2": {"category": "Q", "text": "q2", "subs": [sub("r", "QR", "random")]},
-        "swim": {"category": "Clothes", "text": "swim", "slot": "outfit"},
-    }
-
-
-@pytest.mark.parametrize("prompt", [
-    "%P, %P, %Q",
-    "~a, ~b, %P",
-    "~swim, %P, %Q, ~a",          # occupied slot, but no parent has slotted subs
-    "%Clothes, ~a.r1, %P",
-])
-def test_rng_parity_for_parents_without_slotted_subs(prompt):
-    blocks = _slotless_blocks()
-    for seed in range(200):
-        r_new, r_old = random.Random(seed), random.Random(seed)
-        assert parser.expand(prompt, blocks, r_new) == _old_expand(prompt, blocks, r_old)
-        assert r_new.random() == r_old.random()  # same amount of RNG consumed
-
-
-def test_slotted_subs_with_single_include_or_occupied_slot_use_no_rng():
-    # One Include candidate per slot -> no rng.choice; occupied slot -> no draw; result as if slot-less.
+def test_slotted_subs_with_single_include_or_occupied_slot_act_as_slotless():
+    # One Include candidate per slot -> no choice; occupied slot -> no draw; result as if slot-less.
     blocks = {
         "girl": {"category": "P", "text": "girl", "subs": [
             sub("o", "O", "include", "outfit"), sub("r", "R", "random"),
@@ -341,9 +283,7 @@ def test_slotted_subs_with_single_include_or_occupied_slot_use_no_rng():
     plain = {"girl": {"category": "P", "text": "girl", "subs": [sub("o", "O"), sub("r", "R", "random")]},
              "cap": {"category": "X", "text": "cap"}}
     for seed in range(100):
-        r_new, r_old = random.Random(seed), random.Random(seed)
-        assert parser.expand("~cap, ~girl", blocks, r_new) == parser.expand("~cap, ~girl", plain, r_old)
-        assert r_new.random() == r_old.random()
+        assert engine.expand("~cap, ~girl", blocks, seed) == engine.expand("~cap, ~girl", plain, seed)
 
 
 # --- block-level slot helpers -----------------------------------------------------------------------
@@ -503,7 +443,7 @@ def test_slot_choices_and_preview_occupied_list():
     blocks = make_blocks()
     blocks["x"] = {"category": "C", "text": "x", "subs": [sub("s", "t", slot="hair")]}
     assert subrows.slot_choices(blocks) == ["hair", "outfit"]
-    assert sorted(parser.occupied_slots("~x.s, ~swimsuit, ~saber.sword", blocks)) == ["hair", "outfit"]
+    assert sorted(occupied("~x.s, ~swimsuit, ~saber.sword", blocks)) == ["hair", "outfit"]
 
 
 # --- Own-slot exception (section 4, decided 2026-11-14) ---------------------------------------------
@@ -585,13 +525,20 @@ def test_category_pick_of_own_block_decided_by_occupiers():
         assert len(outfit_subs_added(blocks, trace)) == 2
 
 
-def test_occupied_slots_unchanged_and_occupiers_helper():
+def test_occupied_slots_and_occupier_tuples():
+    # engine.expand(occupied_out=...) occupier shapes: (name, None) block level, (parent, sub) sub call.
     blocks = own_slot_blocks()
-    assert parser.occupied_slots("~swimsuit", blocks) == {"outfit"}
-    assert parser.slot_occupiers("~swimsuit", blocks) == {"outfit": {("swimsuit", None)}}
-    assert parser.slot_occupiers("~swimsuit.bikini, ~swimsuit, ~swimsuit, %Clothes, ~nope", blocks) == {
+    assert occupied("~swimsuit", blocks) == {"outfit"}
+
+    def occupiers(prompt):
+        out = {}
+        engine.expand(prompt, blocks, 0, occupied_out=out)
+        return out
+
+    assert occupiers("~swimsuit") == {"outfit": {("swimsuit", None)}}
+    assert occupiers("~swimsuit.bikini, ~swimsuit, ~swimsuit, ~nope") == {
         "outfit": {("swimsuit", "bikini"), ("swimsuit", None)}}
-    assert parser.slot_occupiers("~saber.sword, ~beach", blocks) == {}
+    assert occupiers("~saber.sword") == {}
 
 
 def test_explicit_set_still_suppresses_own_subs_unconditionally():

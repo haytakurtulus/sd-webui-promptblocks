@@ -1,10 +1,9 @@
 """Health check (design notes section 18)."""
 
-import random
 
 import pytest
 
-from pb_core import health, parser, storage
+from pb_core import engine, health, parser, storage
 
 CLEAN = {
     "saber": {"category": "PCharacter", "text": "1girl, saber, %Place", "lora": "<lora:saber:0.8>",
@@ -111,16 +110,18 @@ def test_cycle_reported_once_per_block():
 
 
 def test_random_only_cycle_is_found():
-    # %Loop picks one of two blocks; give the cycle to the one Random(0) does NOT pick first, so the
-    # single-seed save-time check of ~start misses it.
-    first = random.Random(0).choice(["x", "y"])
+    # %Loop picks one of two blocks; give the cycle to the one seed 0 does NOT pick, so the single-seed
+    # save-time check of ~start misses it (the pick depends on the names only, not on the texts).
+    probe = {"start": {"category": "Misc", "text": "%Loop"},
+             "x": {"category": "Loop", "text": "x"}, "y": {"category": "Loop", "text": "y"}}
+    first = engine.expand("~start", probe, 0)
     looping = "y" if first == "x" else "x"
     blocks = {
         "start": {"category": "Misc", "text": "%Loop"},
         first: {"category": "Loop", "text": "end"},
         looping: {"category": "Loop", "text": "~start"},
     }
-    parser.expand("~start", blocks, random.Random(0))  # seed 0 alone does not raise
+    engine.expand("~start", blocks, 0)  # seed 0 alone does not raise
     cycles = {f["block"]: f["detail"] for f in of_kind(health.report(blocks), "cycle")}
     assert "start" in cycles
     assert "random picks" in cycles["start"]

@@ -4,11 +4,10 @@ never the real data/ of any install."""
 
 import json
 import os
-import random
 
 import pytest
 
-from pb_core import formsave, health, parser, storage, subrows, subs
+from pb_core import engine, formsave, health, parser, storage, subrows, subs
 
 # The tracked starter file and thumbnails (read-only here; they live in examples/, not data/).
 REAL_STARTER = storage.STARTER_FILE
@@ -126,7 +125,7 @@ def test_starter_health_check_has_no_problems():
 def test_starter_blocks_expand_without_unknown_names(token):
     blocks = starter_blocks()
     for seed in range(16):
-        out = parser.expand(token, blocks, random.Random(seed))
+        out = engine.expand(token, blocks, seed)
         assert parser.find_unknown(out) == []
         assert out.strip()
 

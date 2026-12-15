@@ -2,9 +2,8 @@
 under the ban set of the image's positive prompt."""
 
 import copy
-import random
 
-from pb_core import adetailer, bans, engine, expansion, generate, parser, picks, state
+from pb_core import adetailer, bans, engine, expansion, generate, picks, state
 
 BLOCKS = {
     "ninja": {"category": "PCharacter", "text": "ninja, mask", "bans": ["%PEmotion"],
@@ -237,57 +236,17 @@ def test_resolve_text_without_bans_is_the_fast_path():
 
 # ---------------------------------------------------------------- the image's ban set
 
-def test_used_bans_is_the_final_active_set(monkeypatch):
-    # bans.used_bans(uses) equals the BanState's active banners when the expansion ended, also with
-    # redraws, silenced calls and pre-scan clean-ups (random ban graphs).
-    states = []
-    original = bans.BanState
-
-    class Recording(original):
-        def __init__(self, *a, **kw):
-            super().__init__(*a, **kw)
-            states.append(self)
-
-    monkeypatch.setattr(bans, "BanState", Recording)
-    r = random.Random(11)
-    cats = ["C0", "C1", "C2", "C3"]
-    checked = 0
-    for _ in range(120):
-        blocks = {}
-        for i in range(10):
-            b = {"category": cats[i % 4], "text": r.choice([f"t{i}", f"t{i}, %{r.choice(cats)}",
-                                                             f"~n{r.randrange(10)}"])}
-            if r.random() < 0.6:
-                b["bans"] = sorted({r.choice([f"~n{r.randrange(10)}", "%" + r.choice(cats)])
-                                    for _ in range(r.randint(1, 3))})
-            blocks[f"n{i}"] = b
-        prompt = ", ".join(r.choice(["%" + c for c in cats] + [f"~n{r.randrange(10)}"])
-                           for _ in range(r.randint(2, 6)))
-        for seed in range(5):
-            states.clear()
-            uses = []
-            try:
-                parser.expand(prompt, blocks, random.Random(seed), uses=uses)
-            except parser.BlockCycleError:
-                continue
-            want = {n: v[1] for n, v in states[0].active.items()} if states else {}
-            assert bans.used_bans(blocks, uses) == want
-            checked += 1
-    assert checked > 300
-
-
 def test_normalize_initial_and_expand_bans_argument():
     assert bans.normalize_initial(None) == {}
     assert bans.normalize_initial({"a": ["~x", "bad", "~x"], "b": [], 3: ["~y"], "c": "~z"}) == {"a": ["~x"]}
-    # Initial bans alone (no reachable banner) take the ban path.
+    # Initial bans alone (no reachable banner) silence what they cover.
     plain = copy.deepcopy(BLOCKS)
     plain["ninja"].pop("bans")
     ev = []
-    assert parser.expand("a, ~happy, b", plain, random.Random(0), bans={"ninja": ["~happy"]},
-                         ban_events=ev) == "a, b"
+    assert engine.expand("a, ~happy, b", plain, 0, bans={"ninja": ["~happy"]}, ban_events=ev) == "a, b"
     assert ev == [{"kind": "silenced", "by": ["ninja"], "token": "~happy"}]
     # apply_bans=False ignores them.
-    assert parser.expand("~happy", plain, random.Random(0), bans={"k": ["~happy"]}, apply_bans=False) == "smile"
+    assert engine.expand("~happy", plain, 0, bans={"k": ["~happy"]}, apply_bans=False) == "smile"
 
 
 # ---------------------------------------------------------------- preview

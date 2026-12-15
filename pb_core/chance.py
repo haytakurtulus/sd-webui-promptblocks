@@ -1,5 +1,5 @@
 """Preview texts of the chance tokens %Category?NN (design notes section 43), from a
-parser.expand(chance_events=...) list. Pure Python, no WebUI imports."""
+engine.expand(chance_events=...) list. Pure Python, no WebUI imports."""
 
 
 def _line(e):
@@ -19,9 +19,3 @@ def chance_lines(events):
     """One preview line per depth-0 chance token, text order, e.g.
     "🎲 %POutfit?30: Maid (takes slot Outfit)"."""
     return [_line(e) for e in events or []]
-
-
-def occupied_slots(explicit, events):
-    """Sorted slot names for the preview's occupied-slots line: `explicit` (parser.occupied_slots) plus
-    the slots chance picks take."""
-    return sorted(set(explicit) | {e["slot"] for e in events or [] if e.get("takes")})

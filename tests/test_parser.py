@@ -1,6 +1,6 @@
-import random
 import pytest
-from pb_core.parser import expand, BlockCycleError
+from pb_core import engine
+from pb_core.parser import BlockCycleError
 from pb_core.parser import BLOCK_SYMBOL as B, CATEGORY_SYMBOL as C
 from pb_core.parser import is_valid_name
 from pb_core.parser import find_unknown
@@ -16,7 +16,10 @@ BLOCKS = {
 }
 
 def rng(seed=1):
-    return random.Random(seed)
+    return seed  # engine v2 takes the Block seed itself (section 54)
+
+def expand(prompt, blocks, seed, **kw):
+    return engine.expand(prompt, blocks, seed, **kw)
 
 def test_direct_block():
     assert expand(f"test {B}saber, red", BLOCKS, rng()) == "test 1girl, saber (fate), red"
@@ -90,23 +93,23 @@ def _cat_blocks(weights_by_name):
 
 _NAMES = ["delta", "alpha", "charlie", "bravo"]
 
-def test_unweighted_picks_match_old_choice():
+def test_unweighted_picks_cover_the_pool_evenly():
     blocks = _cat_blocks({n: None for n in _NAMES})
-    pool = sorted(_NAMES)
-    for s in range(1000):
-        assert expand(f"{C}Cat", blocks, rng(s)) == random.Random(s).choice(pool)
+    picks = [expand(f"{C}Cat", blocks, rng(s)) for s in range(4000)]
+    assert set(picks) == set(_NAMES)
+    assert all(0.20 <= picks.count(n) / len(picks) <= 0.30 for n in _NAMES)
 
 def test_same_non_one_weight_matches_unweighted():
     blocks = _cat_blocks({n: 3 for n in _NAMES})
-    pool = sorted(_NAMES)
+    plain = _cat_blocks({n: None for n in _NAMES})
     for s in range(1000):
-        assert expand(f"{C}Cat", blocks, rng(s)) == random.Random(s).choice(pool)
+        assert expand(f"{C}Cat", blocks, rng(s)) == expand(f"{C}Cat", plain, rng(s))
 
 def test_mixed_missing_and_explicit_one_matches_unweighted():
     blocks = _cat_blocks({"delta": 1, "alpha": None, "charlie": 1.0, "bravo": None})
-    pool = sorted(_NAMES)
+    plain = _cat_blocks({n: None for n in _NAMES})
     for s in range(1000):
-        assert expand(f"{C}Cat", blocks, rng(s)) == random.Random(s).choice(pool)
+        assert expand(f"{C}Cat", blocks, rng(s)) == expand(f"{C}Cat", plain, rng(s))
 
 def test_weight_3_vs_1_share():
     blocks = _cat_blocks({"light": 1, "heavy": 3})
@@ -118,9 +121,9 @@ def test_weight_3_vs_1_share():
 def test_invalid_stored_weight_behaves_as_one(bad):
     blocks = _cat_blocks({n: None for n in _NAMES})
     blocks["alpha"]["weight"] = bad  # explicit key, even for None
-    pool = sorted(_NAMES)
+    plain = _cat_blocks({n: None for n in _NAMES})
     for s in range(1000):
-        assert expand(f"{C}Cat", blocks, rng(s)) == random.Random(s).choice(pool)
+        assert expand(f"{C}Cat", blocks, rng(s)) == expand(f"{C}Cat", plain, rng(s))
 
 def test_direct_block_ignores_weight():
     for w in (None, 0.5, 3, 100, 0, "x"):
