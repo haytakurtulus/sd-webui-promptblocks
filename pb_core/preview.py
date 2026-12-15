@@ -23,6 +23,11 @@ errors, and there are no ADetailer ban lines or ADetailer-only unknown / all_ina
   "adetailer" is then dropped).
   couple.warnings() texts (Vertical, sort order, Advanced / Mask, batch, Common Prompts) go to "notes".
 Keys are added only when they have content, so a payload that changes nothing gives today's body.
+Section 56 step 2 (per-block Couple switch): with a payload the JS sends Couple's raw panel (also with its
+Enable off, plus "background_weight"); couple_switch_step() makes the same decision as Generate (image 0).
+When the switch acts, "couple_switch" holds one line ("\U0001f500 Forge Couple: on by ~Duo (Horizontal,
+First Line, 0.5)" / "... off by ~Solo"), the regions / labels / face lines follow the DECIDED settings and
+couple.warnings() reads the effective reading; the decision's notes / warnings go to "notes".
 
 Section 54 steps 3b / 3c: the prompt is expanded with picks.expand_one, the SAME call Generate makes for
 image 0's positive prompt (with the same Couple regions dict and region marker setting), and the
@@ -35,7 +40,7 @@ import random
 import re
 import types
 
-from . import ad_regions, adetailer, bans, chance, couple, parser, picks, storage, subrows
+from . import ad_regions, adetailer, bans, chance, couple, couple_switch, parser, picks, storage, subrows
 
 BACKGROUND_LABEL = "Background"
 REGION_LABEL = "Region {n}"
@@ -192,6 +197,32 @@ def occupied_slot_list(result):
     return sorted(slot for slot, who in (result.occupied or {}).items() if who)
 
 
+def couple_switch_step(prompt, blocks, seed, result, regions, payload, enabled, marker=None):
+    """Section 56 step 2: the per-block Couple switch for the preview, the same rules as Generate
+    (generate.process): couple_switch.decide() on the raw panel the JS sent (couple_switch.panel_from_payload,
+    Enable on or off) and the first expansion's uses; when the decision acts, the prompt is expanded again
+    with the decided settings (picks.expand_one, same seed), check_lines() on that final structure (too few
+    lines -> not switched, warning, first expansion kept) and a warning when the second expansion's blocks
+    would decide differently. Returns (decision, result, regions, notes): the final expansion and its
+    regions dict, notes = the decision's notes and warnings. May raise parser.BlockCycleError."""
+    panel = couple_switch.panel_from_payload(payload).panel
+    decision = couple_switch.decide(panel, prompt, result.uses, blocks, integration=enabled)
+    notes = list(decision.notes) + list(decision.warnings)
+    if not couple_switch.acted(decision):
+        return decision, result, regions, notes
+    final_regions = picks.regions_of(decision.settings) if decision.action == couple_switch.ON else None
+    final = result if final_regions == regions else picks.expand_one(prompt, blocks, seed, final_regions, marker)
+    checked = couple_switch.check_lines(decision, final.structure)
+    notes += [w for w in checked.warnings if w not in notes]
+    if not couple_switch.acted(checked):
+        return checked, result, regions, notes
+    again = couple_switch.decide(panel, prompt, final.uses, blocks)
+    if final is not result and not couple_switch.same(decision, again):
+        now = ", ".join(f"~{n}" for n, _ in couple_switch.used_settings(final.uses, blocks)) or "none"
+        notes.append(couple_switch.WARN_SHIFT.format(now=now, block=decision.block))
+    return checked, final, final_regions, notes
+
+
 def preview_response(prompt, seed=None, *, load=None, couple_payload=None, ad_payload=None,
                      add_adetailer=None, keep_loras=None, couple_enabled=False, adetailer_enabled=True,
                      ad_sort=None, marker=None, new_seed=_random_seed):
@@ -213,9 +244,25 @@ def preview_response(prompt, seed=None, *, load=None, couple_payload=None, ad_pa
     regions = picks.regions_of(settings)
     marker = marker if isinstance(marker, str) and marker.strip() else None
 
+    switch_line = None
     try:
         # The same call as at Generate (generate.process -> picks.expand_recorded).
         result = picks.expand_one(prompt, blocks, seed, regions, marker)
+        if couple_payload is not None:
+            # Section 56: the same per-block Couple switch decision as at Generate (image 0).
+            decision, result, regions, switch_notes = couple_switch_step(prompt, blocks, seed, result, regions,
+                                                                         couple_payload, couple_enabled, marker)
+            notes += [n for n in switch_notes if n not in notes]
+            if couple_switch.acted(decision):
+                switch_line = couple_switch.PREVIEW_PREFIX + couple_switch.summary(decision)
+                # Couple warnings below use the EFFECTIVE reading (what Couple will run with).
+                reading = couple_switch.effective_reading(reading, decision)
+                settings = reading.settings if reading is not None else None
+                typo = separator_typo(couple_args(couple_payload)["separator"])
+                if decision.action == couple_switch.ON and typo and NOTE_SEPARATOR not in notes:
+                    notes.append(NOTE_SEPARATOR)
+                if decision.action == couple_switch.OFF:
+                    notes = [n for n in notes if n != NOTE_SEPARATOR]
     except parser.BlockCycleError as e:
         return {"error": str(e)}
     text, trace, uses = result.text, result.trace, result.uses
@@ -253,6 +300,8 @@ def preview_response(prompt, seed=None, *, load=None, couple_payload=None, ad_pa
     }
     if couple_payload is None:
         return body
+    if switch_line:
+        body["couple_switch"] = switch_line
 
     # Section 53: Forge Couple regions (only with the integration setting on, see couple_state).
     sync = adetailer_enabled and keep_loras is not False

@@ -149,6 +149,8 @@ class PromptBlocksScript(scripts.Script):
         # Section 52 step B: ADetailer integration off -> hook_ready is never called (no hook installed);
         # Forge Couple integration on -> Couple's Basic-mode lines become regions.
         # Section 52 step D: Couple warnings once per session (ADetailer's sort setting passed in as a value).
+        # Section 56: with the Couple integration on, a used block's Couple setting may replace Forge Couple's
+        # slice of p.script_args (a new tuple; restored in postprocess below).
         generate.process(p, tab, args, storage.load_blocks,
                          hook_ready=lambda: adetailer.install_all(adetailer_runners(p), warn=console),
                          log=console, debug=debug,
@@ -158,6 +160,11 @@ class PromptBlocksScript(scripts.Script):
 
     def postprocess_image(self, p, pp, *args):
         state.last_image = pp.image.copy()
+
+    def postprocess(self, p, processed, *args):
+        # Section 56: put back the Forge Couple args the per-block switch replaced (img2img batch folder and
+        # Loopback run process_images() again on the same p; the next run must read the user's panel).
+        generate.restore_couple_args(p)
 
 
 class PreviewRequest(BaseModel):

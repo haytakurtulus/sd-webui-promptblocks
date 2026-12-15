@@ -9,6 +9,8 @@ real clicks on Couple's Enable / Global Effect / Tile Direction refresh the prev
 Enable off -> the request carries the couple values but the preview shows the old single text.
 Review fixes (section 52): per-region "Occupied slots" line; Couple's Common Prompts "Syntax" radio is read
 (common_parser) and a definition spanning lines gives the Common Prompts note; Syntax "off" removes it.
+Section 56 step 2: readCouple also sends "background_weight"; with Couple's Enable off a block with a Couple
+setting gives the "Forge Couple: on by ~duo ..." line and region lines of the block's settings.
 
 Section 54 P6 (second part, page WITHOUT Couple / ADetailer widgets, PB_AD_BLOCKS=1): the request carries
 add_adetailer / keep_loras (no couple / adetailer keys); clicking "Add ADetailer text" refreshes the preview
@@ -28,6 +30,8 @@ FACES = ("return [...document.querySelectorAll('%s .pb-preview-face')].map(e => 
 NOTES = ("return [...document.querySelectorAll('%s .pb-preview-note')].map(e => e.textContent);" % PREVIEW)
 SLOTS = ("return [...document.querySelectorAll('%s .pb-preview-slots')].map(e => e.textContent);" % PREVIEW)
 CMP = "#forge_couple_cmp_t2i"
+SWITCH = ("return [...document.querySelectorAll('%s .pb-preview-couple-switch')].map(e => e.textContent);"
+          % PREVIEW)
 SINGLE = ("return [...document.querySelectorAll('%s .pb-preview-text:not(.pb-preview-region)')]"
           ".map(e => e.textContent);" % PREVIEW)
 LAST_BODY = "return window.__pvBodies.length ? window.__pvBodies[window.__pvBodies.length - 1] : null;"
@@ -79,7 +83,8 @@ async def main(b):
     check(closed, "53: Couple accordion starts closed")
     got = await b.js("return PromptBlocks.accordion.readCouple('txt2img');")
     check(got == {"enable": False, "compatibility": True, "mode": "Basic", "separator": "",
-                  "direction": "Horizontal", "background": "None", "use_tile": False, "common_parser": "{ }"},
+                  "direction": "Horizontal", "background": "None", "use_tile": False, "common_parser": "{ }",
+                  "background_weight": 0.5},
           "53: Couple widgets read from the DOM (closed accordion)", got)
     got = await b.js("return PromptBlocks.accordion.readAdetailer('txt2img');")
     check(got == {"enable": False, "tab_enable": True, "model": "face_yolov8n.pt", "prompt": ""},
@@ -97,6 +102,21 @@ async def main(b):
     check(await b.js(REGIONS) == [] and await b.js(SINGLE) == ["masterpiece, 2girls\nsaber text\nrin text"],
           "53: Couple off -> old single text", await b.js(SINGLE))
     check(await b.js(NOTES) == [], "53: Couple off -> no notes", await b.js(NOTES))
+
+    # ---- section 56: Couple Enable off + a used block with a Couple setting -> the preview switches it on
+    await set_prompt(b, "masterpiece, ~duo")
+    await wait_lines(b, SWITCH, ["\U0001f500 Forge Couple: on by ~duo (Horizontal, First Line, 0.5)"],
+                     "56: block setting -> switch line (Couple Enable off)")
+    await wait_lines(b, REGIONS, ["Background: masterpiece, 2girls", "Region 1: saber text", "Region 2: rin text"],
+                     "56: regions follow the block's settings (First Line)")
+    body = await b.js(LAST_BODY)
+    check(body and body.get("couple", {}).get("enable") is False
+          and body.get("couple", {}).get("background_weight") == 0.5,
+          "56: request carries the raw panel (Enable off, weight)", body)
+    await set_prompt(b, PROMPT)
+    await wait_lines(b, SWITCH, [], "56: prompt without the block -> no switch line")
+    check(await b.js(REGIONS) == [] and await b.js(SINGLE) == ["masterpiece, 2girls\nsaber text\nrin text"],
+          "56: back to the single text", await b.js(SINGLE))
 
     # ---- real clicks: open Couple, Enable -> three regions (Global Effect None)
     await click(b, ROOT + " > .label-wrap")

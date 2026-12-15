@@ -1,6 +1,7 @@
 """Per-block Forge Couple switch (design notes section 56 / 56.1, step 1: data field + pure decision logic).
 
-Pure Python, no WebUI / gradio imports. Not wired into generate / preview / the tab yet (steps 2 / 3).
+Pure Python, no WebUI / gradio imports. Step 2: wired into generate.process (two passes, p.script_args
+rewrite / restore, "PromptBlocks couple" infotext) and preview.preview_response; the tab panel is step 3.
 
 Block field "couple" (optional, omitted from JSON at its default "Leave"):
     {"enable": false}                                                     Off
@@ -313,3 +314,66 @@ def job_decision(decisions):
     first = decisions[0]
     differ = [str(i + 1) for i, d in enumerate(decisions[1:], 1) if not _same(first, d)]
     return first, (WARN_IMAGES.format(images=", ".join(differ)) if differ else None)
+
+
+def same(a, b):
+    """True when two decisions would run Couple the same way (action and Couple args)."""
+    return _same(a, b)
+
+
+# ---- wiring helpers (step 2: generate / preview) ----
+
+INFOTEXT_KEY = "PromptBlocks couple"
+PREVIEW_PREFIX = "\U0001f500 Forge Couple: "
+WARN_SHIFT = ("Switching Forge Couple changed the picks of image 1 (blocks with Couple settings now: {now});"
+              " Couple runs with the settings of ~{block}.")
+WARN_HIRES_BATCH = ("Forge Couple switched on with Hires. fix, Batch count > 1 and Compatibility on: Forge Couple"
+                    " skips batches 2+ in the first pass (it does not reset its hires flag between batches)."
+                    " Use Batch size instead, or turn Compatibility off.")
+
+
+def acted(decision):
+    """True when the decision rewrites Couple's args (action on / off and different from the panel)."""
+    return decision is not None and decision.action in (ON, OFF) and bool(decision.changed)
+
+
+def summary(decision):
+    """Short text of an acting decision, e.g. "on by ~Duo (Horizontal, First Line, 0.5)" / "off by ~Solo";
+    None when the decision does not act (acted() False). Used for the "PromptBlocks couple" infotext value
+    and the preview line."""
+    if not acted(decision):
+        return None
+    if decision.action == OFF:
+        return f"off by ~{decision.block}"
+    text = label(decision.couple)  # "On (Horizontal, First Line, 0.5)"
+    return f"on by ~{decision.block} {text[len(MODE_ON) + 1:]}"
+
+
+def effective_reading(reading, decision):
+    """The couple.Reading Couple will actually run with after an acting `decision` (for couple.warnings and
+    the region settings): On -> Basic settings of the decision; Off -> no settings (Couple disabled).
+    A decision that does not act -> `reading` unchanged."""
+    if not acted(decision):
+        return reading
+    if decision.action == ON:
+        return couple.Reading(dict(decision.settings), None, False, couple.BASIC)
+    return couple.Reading(None, "Forge Couple switched off by a block", False)
+
+
+def panel_from_payload(payload):
+    """The preview JS's "couple" object (keys enable, compatibility, mode, separator, direction, background,
+    optional background_weight (default 0.5), use_tile, common_parser) -> couple.PanelReading via
+    couple.parse_panel_args (the same validation as at Generate). Not a dict -> PANEL_NOT_INSTALLED."""
+    if not isinstance(payload, dict):
+        return couple.PANEL_NOT_INSTALLED
+    args = [None] * couple.ARG_COUNT
+    args[couple.I_ENABLE] = payload.get("enable")
+    args[couple.I_DISABLE_HR] = payload.get("compatibility", True)
+    args[couple.I_MODE] = payload.get("mode")
+    args[couple.I_SEPARATOR] = payload.get("separator")
+    args[couple.I_DIRECTION] = payload.get("direction")
+    args[couple.I_BACKGROUND] = payload.get("background")
+    args[couple.I_WEIGHT] = payload.get("background_weight", WEIGHT_DEFAULT)
+    args[couple.I_COMMON_PARSER] = payload.get("common_parser", couple.COMMON_OFF)
+    args[couple.I_USE_TILE] = bool(payload.get("use_tile"))
+    return couple.parse_panel_args(args)

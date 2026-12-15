@@ -11,7 +11,8 @@ imported and gets a fixed block set, so the first-start seeding does nothing and
 Section 53: with PB_COUPLE=1 the page also has Forge Couple-like and ADetailer-like widgets (the same Gradio
 components, labels, elem_ids and classes as sd-forge-couple's lib_couple/ui.py and ADetailer's aaaaaa/ui.py),
 the "Forge Couple integration" setting starts on, a button flips it (#pa_couple_setting), two blocks carry
-ADetailer texts and a block "cape" has a block slot (per-region occupied slots).
+ADetailer texts, a block "cape" has a block slot (per-region occupied slots) and a block "duo" carries a
+per-block Forge Couple setting (section 56).
 Section 54 P6: with PB_AD_BLOCKS=1 (and no PB_COUPLE) the two blocks carry the same ADetailer texts on a page
 WITHOUT Couple / ADetailer widgets (the accordion's own "Add ADetailer text" checkbox alone).
 
@@ -51,6 +52,10 @@ if AD_BLOCKS:
     _BLOCKS["rin"]["adetailer"] = ["green eyes", "", "", ""]
 if COUPLE:
     _BLOCKS["cape"] = {"category": "PItem", "text": "cape", "slot": "Back"}  # occupies a slot (review fix 2)
+    # Section 56 step 2: a multi-line pose with a per-block Forge Couple setting (On, First Line).
+    _BLOCKS["duo"] = {"category": "PPose", "text": "2girls\n~saber\n~rin",
+                      "couple": {"enable": True, "direction": "horizontal", "background": "first",
+                                 "background_weight": 0.5}}
 with open(storage.DATA_FILE, "w", encoding="utf-8") as _f:
     json.dump({"version": 1, "blocks": _BLOCKS}, _f)
 

@@ -142,6 +142,13 @@
             ? `Exact first image (seed ${res.seed}, from Block seed field):`
             : `Random example (seed ${res.seed}):`;
         box.append(label);
+        // Section 56: what the per-block Forge Couple switch decided (only when it changes Couple).
+        if (res.couple_switch) {
+            const switchLine = document.createElement("div");
+            switchLine.className = "pb-preview-subs pb-preview-couple-switch";
+            switchLine.textContent = res.couple_switch;
+            box.append(switchLine);
+        }
         if (Array.isArray(res.regions) && res.regions.length) {
             // Section 53: one line per Forge Couple region instead of the single text.
             for (const r of res.regions) {
@@ -315,6 +322,11 @@
             const tile = checkboxByLabel(root, "Enable Tile Mode");
             const result = { enable: enable.checked, compatibility: compat ? compat.checked : true, mode,
                              separator: sep.value, direction, background, use_tile: tile ? tile.checked : false };
+            // Section 56: "Global Effect Weight" slider (Gradio's number box in the ".fc_bsc" group); sent only
+            // when readable (the server's default is Couple's 0.5).
+            const weightBox = (root.querySelector(".fc_bsc") || root).querySelector("input[type=number]");
+            const weight = weightBox ? parseFloat(weightBox.value) : NaN;
+            if (Number.isFinite(weight)) result.background_weight = weight;
             const cmp = gradioApp().querySelector(`#forge_couple_cmp_${tab === "img2img" ? "i2i" : "t2i"}`);
             const syntax = cmp ? checkedRadio(cmp, ["off", "{ }", "< >"]) : null;
             if (syntax) result.common_parser = syntax;
