@@ -82,7 +82,7 @@ def body(blocks=BLOCKS):
 def test_response_shape():
     r = body()
     assert set(r) == {"block_symbol", "category_symbol", "name_pattern", "sub_separator", "slot_draw_separator",
-                      "blocks"}
+                      "blocks", "couple_categories"}  # couple_categories: section 56 step 3
     assert (r["block_symbol"], r["category_symbol"], r["name_pattern"], r["sub_separator"],
             r["slot_draw_separator"]) == (parser.BLOCK_SYMBOL, parser.CATEGORY_SYMBOL, parser.NAME_PATTERN,
                                           parser.SUB_SEPARATOR, parser.SLOT_DRAW_SEPARATOR)

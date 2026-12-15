@@ -14,16 +14,19 @@ management tab always uses it; the 4-group layout is kept as the default for old
 the chance come only from the visible fields, never from meta.
 """
 
-from . import adetailer, bans, lora, parser, subs, suggest, weights
+from . import adetailer, bans, couple_switch, lora, parser, subs, suggest, weights
 
 ROW_COUNT = subs.MAX_SUBS
 
 # ADetailer texts of the form, tab 1st..4th (section 31a).
 ADETAILER_FIELDS = tuple(f"adetailer_{k + 1}" for k in range(adetailer.TABS))
+# Section 56 step 3: the "Forge Couple" panel of the form (couple_switch.to_form / from_form order: Mode, Tile
+# Direction, Global Effect, Global Effect Weight).
+COUPLE_FIELDS = ("couple_mode", "couple_direction", "couple_background", "couple_weight")
 # Block-level form fields of the management tab, in the order form_values() returns them
 # (design notes section 11). The sub-block row values follow them. "bans" (section 38) is the Bans box text.
 FORM_FIELDS = (("name", "category", "block_slot", "weight", "active", "chance", "text", "lora") + ADETAILER_FIELDS
-               + ("bans",))
+               + ("bans",) + COUPLE_FIELDS)
 
 
 def empty_row():
@@ -111,17 +114,20 @@ def row_mode(value):
 
 def blank_form(count=ROW_COUNT):
     """Form state of the "New" button (section 11): empty name / category / text / LoRA / ADetailer
-    texts / bans, weight 1, active, no block slot, no chance line, `count` empty sub-block rows."""
+    texts / bans, weight 1, active, no block slot, no chance line, Forge Couple "Leave" (section 56), `count`
+    empty sub-block rows."""
     return {"name": "", "category": None, "block_slot": None, "weight": weights.DEFAULT_WEIGHT,
             "active": True, "chance": "", "text": "", "lora": "",
             **{f: "" for f in ADETAILER_FIELDS}, "bans": "",
+            **dict(zip(COUPLE_FIELDS, couple_switch.to_form(None))),
             "rows": [empty_row() for _ in range(count)]}
 
 
 def block_form(blocks, name, count=ROW_COUNT):
     """Form state for block `name` as stored in `blocks` (opening it in the tab).
     A missing name / non-dict block gives blank_form(). LoRA is the normalised text ("" for none), the
-    ADetailer texts the normalised four texts (section 31a), bans the normalised list as box text (section 38)."""
+    ADetailer texts the normalised four texts (section 31a), bans the normalised list as box text (section 38),
+    the Forge Couple panel couple_switch.to_form of the stored setting (section 56; Leave when unreadable)."""
     block = blocks.get(name) if isinstance(blocks, dict) and isinstance(name, str) else None
     if not isinstance(block, dict) or not block:
         return blank_form(count)
@@ -132,6 +138,7 @@ def block_form(blocks, name, count=ROW_COUNT):
             "lora": lora.block_lora(block) or "",
             **dict(zip(ADETAILER_FIELDS, adetailer.block_adetailer(block))),
             "bans": bans.to_text(bans.block_bans(block)),
+            **dict(zip(COUPLE_FIELDS, couple_switch.to_form(block.get(couple_switch.FIELD)))),
             "rows": rows_from_block(block, count)}
 
 

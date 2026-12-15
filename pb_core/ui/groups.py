@@ -26,8 +26,11 @@ assert len(SUB_COMPONENTS) == len(subrows.rows_to_values(subrows.rows_from_block
 SLOT_DROPDOWNS = ["block_slot"] + SUB_SLOTS
 # ADetailer texts, tab 1st..4th (section 31a): layout keys ad_text_1 .. ad_text_4.
 AD_TEXTS = [f"ad_text_{k + 1}" for k in range(len(subrows.ADETAILER_FIELDS))]
+# Section 56 step 3: the Forge Couple panel (layout keys = subrows.COUPLE_FIELDS: couple_mode, couple_direction,
+# couple_background, couple_weight). Always loaded and saved, also while the JS hides the panel.
+COUPLE_INPUTS = list(subrows.COUPLE_FIELDS)
 FORM_COMPONENTS = (["name", "category", "block_slot", "weight", "active", "chance", "text", "lora_box"] + AD_TEXTS
-                   + ["bans"])
+                   + ["bans"] + COUPLE_INPUTS)
 assert len(FORM_COMPONENTS) == len(subrows.FORM_FIELDS)
 
 # The form values every "modified" check and every save reads (guard / formsave layout): the

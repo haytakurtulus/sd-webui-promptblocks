@@ -39,8 +39,29 @@ def _api_couple(block):
     return {} if value is None else {couple_switch.FIELD: value}
 
 
+# Section 56 step 3: the "Categories with Forge Couple settings" setting, as a callable returning the category names
+# (set by scripts/promptblocks.py through set_couple_categories_source; read on every request, so a changed
+# setting needs no restart). None / any error -> [] (no Forge Couple panel for any category).
+_couple_categories_source = None
+
+
+def set_couple_categories_source(source):
+    global _couple_categories_source
+    _couple_categories_source = source
+
+
+def couple_categories():
+    """The category names whose blocks show the tab's Forge Couple panel (list of str; [] on any error)."""
+    try:
+        value = _couple_categories_source() if callable(_couple_categories_source) else []
+    except Exception:
+        return []
+    return [c for c in value if isinstance(c, str)] if isinstance(value, (list, tuple)) else []
+
+
 def blocks_response(blocks, thumb_mtime=storage.thumb_mtime):
-    """Whole body of GET /promptblocks/blocks."""
+    """Whole body of GET /promptblocks/blocks. `couple_categories` (section 56): the setting's category names,
+    read by promptblocks_30_tab.js for the visibility of the form's Forge Couple panel."""
     return {
         "block_symbol": parser.BLOCK_SYMBOL,
         "category_symbol": parser.CATEGORY_SYMBOL,
@@ -48,6 +69,7 @@ def blocks_response(blocks, thumb_mtime=storage.thumb_mtime):
         "sub_separator": parser.SUB_SEPARATOR,
         "slot_draw_separator": parser.SLOT_DRAW_SEPARATOR,
         "blocks": api_blocks(blocks, thumb_mtime),
+        "couple_categories": couple_categories(),
     }
 
 

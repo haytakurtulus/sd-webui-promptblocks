@@ -8,7 +8,8 @@ form belongs to (section 50: the loaded block is the target of Delete / Rename /
 
 `values` everywhere is the flat list in the management tab's component order, i.e. the layout of
 subrows.form_values(form, with_chance=True): FORM_FIELDS (name, category, block_slot, weight, active,
-chance line, text, lora, the four ADetailer texts, bans), then the sub-block row values (names, texts, modes, slots, meta, chances).
+chance line, text, lora, the four ADetailer texts, bans, the four Forge Couple panel fields of section 56), then the
+sub-block row values (names, texts, modes, slots, meta, chances).
 The chance LINE (a computed hint), the row meta (identity) and the thumbnail are not compared;
 thumbnail changes are passed separately as a "touched" flag.
 """
@@ -18,7 +19,7 @@ import html
 import json
 import math
 
-from . import adetailer, bans, storage, subrows, subs
+from . import adetailer, bans, couple_switch, storage, subrows, subs
 
 
 def data_key(blocks):
@@ -104,6 +105,7 @@ def form_snapshot(values, count=subrows.ROW_COUNT):
         "lora": _text(form["lora"]),
         "adetailer": adetailer.clean_texts([form[f] for f in subrows.ADETAILER_FIELDS]),
         "bans": bans.snapshot_value(form["bans"]),
+        "couple": couple_switch.snapshot_value(*(form[f] for f in subrows.COUPLE_FIELDS)),
         "rows": kept,
     }
 

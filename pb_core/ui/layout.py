@@ -6,7 +6,7 @@ groups.py; no event listener is attached here (see wiring.py).
 """
 import gradio as gr
 
-from .. import adetailer, browser, guard, lora_draft, lora_inbox, storage, subrows, subs
+from .. import adetailer, browser, couple, couple_switch, guard, lora_draft, lora_inbox, storage, subrows, subs
 from . import refresh as ui_refresh
 from .common import MODE_CHOICES, N_SUBS, browser_gallery, category_names, rows_to_values
 from .groups import AD_TEXTS
@@ -199,6 +199,42 @@ def _form_column(c, blocks, status=""):
                                           "together with this block, comma separated.",
                                      elem_id="pb_bans"))
             c.add("bans_hint", gr.Markdown("", elem_classes=["pb-hintline"], elem_id="pb_bans_hint"))
+
+        _couple_panel(c)
+
+
+# Section 56 step 3: the info line of the Forge Couple panel.
+COUPLE_INFO = ("**On**: picking this block switches Forge Couple on for that Generate (Basic mode, with the "
+               "settings below). **Off**: switches it off. **Leave**: the Forge Couple panel decides. "
+               "Ignored when the prompt itself has Couple lines.")
+
+
+def _couple_panel(c):
+    # Section 56 step 3 (owner decisions D2 / D5 / E3): the block's Forge Couple switch. promptblocks_30_tab.js
+    # shows the accordion (class pb-couple-shown) only while the form's Category is listed in Settings ->
+    # PromptBlocks "Categories with Forge Couple settings", the loaded block already has a setting, or Mode is not
+    # Leave; otherwise style.css hides it (display: none). It is never hidden through Gradio (visible): the fields are
+    # loaded with the block's stored setting on every form load and saved back on every save either way, so a
+    # hidden panel keeps the stored value. The JS also dims the On fields (class pb-couple-not-on) while Mode is
+    # not On (opacity only; values are kept). No listeners: everything is read at Save / auto-save.
+    mode, direction, background, weight = couple_switch.to_form(None)
+    with gr.Accordion("Forge Couple", open=False, elem_id="pb_couple_acc"):
+        c.add("couple_mode", gr.Radio(label="Forge Couple when this block is used", choices=list(couple_switch.MODES),
+                                      value=mode, elem_id="pb_couple_mode"))
+        with gr.Row(elem_id="pb_couple_on_fields"):
+            c.add("couple_direction", gr.Radio(label="Tile Direction", choices=list(couple_switch.DIRECTION_CHOICES),
+                                               value=direction, elem_id="pb_couple_direction"))
+            c.add("couple_background", gr.Radio(label="Global Effect",
+                                                choices=list(couple_switch.BACKGROUND_CHOICES),
+                                                value=background, elem_id="pb_couple_background"))
+            # A Number, not a Slider: a range input snaps a hand-edited value (e.g. 0.35) to its step, which would
+            # change the stored setting silently. No minimum / maximum either (Gradio would reject an out-of-range
+            # value on every event with its own error); Save validates the range (couple_switch.from_form).
+            c.add("couple_weight", gr.Number(label="Global Effect Weight", value=weight, step=couple.WEIGHT_STEP,
+                                             info=f"{couple.WEIGHT_MIN} to {couple.WEIGHT_MAX}, Couple's default "
+                                                  f"{couple.WEIGHT_DEFAULT}",
+                                             elem_id="pb_couple_weight"))
+        gr.Markdown(COUPLE_INFO, elem_classes=["pb-hintline"], elem_id="pb_couple_info")
 
 
 def _adetailer_tabs(c):

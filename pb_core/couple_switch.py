@@ -1,7 +1,9 @@
 """Per-block Forge Couple switch (design notes section 56 / 56.1, step 1: data field + pure decision logic).
 
 Pure Python, no WebUI / gradio imports. Step 2: wired into generate.process (two passes, p.script_args
-rewrite / restore, "PromptBlocks couple" infotext) and preview.preview_response; the tab panel is step 3.
+rewrite / restore, "PromptBlocks couple" infotext) and preview.preview_response. Step 3: the tab's "Forge
+Couple" panel (to_form / from_form / snapshot_value via subrows.COUPLE_FIELDS; panel_shown / parse_categories for
+the Settings list "Categories with Forge Couple settings").
 
 Block field "couple" (optional, omitted from JSON at its default "Leave"):
     {"enable": false}                                                     Off
@@ -154,6 +156,48 @@ def from_form(mode, direction, background, weight):
         return None, f"Forge Couple: Global Effect Weight must be a number from {WEIGHT_MIN} to {WEIGHT_MAX}"
     return {"enable": True, "direction": couple.DIRECTIONS[direction],
             "background": couple.BACKGROUNDS[background], "background_weight": _round_weight(w)}, None
+
+
+def snapshot_value(mode, direction, background, weight):
+    """Comparable value of the form's Forge Couple panel for the "modified" check (guard.form_snapshot): the
+    from_form value (None = Leave; hidden On fields of Leave / Off do not count), or a tuple of the raw
+    values when they are not valid (such a form is modified; Save reports the error)."""
+    value, err = from_form(mode, direction, background, weight)
+    if err:
+        return ("invalid", mode, direction, background, weight)
+    return value
+
+
+# ---- panel visibility (section 56 D5 / E3) ----
+
+def parse_categories(text):
+    """The "Categories with Forge Couple settings" setting (comma-separated category names) -> list of
+    names in written order, stripped, without empty entries and duplicates; a leading category symbol
+    ("%PPose") is dropped. Not text -> []. Names are case-sensitive, like categories everywhere."""
+    if not isinstance(text, str):
+        return []
+    found = []
+    for part in text.split(","):
+        name = part.strip()
+        if name.startswith("%"):
+            name = name[1:].strip()
+        if name and name not in found:
+            found.append(name)
+    return found
+
+
+def panel_shown(category, categories, stored=None, mode=None):
+    """Whether the tab shows the "Forge Couple" panel (owner decision E3; promptblocks_30_tab.js applies the
+    same rule in the browser): the form's Category is one of `categories` (parse_categories), OR the loaded
+    block has a stored setting (`stored`: its raw / normalised "couple" value), OR the form's Mode is not
+    Leave (a value the user set is never hidden). The panel is only hidden, never emptied: its fields are
+    always loaded and saved."""
+    cat = category.strip() if isinstance(category, str) else ""
+    if cat and cat in (categories or ()):
+        return True
+    if normalize_couple(stored) is not None:
+        return True
+    return mode in (MODE_ON, MODE_OFF)
 
 
 def label(value):

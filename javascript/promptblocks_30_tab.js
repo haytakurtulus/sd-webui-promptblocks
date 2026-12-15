@@ -2,8 +2,8 @@
 // highlight (design notes section 29), sub-block row classes by mode (section 37 C), dimmed inactive tiles and
 // tile hover summaries (section 40; the summaries use PB.core's block data when it is there, nothing else
 // needs the other files), Civitai buttons under the LoRA field (section 48), the "Creates N Forge Couple region
-// lines" warning (section 54.7), the "Draft from LoRA" banner
-// (section 47), the LoRA draft inbox's tab-button count, tab-open scan and tile tooltips (section 47 step 3);
+// lines" warning (section 54.7), the Forge Couple panel's visibility / dimming (section 56), the "Draft from LoRA"
+// banner (section 47), the LoRA draft inbox's tab-button count, tab-open scan and tile tooltips (section 47 step 3);
 // promptblocks_90_boot.js registers the shortcut and calls setupManagementTab().
 (() => {
     const PB = window.PromptBlocks = window.PromptBlocks || {};
@@ -614,6 +614,75 @@
         refresh(true);
     }
 
+    // ---------- Management tab: "Forge Couple" panel visibility + dimming (design notes section 56 step 3) ----------
+    // Cosmetic only, no Gradio events: the panel's fields are always in the form (loaded with the block's stored
+    // setting, saved with it), hiding only sets CSS classes. #pb_couple_acc gets pb-couple-shown (style.css hides
+    // the accordion without it) when the same rule as pb_core.couple_switch.panel_shown holds: the form's CURRENT
+    // Category is one of /promptblocks/blocks "couple_categories" (the Settings list, read per request), OR the
+    // loaded block (data-pb-loaded of the Editing line) has a stored "couple" setting in the block data, OR the
+    // Mode radio is not Leave. pb-couple-not-on dims the On-only fields while Mode is not On. Re-evaluated on
+    // typing / clicks in the form, form signals, Editing line changes, new block data, and a slow poll.
+    const COUPLE_MODE_LEAVE = "Leave";
+    const COUPLE_MODE_ON = "On";
+
+    function coupleMode() {
+        const checked = gradioApp().querySelector('#pb_couple_mode input[type="radio"]:checked');
+        return checked ? checked.value : COUPLE_MODE_LEAVE;
+    }
+
+    function couplePanelShown(category, mode, loaded) {
+        const core = PB.core;
+        const data = core && core.pb.data ? core.pb.data : null;
+        const cats = data && Array.isArray(data.couple_categories) ? data.couple_categories : [];
+        const cat = (category || "").trim();
+        if (cat && cats.includes(cat)) return true;
+        const b = loaded && data && data.blocks ? data.blocks[loaded] : null;
+        if (b && typeof b === "object" && b.couple && typeof b.couple === "object") return true;
+        return mode !== COUPLE_MODE_LEAVE;
+    }
+
+    function syncCouplePanel() {
+        const acc = gradioApp().querySelector("#pb_couple_acc");
+        if (!acc) return;
+        const editing = gradioApp().querySelector("#pb_editing");
+        const mode = coupleMode();
+        const shown = couplePanelShown(fieldValue(gradioApp().querySelector("#pb_category")), mode,
+                                       editing ? loadedName(editing) : "");
+        if (acc.classList.contains("pb-couple-shown") !== shown) acc.classList.toggle("pb-couple-shown", shown);
+        const notOn = mode !== COUPLE_MODE_ON;
+        if (acc.classList.contains("pb-couple-not-on") !== notOn) acc.classList.toggle("pb-couple-not-on", notOn);
+    }
+
+    function setupCouplePanel() {
+        const left = gradioApp().querySelector("#pb_left");
+        const acc = gradioApp().querySelector("#pb_couple_acc");
+        if (!left || !acc) {
+            console.warn("[PromptBlocks] form / Forge Couple panel not found; the panel stays hidden");
+            return;
+        }
+        let timer = null;
+        const schedule = () => {
+            clearTimeout(timer);
+            timer = setTimeout(syncCouplePanel, 60);
+        };
+        for (const type of ["input", "change", "focusout", "click"]) left.addEventListener(type, schedule, true);
+        left.addEventListener("mousedown", e => {
+            if (e.target instanceof Element && e.target.closest("ul.options li")) schedule();
+        }, true);
+        for (const id of ["pb_form_epoch", "pb_status", "pb_editing"]) {
+            const el = gradioApp().querySelector(`#${id}`);
+            if (el) new MutationObserver(schedule).observe(el, {
+                childList: true, subtree: true, characterData: true, attributes: true,
+            });
+        }
+        if (PB.core && typeof PB.core.onData === "function") PB.core.onData(schedule);
+        // Safety net for programmatic changes (a loaded Category / Mode sets values without DOM events).
+        setInterval(() => {
+            if (left.offsetParent !== null) syncCouplePanel();
+        }, 500);
+        syncCouplePanel();
+    }
+
     // ---------- Management tab: "Draft from LoRA" banner (design notes section 47) ----------
     // "Put into form" writes a new .pb-draft-banner element (a new data-pb-draft serial each time) into
     // #pb_draft_banner together with a "dirty" form signal. The banner must stay until the form is saved or
@@ -803,6 +872,7 @@
         setupLoadedHighlight();
         setupLoraLinks();
         setupCoupleLines();
+        setupCouplePanel();
         setupDraftBanner();
         setupLoraInbox();
     }

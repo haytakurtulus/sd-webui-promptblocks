@@ -69,6 +69,10 @@ hand-edited wildcard `.txt` files.
   If you use new lines in block texts only for layout, set *Region marker in blocks* (e.g. `COUPLE`): then
   only that word starts a region line inside block texts, new lines there are plain layout, and the word
   never reaches the model.
+  - **Per-block Couple switch**: a block can switch Forge Couple *On* (Basic mode, with its own Tile
+    Direction / Global Effect / weight) or *Off* for the Generate that uses it, e.g. a two-character pose. The
+    block form shows this panel for the categories listed in *Categories with Forge Couple settings*
+    (*Settings → PromptBlocks*); a prompt with its own Couple lines is left alone.
 - **ADetailer per region / per face**: with Couple Horizontal and a face / person ADetailer model, each
   region's block ADetailer texts go to their own `[SEP]` part (part *k* = *k*-th face from the left); an
   empty ADetailer prompt becomes one automatic prompt per face (background line + that region's line,

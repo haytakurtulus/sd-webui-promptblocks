@@ -12,8 +12,8 @@ EXT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if EXT_ROOT not in sys.path:
     sys.path.insert(0, EXT_ROOT)
 
-from pb_core import (adetailer, api, couple, couple_hint, create, generate, lora_draft, lora_inbox, lora_info,
-                     parser, picks, preview, state, storage, ui)
+from pb_core import (adetailer, api, couple, couple_hint, couple_switch, create, generate, lora_draft, lora_inbox,
+                     lora_info, parser, picks, preview, state, storage, ui)
 
 DEBUG_OPTION = "promptblocks_debug"
 # Section 52 step B: integrations, switchable in Settings -> PromptBlocks.
@@ -21,6 +21,8 @@ COUPLE_OPTION = "promptblocks_couple"
 ADETAILER_OPTION = "promptblocks_adetailer"
 # Design notes 54.7 / 54.10 (R3): optional word that marks a Forge Couple region break inside block texts.
 REGION_MARKER_OPTION = "promptblocks_region_marker"
+# Design notes 56 (D5 / E3): categories whose blocks show the tab's "Forge Couple" panel (comma list).
+COUPLE_CATEGORIES_OPTION = "promptblocks_couple_categories"
 SEED_INFOTEXT_KEY = generate.SEED_INFOTEXT_KEY
 TABS = ("txt2img", "img2img")
 
@@ -46,6 +48,11 @@ def region_marker():
     # Text setting; blank / missing / not text -> None (block new lines are Couple breaks, 54.10).
     value = getattr(shared.opts, REGION_MARKER_OPTION, "")
     return value.strip() or None if isinstance(value, str) else None
+
+
+def couple_categories():
+    # Text setting -> category names (couple_switch.parse_categories); read on every GET /promptblocks/blocks.
+    return couple_switch.parse_categories(getattr(shared.opts, COUPLE_CATEGORIES_OPTION, ""))
 
 
 def couple_lines_active():
@@ -236,6 +243,8 @@ ui.set_lora_source(lora_roots, lora_aliases)
 # Health check (design notes 54.10 item 2): couple_lines notes only with Forge Couple installed and the
 # integration setting on, with the current "Region marker in blocks" setting (all read when the check runs).
 ui.set_couple_source(couple_lines_active, region_marker)
+# Section 56 step 3: the Forge Couple panel's category list for the tab JS (in GET /promptblocks/blocks).
+api.set_couple_categories_source(couple_categories)
 
 
 def on_app_started(demo, app):
@@ -323,6 +332,12 @@ def on_ui_settings():
         shared.OptionInfo("", "Region marker in blocks (Forge Couple: this word in a block text starts a new"
                               " region line, and new lines in block texts are only layout; blank = every new"
                               " line in a block text starts a region line)", section=section),
+    )
+    shared.opts.add_option(
+        COUPLE_CATEGORIES_OPTION,
+        shared.OptionInfo("", "Categories with Forge Couple settings (comma-separated, e.g. PPoseCouple: blocks of"
+                              " these categories show the Forge Couple panel in the PromptBlocks tab; blank = only"
+                              " blocks that already have a setting)", section=section),
     )
 
 

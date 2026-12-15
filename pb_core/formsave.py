@@ -9,11 +9,11 @@ warning to the status in an auto-save (confirm=False).
 
 `values` is the flat list in the tab's component order (subrows.form_values(form, with_chance=True)):
 FORM_FIELDS (name, category, block_slot, weight, active, chance line, text, lora, the four ADetailer
-texts, bans), then the sub-block row
+texts, bans, the four Forge Couple panel fields), then the sub-block row
 values (names, texts, modes, slots, meta, chances).
 """
 
-from . import adetailer, bans, expansion, lora, parser, subrows, subs, suggest, weights
+from . import adetailer, bans, couple_switch, expansion, lora, parser, subrows, subs, suggest, weights
 
 
 def with_weight(block, w):
@@ -108,6 +108,11 @@ def plan_form_save(blocks, values, loaded, pending=None, confirm=True, count=sub
     ban_list, berr = bans.parse_text(form["bans"])
     if berr:
         return fail(f"Not saved: {berr}")
+    # Section 56: the Forge Couple panel. It is always loaded with the block's stored setting, also while it is
+    # hidden (its category is not listed in Settings), so saving writes back exactly what was loaded.
+    couple_value, couple_err = couple_switch.from_form(*(form[f] for f in subrows.COUPLE_FIELDS))
+    if couple_err:
+        return fail(f"Not saved: {couple_err}")
     old = stored(blocks, n)
     exists = n in blocks
     # Rows were loaded from `loaded`; only when saving that same block are renamed rows sub-block
@@ -121,9 +126,10 @@ def plan_form_save(blocks, values, loaded, pending=None, confirm=True, count=sub
     is_new_slot = bs is not None and bs not in suggest.slot_counts(blocks)
     slot_hint = suggest.slot_hint(bs, blocks)
     candidate = dict(blocks)
-    candidate[n] = bans.set_block_bans(adetailer.set_block_adetailer(lora.set_block_lora(subs.set_block_slot(
-        subs.set_subs(with_active(with_weight({**old, "category": c, "text": t}, w), form["active"]), plan["subs"]),
-        bs), form["lora"]), [form[f] for f in subrows.ADETAILER_FIELDS]), ban_list)
+    candidate[n] = couple_switch.set_block_couple(bans.set_block_bans(adetailer.set_block_adetailer(
+        lora.set_block_lora(subs.set_block_slot(
+            subs.set_subs(with_active(with_weight({**old, "category": c, "text": t}, w), form["active"]), plan["subs"]),
+            bs), form["lora"]), [form[f] for f in subrows.ADETAILER_FIELDS]), ban_list), couple_value)
     candidate, updated = subrows.rename_sub_refs_many(candidate, n, plan["renames"])
     err = cycle_error(candidate, n)
     if err:

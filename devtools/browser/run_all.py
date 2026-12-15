@@ -36,6 +36,7 @@ SCENARIOS = [
     ("scenario_couple_preview", "preview: Forge Couple regions + ADetailer face lines from the page (53)"),
     ("scenario_tac_coexist", "Booru Tag Autocomplete coexistence (fake TAC), class prompt on tab boxes (55)"),
     ("scenario_couple_lines", "tab warning: Creates N Forge Couple region lines (54.7 / 54.10)"),
+    ("scenario_couple_panel", "block form Forge Couple panel: visibility, dimming, load / save (56 step 3)"),
 ]
 
 

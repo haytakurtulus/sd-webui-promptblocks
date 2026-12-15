@@ -859,6 +859,20 @@ textarea.pb-popup-open ~ .autocompleteParent {
     margin: 2px 0;
 }
 
+/* Section 56 step 3: the form's "Forge Couple" panel. Hidden (display: none, never Gradio visible=False: its
+   fields are still loaded and saved) until promptblocks_30_tab.js adds pb-couple-shown (Category listed in
+   Settings, a stored setting, or Mode not Leave). While Mode is not On the On-only fields are dimmed (opacity
+   only: still clickable, values kept), like the sub-block rows of section 37 C. */
+#pb_couple_acc:not(.pb-couple-shown) {
+    display: none !important;
+}
+#pb_couple_acc.pb-couple-not-on #pb_couple_on_fields {
+    opacity: 0.4;
+}
+#pb_couple_acc.pb-couple-not-on #pb_couple_on_fields:focus-within {
+    opacity: 1;
+}
+
 /* Section 47: "Create from LoRA". The draft banner over the form: shown only while a banner element that the
    JS has not marked done is inside (empty = takes no room). */
 #pb_draft_banner:not(:has(.pb-draft-banner:not(.pb-draft-done))) {

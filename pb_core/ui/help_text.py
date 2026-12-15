@@ -50,6 +50,14 @@ banned block is left out of `%Category` picks (another block of the category is 
 by its own bans. The preview lists what a ban changed (⛔ lines). A banned block adds no LoRA and no
 ADetailer text.
 
+**Forge Couple** (in the form; only for the categories listed in *Settings → PromptBlocks* → *Categories with
+Forge Couple settings*, or a block that already has a setting; needs *Forge Couple integration* on): **On** = when
+this block is used, Forge Couple is switched on for that Generate (Basic mode, with this Tile Direction, Global
+Effect and Global Effect Weight); **Off** = switched off; **Leave** = the Forge Couple panel decides. One decision
+per Generate, made from its first image, so keep Couple poses in their own category (e.g. `PPose` / `PPoseCouple`)
+instead of mixing them with single-subject poses. Ignored when the prompt itself already has Couple lines (you
+set Couple by hand then).
+
 **Saving**: Save (top, or the floating button at the bottom right) or **Ctrl+S** / **Ctrl+Enter** inside
 this tab. Opening another block (click its tile) or pressing *New* first saves a modified form; a form
 that cannot be saved (e.g. empty Text) stays open with the error. *Reload* discards the changes and shows

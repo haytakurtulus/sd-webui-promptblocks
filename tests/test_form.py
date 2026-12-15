@@ -34,7 +34,9 @@ def test_form_values_of_blank_form_layout():
     values = subrows.form_values(subrows.blank_form())
     nf = len(subrows.FORM_FIELDS)
     assert len(values) == nf + 4 * N + 1
-    assert values[:nf] == ["", None, None, 1, True, "", "", ""] + [""] * 4 + [""]  # + ADetailer texts (31a), bans (38)
+    # + ADetailer texts (31a), bans (38), Forge Couple panel (56: Leave with Couple's defaults in the On fields)
+    assert values[:nf] == (["", None, None, 1, True, "", "", ""] + [""] * 4 + [""]
+                           + ["Leave", "Horizontal", "None", 0.5])
     rows = values[nf:]
     assert rows[:N] == [""] * N                      # names
     assert rows[N:2 * N] == [""] * N                 # texts

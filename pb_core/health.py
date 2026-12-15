@@ -10,7 +10,7 @@ A finding is {"kind": str, "block": str | None, "sub": str | None, "detail": str
 import json
 import os
 
-from . import adetailer, bans, engine, expansion, lora, parser, storage, subrows, subs, weights
+from . import adetailer, bans, couple_switch, engine, expansion, lora, parser, storage, subrows, subs, weights
 from .text import plural, plural_s
 
 # Kinds in report order, with the human title used by format_report().
@@ -286,6 +286,11 @@ def _ignored_findings(name, block):
         add(None, detail)
     for detail in bans.ignored_details(block, _show):
         add(None, detail)
+    # Section 56: an unreadable "couple" value counts as Leave (the tab's Forge Couple panel shows Leave, so
+    # the next Save of the block in the tab drops it).
+    if couple_switch.broken(block):
+        add(None, f"couple {_show(block[couple_switch.FIELD])} is not a readable Forge Couple setting; it counts "
+                  f"as Leave (Couple is not switched by this block). Saving the block in the tab removes it")
 
     raw = block.get("subs")
     if raw is None:

@@ -22,6 +22,8 @@ Opt-in environment variables (investigation / reproduction aids):
                         warning (design notes 54.7, scenario_couple_lines)
   PB_REGION_MARKER=<w>  the "Region marker in blocks" setting the couple_lines route uses (default: unset)
   PB_COUPLE_INTEGRATION=0  the "Forge Couple integration" setting off for the couple_lines route (default: on)
+  PB_COUPLE_CATEGORIES=<list>  the "Categories with Forge Couple settings" setting (comma list) in GET
+                        /promptblocks/blocks (section 56 step 3, scenario_couple_panel; default: empty)
 """
 import json
 import os
@@ -350,6 +352,12 @@ if __name__ == "__main__":
         _spec = importlib.util.spec_from_file_location("pb_core.api", str(devenv.EXT_ROOT / "pb_core" / "api.py"))
         api = importlib.util.module_from_spec(_spec)
         _spec.loader.exec_module(api)
+
+    if hasattr(api, "set_couple_categories_source"):
+        # Section 56 step 3: the "Categories with Forge Couple settings" setting from PB_COUPLE_CATEGORIES (read per
+        # request, as scripts/promptblocks.py reads shared.opts).
+        from pb_core import couple_switch as _cs
+        api.set_couple_categories_source(lambda: _cs.parse_categories(os.environ.get("PB_COUPLE_CATEGORIES", "")))
 
     @demo.app.get("/promptblocks/blocks")
     def get_blocks():
