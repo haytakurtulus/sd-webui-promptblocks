@@ -35,7 +35,9 @@ hand-edited wildcard `.txt` files.
 - **Prompt syntax**
   - `~name` – insert a block.
   - `%Category` – insert one random active block of a category (weighted).
-  - `%Category?30` – the same, but only with a 30% chance (otherwise nothing is inserted).
+  - `%Category?30` – the same, but only with a 30% chance (otherwise nothing is inserted). The chance is a
+    whole number 0–100: `?0` never inserts, `?100` always does unless the picked block's slot is already
+    taken. A malformed number (`?05`, `?150`, `?30.5`) is left in the prompt as written and the preview warns.
   - `~name.sub` – insert only one sub-block; `~name*slot` – one random sub-block from a slot.
   - Blocks can reference other blocks (nesting depth limit 5).
 - **Sub-blocks** (up to 6 per block) with modes *Include* / *Exclude* / *Random* (with a % chance) and
@@ -43,14 +45,36 @@ hand-edited wildcard `.txt` files.
 - **Autocomplete popup** in the txt2img / img2img prompt and negative prompt boxes (and in the tab's Text,
   sub-block and Bans boxes): opens on `~` / `%`, shows thumbnails and the highlighted block's content,
   keyboard and mouse.
-- **Preview** of one example expansion, with warnings for unknown names, all-inactive categories and bans.
-- **Reproducible randomness**: a separate *Block seed* (🎲 for a new random one); the template, each image's
-  own seed and its picks are written to the image infotext, and *Pin last picks* turns the random picks of the
-  last image into fixed `~name` calls.
-- **Bans**: a block can forbid other blocks or whole categories in the same prompt
-  (banned picks are redrawn).
+- **Preview** of one example expansion, with warnings for unknown names, all-inactive categories, bans and
+  malformed `?NN` chances. With Forge Couple regions it shows the *Background* and *Region 1…n* lines and the
+  occupied slots per region.
+- **Reproducible randomness**: a separate *Block seed* (🎲 for a new random one). Every random decision is
+  keyed by the Block seed and its place in the prompt, so editing one part of the prompt mostly leaves the
+  picks of the other parts alone. The positive prompt, the negative prompt and each ADetailer text draw
+  independently; the hires pass uses the same picks as the main pass. The template, each image's own seed,
+  its picks and `PromptBlocks rng: 2` (the randomness engine version) are written to the image infotext, and
+  *Pin last picks* turns the random picks of the last image into fixed `~name` calls (with the same Block
+  seed, nested random choices stay the same too). Images made with an older version do not get their random
+  picks back from their Block seed (their expanded prompt is still in the infotext).
+- **Bans**: a block can forbid other blocks or whole categories in the same prompt. A banned `%Category`
+  pick is redrawn from the rest of the category, a banned `~name` call is left out; when blocks ban each
+  other, the one written first wins, and a block used inside another block never removes the block it
+  comes from.
 - **LoRA per block**, added once per prompt; optional **ADetailer** text per block and tab, and
   *Keep main LoRAs in ADetailer* to avoid a second LoRA merge.
+- **Forge Couple regions** (Basic mode; turn on *Forge Couple integration* in *Settings → PromptBlocks*):
+  every Couple line of the prompt gets its own picks, slots and bans, and the background line's apply to
+  every region. Region lines can also come from blocks: a block whose text has several lines (e.g. a pose
+  with one line per character) creates those regions itself, so `%PPose` can carry the whole composition.
+  If you use new lines in block texts only for layout, set *Region marker in blocks* (e.g. `COUPLE`): then
+  only that word starts a region line inside block texts, new lines there are plain layout, and the word
+  never reaches the model.
+- **ADetailer per region / per face**: with Couple Horizontal and a face / person ADetailer model, each
+  region's block ADetailer texts go to their own `[SEP]` part (part *k* = *k*-th face from the left); an
+  empty ADetailer prompt becomes one automatic prompt per face (background line + that region's line,
+  without `1girl`-style subject counts). Console warnings point out settings that break the face order.
+- **Works with Booru Tag Autocomplete**: its tag list is hidden while the PromptBlocks popup is open, and
+  the tab's Text and sub-block boxes get its tag completion.
 - **Create blocks from LoRAs**: pick a LoRA file and the extension drafts a block from what it finds locally
   (Civitai Helper `.civitai.info`, Forge's LoRA metadata `.json`, the training tags in the file header, the
   preview image): name, category, trigger words, LoRA tag and thumbnail. Nothing is saved until
@@ -67,7 +91,9 @@ hand-edited wildcard `.txt` files.
 
 - Stable Diffusion WebUI **Forge** (tested on `f2.0.1v1.10.1-previous-669-gdfdcbab6`, Gradio 4.40, Python 3.10).
 - Not supported: AUTOMATIC1111 (Gradio 3), ComfyUI.
-- Optional: [ADetailer](https://github.com/Bing-su/adetailer) for the ADetailer features.
+- Optional: [ADetailer](https://github.com/Bing-su/adetailer) for the ADetailer features,
+  [Forge Couple](https://github.com/Haoming02/sd-forge-couple) (Basic mode) for regions,
+  [Booru Tag Autocomplete](https://github.com/DominikDoom/a1111-sd-webui-tagcomplete) for tag completion.
 
 ## Installation
 
