@@ -56,22 +56,39 @@ def count(out, words):
 
 @pytest.mark.parametrize("text, part", [
     ("%A?1", "1"), ("%A?30", "30"), ("%A?100", "100"), ("%A?30, x", "30"), ("%A?30.", "30"), ("%A?30. x", "30"),
-    ("(%A?30:1.2)", "30"), ("%A?30%B", "30"), ("%A?30~b", "30"), ("%A?30-x", "30"),
-    ("%A?", None), ("%A?0", None), ("%A?00", None), ("%A?030", None), ("%A?101", None), ("%A?500", None),
-    ("%A?1000", None), ("%A?30x", None), ("%A?30_", None), ("%A?30.5", None), ("%A?100.5", None), ("%A? 30", None),
-    ("%A?-3", None), ("%A?30é", None), ("%A??30", None),
+    ("(%A?30:1.2)", "30"), ("%A?30%B", "30"), ("%A?30~b", "30"), ("%A?30-x", "30"), ("%A?0", "0"), ("%A?0, x", "0"),
+    ("%A?", None), ("%A? 30", None), ("%A?-3", None), ("%A??30", None), ("%A?.5", None),
 ])
 def test_grammar(text, part):
     m = parser._TOKEN.search(text)
-    assert m.group(7) == part
+    assert m.group(7) == part and m.group(8) is None
     assert m.group(0) == ("%A" if part is None else "%A?" + part)
     assert parser.has_chance_token(text) == (part is not None)
     assert parser.token_names(text)[0] == ("%", "A")
 
 
+# Section 54.3 / O8: "?" + a digit that is not a canonical 0..100 is a malformed chance token (the whole run).
+@pytest.mark.parametrize("text, token", [
+    ("%A?00", "%A?00"), ("%A?05", "%A?05"), ("%A?030", "%A?030"), ("%A?101", "%A?101"), ("%A?150", "%A?150"),
+    ("%A?500", "%A?500"), ("%A?1000", "%A?1000"), ("%A?30x", "%A?30x"), ("%A?30_", "%A?30_"), ("%A?3_", "%A?3_"),
+    ("%A?30.5", "%A?30.5"), ("%A?100.5", "%A?100.5"), ("%A?100.0", "%A?100.0"), ("%A?30é", "%A?30é"),
+    ("%A?30.5.6, x", "%A?30.5.6"), ("%A?30.5. x", "%A?30.5"), ("(%A?05:1.2)", "%A?05"), ("%A?1e5", "%A?1e5"),
+])
+def test_malformed_grammar(text, token):
+    m = parser._TOKEN.search(text)
+    assert m.group(0) == token and m.group(7) is None and m.group(8) == token[3:]
+    assert not parser.has_chance_token(text)
+    assert parser.token_names(text) == []
+    assert parser.find_malformed(text) == [token]
+    assert parser.find_unknown(text) == [] and parser.find_all_inactive(text, {"a": {"category": "A",
+                                                                                   "active": False}}) == []
+
+
 def test_literal_suffix_is_a_plain_category():
-    for suffix in ("?", "?0", "?500", "?30x", "?30.5"):
+    # "?" not followed by a digit: plain %Category + literal text (section 43, unchanged).
+    for suffix in ("?", "? x", "?.5"):
         assert run("%PHat" + suffix)[0] == "hat" + suffix
+    assert run("%PHat?30. x", seed=next(s for s in range(50) if "hat" in run("%PHat?30", seed=s)[0]))[0] == "hat. x"
     assert run("~hat?30")[0] == "hat?30"
 
 
@@ -181,9 +198,9 @@ def test_reaches_chance():
         lo={"category": "L", "text": "x", "lora": "<lora:%PHat?5:1>"},
         ad={"category": "L", "text": "x", "adetailer": ["%PHat?5", "", "", ""]},
         bad="broken", bad2={"category": "T", "text": 5})
-    for prompt in ("%PHat?5", "%Nope?5", "~t", "%T", "~mid.s", "%M"):
+    for prompt in ("%PHat?5", "%Nope?5", "~t", "%T", "~mid.s", "%M", "%PHat?0"):
         assert bans.reaches_chance(prompt, b), prompt
-    for prompt in ("%PHat", "~lo", "~ad", "%L", "~hat", "%PHat?0", "", "~bad"):
+    for prompt in ("%PHat", "~lo", "~ad", "%L", "~hat", "%PHat?05", "%PHat?150", "", "~bad"):
         assert not bans.reaches_chance(prompt, b), prompt
     assert not bans.reaches_chance(None, b) and not bans.reaches_chance("%A?5", None)
 
@@ -525,7 +542,7 @@ def test_prefilter_skips_the_walk_and_is_exact(monkeypatch):
             if r.random() < 0.5 and b.get("subs"):
                 b["subs"][-1]["text"] = "%CA?20"
             else:
-                b["text"] = r.choice(["%CA?20", "%CA?0", "why?", "~b1?30"])
+                b["text"] = r.choice(["%CA?20", "%CA?0", "%CA?05", "why?", "~b1?30"])
         prompt = _prompt(r) + r.choice(["", "", ", %CB?5"])
         seen.add(walk_result(prompt, blocks))
         assert bans.reaches_chance(prompt, blocks) == walk_result(prompt, blocks)
@@ -536,7 +553,7 @@ def test_prefilter_skips_the_walk_and_is_exact(monkeypatch):
 
     monkeypatch.setattr(bans, "_reached", no_walk)
     plain = {**blocks_with(), "bad": 3, "b2": {"category": "C", "text": None, "subs": ["x", {"text": 4}]},
-             "q": {"category": "Q", "text": "why? %PHat?0", "lora": "%PHat?5",
+             "q": {"category": "Q", "text": "why? %PHat?05", "lora": "%PHat?5",
                    "subs": [{"name": "s", "text": "?30", "mode": "include", "slot": None}]}}
     assert not bans.reaches_chance("%PChar, %PHat, ~q", plain)
     assert bans.reaches_chance("%PHat?5", plain)

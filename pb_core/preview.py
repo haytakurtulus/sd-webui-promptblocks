@@ -221,6 +221,7 @@ def preview_response(prompt, seed=None, *, load=None, couple_payload=None, ad_pa
     text, trace, uses = result.text, result.trace, result.uses
     ban_events, chance_events = result.ban_events, result.chance_events
     unknown, all_inactive = parser.preview_warnings(text, blocks)
+    malformed = parser.preview_malformed(text, blocks)
     # As at Generate (generate.process): "Add ADetailer text" or the ADetailer integration off -> nothing
     # is added, so no ADetailer tabs, errors, ban lines or warnings (section 54 P6: in every path).
     ad_text = adetailer_enabled and add_adetailer is not False
@@ -231,6 +232,9 @@ def preview_response(prompt, seed=None, *, load=None, couple_payload=None, ad_pa
         additions = adetailer.image_additions(blocks, uses, seed, ad_errors, ban_events=ad_ban_events,
                                               occupied=result.occupied, marker=marker)
         unknown, all_inactive = adetailer.preview_warnings(additions, blocks, unknown, all_inactive)
+        for items in additions:
+            for _, t in items:
+                malformed += [x for x in parser.preview_malformed(t, blocks) if x not in malformed]
     body = {
         "text": text,
         "seed": seed,
@@ -239,8 +243,10 @@ def preview_response(prompt, seed=None, *, load=None, couple_payload=None, ad_pa
         "all_inactive": all_inactive,
         "subs_picked": subrows.api_trace(trace),
         "occupied_slots": occupied_slot_list(result),
-        # Section 43: one line per depth-0 %Category?NN token of the example.
-        "chance": chance.chance_lines(chance_events),
+        # Section 43: one line per depth-0 %Category?NN token of the example, then (section 54.3 / O8) one
+        # warning line per distinct malformed chance token (%C?05, ...) left in the example or in its
+        # ADetailer additions (any depth: the engine never expands them).
+        "chance": chance.chance_lines(chance_events) + chance.malformed_lines(malformed),
         "adetailer": {"tabs": adetailer.preview_entries(additions), "errors": ad_errors},
         # Section 38: one line per ban effect ([] when no ban changed anything).
         "bans": bans.ban_lines(ban_events) + adetailer.preview_ban_lines(ad_ban_events),

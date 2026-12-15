@@ -407,7 +407,8 @@ def test_unknown_tokens_untouched():
         "~nope, %Nope, ~Alice.nosub, ~Alice*Nope, ~nope.x, x"
     assert engine.expand("~sad.", b, 0) == "frown."
     assert engine.expand("~sad*", b, 0) == "frown*"
-    assert engine.expand("%PEmotion?0, %PEmotion?05x", b, 0).startswith(("smile?0", "frown?0"))
+    # Section 54.3 / O8 (P5 gone): ?0 is always lost, a malformed suffix leaves the whole token as is.
+    assert engine.expand("%PEmotion?0, %PEmotion?05x", b, 0) == "%PEmotion?05x"
 
 
 def test_lora_once_and_lora_off():

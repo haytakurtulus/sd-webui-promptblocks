@@ -32,7 +32,8 @@ KEY GRAMMAR (part of the rng: 2 contract; every key is "/"-joined, see rng.key)
 
     occ counting (per text, i.e. per prefix T, in text order of that text only):
       %Cat and %Cat?NN of the same category share one counter; every such token counts, whatever happens
-      to it (unknown / empty-pool tokens are not tokens of the engine and do not count).
+      to it (unknown / empty-pool tokens and malformed chance tokens such as %Cat?05, which stay in the
+      text untouched, are not tokens of the engine and do not count; %Cat?0 is a valid token, always lost).
       ~name*slot: one counter per (name, slot).
     use_occ counting (per text, text order): one counter per "block/{X}" and per "sub/{X}.{S}". A token
     counts when it HAS a choice: an explicit call always (also when a ban silences it), a %Cat token
@@ -80,7 +81,8 @@ from . import regions, rng
 from .bans import block_bans, covers, normalize_initial, reaches_chance
 from .lora import block_lora
 from .parser import (BLOCK_SYMBOL, CATEGORY_SYMBOL, MAX_DEPTH, SLOT_DRAW_SEPARATOR, SUB_JOINER, _SILENT, _TOKEN,
-                     BlockCycleError, _append_lora, _chance_part, _clean, _parts, _slot_part, slot_draw_candidates)
+                     BlockCycleError, _append_lora, _chance_part, _clean, _malformed, _parts, _slot_part,
+                     slot_draw_candidates)
 from .subs import block_slot, get_sub, normalize_subs, sub_chance
 from .weights import block_weight, category_pool
 
@@ -297,6 +299,8 @@ class _Solver:
             if anc is not None:
                 n.status, n.anc_block = "ancestor", anc
             return n
+        if _malformed(m):
+            return n  # malformed %Cat?05 etc. (design notes 54.3 / O8): left as is, like an unknown name
         pool = self.pool(name)
         if not pool:
             return n
@@ -830,7 +834,8 @@ def expand(prompt, blocks, seed, *, domain=None, region=None, scope=None, lora=T
     "block" / "sub" None and "silenced": True, a lost / dropped chance token also "chance_lost": True);
     uses (every block use at any depth, insertion-start order: {"block", "via": "block" | "category" | "sub" |
     "slot", "depth"} plus "category" / "sub" / "slot" as applicable); forced {category: block}; apply_bans=False
-    (no bans, no chance rolls, every %Cat?NN expands as plain %Cat); ban_events (bans.ban_lines shape);
+    (no bans, no chance rolls, every %Cat?NN incl. ?0 expands as plain %Cat; a malformed %Cat?05 stays
+    untouched in every mode); ban_events (bans.ban_lines shape);
     bans {banner: tokens} active from the start; chance_events (depth-0 %Cat?NN, chance.chance_lines
     shape); nested_chance=True: chance tokens roll but never take / check slots and report no events.
     `occupied`: slots occupied from outside ({slot: occupiers} or a set of slot names, applying to every
