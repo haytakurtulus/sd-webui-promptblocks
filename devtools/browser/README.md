@@ -40,6 +40,7 @@ queued round trip, which only a real browser shows.
 | `scenario_broken_file.py` | §49 A: tab with an unreadable `blocks.json` (`PB_BROKEN_BLOCKS=1`): error in the status line, Save / New refused with the file unchanged, `/promptblocks/blocks` answers with `error`, Restore in two presses keeps `blocks.broken-*.json` |
 | `scenario_couple_preview.py` | §53: the preview reads Forge Couple's / ADetailer's widgets from the page (also with Couple's accordion closed), real clicks refresh it, region lines, "ADetailer face k" lines, Vertical note, "/n" hint, integration-off note; screenshot |
 | `scenario_tac_coexist.py` | §55: Booru Tag Autocomplete coexistence against a FAKE TAC (a `div.autocompleteParent` sibling + a recording keydown listener; the real extension is never loaded): keys our popup handles never reach it, its list hidden while ours is open and after every close, keys reach it with ours closed; class `prompt` on the tab's Text / sub text boxes (not the one-line LoRA `<input>`) vs TAC's core selector |
+| `scenario_couple_lines.py` | §54.7 / §54.10: the tab warning "⚠ Creates N Forge Couple region lines" under Text and per sub-block row; separator from a minimal fake Couple box (`PB_FAKE_COUPLE`), marker from `PB_REGION_MARKER`; follows tiles, New, typing (debounce), a changed separator (poll); no Couple widget -> no request; integration setting off (`PB_COUPLE_INTEGRATION=0`) -> no warning |
 | `run_all.py` | runs every scenario, one line per scenario, summary, exit code |
 
 ## Requirements

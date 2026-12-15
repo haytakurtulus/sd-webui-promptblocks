@@ -195,6 +195,25 @@ def on_restore(file_name, pending):
     return (*form_load(blocks, None, msg), None, gr.update(choices=storage.backup_choices(), value=None))
 
 
+# Design notes 54.10 item 2: (active = Couple installed and integration on, marker) values or callables, set by scripts/promptblocks.py through
+# ui.set_couple_source(); read on every health check.
+_couple_source = (False, None)
+
+
+def set_couple_source(installed=None, marker=None):
+    global _couple_source
+    _couple_source = (installed, marker)
+
+
+def _couple_context():
+    # (installed: bool, marker: str | None); any error -> (False, None): no couple_lines findings.
+    try:
+        installed, marker = (v() if callable(v) else v for v in _couple_source)
+        return bool(installed), marker if isinstance(marker, str) else None
+    except Exception:
+        return False, None
+
+
 def on_health():
     # Outputs: HEALTH_OUTPUTS (status, health_md, health_acc). Read-only (saved data + thumbnail
     # folder); the report accordion is opened when it is filled.
@@ -206,7 +225,8 @@ def on_health():
     except Exception as e:
         msg = f"Health check failed: blocks.json cannot be read ({type(e).__name__}: {e})."
         return msg, msg, gr.update(open=True)
-    findings = health.report(blocks, health.thumb_names())
+    installed, marker = _couple_context()
+    findings = health.report(blocks, health.thumb_names(), couple=installed, marker=marker)
     count = len(blocks) if isinstance(blocks, dict) else 0
     return (health.summary_line(findings), health.format_report(findings, count),
             gr.update(open=True))

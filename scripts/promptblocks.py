@@ -12,8 +12,8 @@ EXT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if EXT_ROOT not in sys.path:
     sys.path.insert(0, EXT_ROOT)
 
-from pb_core import (adetailer, api, couple, create, generate, lora_draft, lora_inbox, lora_info, parser, picks,
-                     preview, state, storage, ui)
+from pb_core import (adetailer, api, couple, couple_hint, create, generate, lora_draft, lora_inbox, lora_info,
+                     parser, picks, preview, state, storage, ui)
 
 DEBUG_OPTION = "promptblocks_debug"
 # Section 52 step B: integrations, switchable in Settings -> PromptBlocks.
@@ -46,6 +46,15 @@ def region_marker():
     # Text setting; blank / missing / not text -> None (block new lines are Couple breaks, 54.10).
     value = getattr(shared.opts, REGION_MARKER_OPTION, "")
     return value.strip() or None if isinstance(value, str) else None
+
+
+def couple_lines_active():
+    # Design notes 54.10 item 2 (owner 2026-12-15): the health check's couple_lines notes only when Forge Couple's
+    # script is among the txt2img / img2img alwayson scripts AND the "Forge Couple integration" setting is on
+    # (read on every check).
+    if not option(COUPLE_OPTION, False):
+        return False
+    return couple.installed([getattr(scripts, "scripts_txt2img", None), getattr(scripts, "scripts_img2img", None)])
 
 
 def console(line):
@@ -172,6 +181,14 @@ class CreateRequest(BaseModel):
     text: str = ""
 
 
+class CoupleLinesRequest(BaseModel):
+    # Design notes 54.7: the raw "Couple Separator" value read from the txt2img Couple widget, the form's
+    # Text and its sub-block rows ({name, text}); anything malformed gives no warning (couple_hint).
+    separator: Optional[str] = None
+    text: str = ""
+    subs: list = []
+
+
 class LoraLinksRequest(BaseModel):
     # Any list: non-string entries are skipped by lora_info.lora_links (section 48), not refused.
     names: list = []
@@ -209,6 +226,9 @@ def lora_aliases():
 # "Create from LoRA" in the management tab gets the folders and the aliases through this injection point
 # (pb_core stays free of WebUI imports).
 ui.set_lora_source(lora_roots, lora_aliases)
+# Health check (design notes 54.10 item 2): couple_lines notes only with Forge Couple installed and the
+# integration setting on, with the current "Region marker in blocks" setting (all read when the check runs).
+ui.set_couple_source(couple_lines_active, region_marker)
 
 
 def on_app_started(demo, app):
@@ -261,6 +281,13 @@ def on_app_started(demo, app):
     def lora_inbox_count():
         # Section 47 step 3: the tab button's " (n)" notice. Cheap: no folder walk, no LoRA file opened, no scan.
         return lora_inbox.count_now(lora_roots(), lora_aliases())
+
+    @app.post("/promptblocks/couple_lines")
+    def couple_lines(req: CoupleLinesRequest):
+        # Design notes 54.7 / 54.10 item 2: "Creates N Forge Couple region lines" under the tab's Text box;
+        # nothing while the "Forge Couple integration" setting is off (read on every request).
+        return couple_hint.hint_response(req.separator, req.text, req.subs, marker=region_marker(),
+                                         enabled=option(COUPLE_OPTION, False))
 
     @app.post("/promptblocks/lora_links")
     def lora_links(req: LoraLinksRequest):

@@ -1010,6 +1010,22 @@ class _Breaks:
         return found
 
 
+def couple_lines(text, separator, marker=None):
+    """How many Forge Couple lines ONE block / sub-block text creates on its own (design notes 54.7 /
+    54.10 item 2: the "Creates N Forge Couple region lines" warning and the health check): 1 + the number
+    of its breaks under the block-text rule of _Breaks (the same rule expand_lines uses), for the ACTIVE
+    Couple `separator` (already converted with couple.couple_separator; non-empty str) and the optional
+    region `marker` word (None / blank = new lines break). ~ / % tokens in the text are not expanded (a
+    break that overlaps one does not count, as in expand_lines). Not text / empty -> 1.
+    Raises ValueError for a bad separator / marker, like expand_lines."""
+    if not isinstance(separator, str) or not separator:
+        raise ValueError("separator must be a non-empty string")
+    marker = _check_marker(marker)
+    if not isinstance(text, str) or not text:
+        return 1
+    return len(_Breaks(separator, marker).split(text, False, list(_TOKEN.finditer(text)))[0]) + 1
+
+
 class _LSection(_Section):
     __slots__ = ("spans", "emits", "split")
 

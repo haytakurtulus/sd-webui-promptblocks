@@ -146,6 +146,20 @@ def find_script(p):
     return None
 
 
+def installed(runners):
+    """True when Forge Couple's script is among the alwayson_scripts of any of the given ScriptRunners
+    (e.g. WebUI's scripts_txt2img / scripts_img2img; None entries are skipped). Used by the health check's
+    couple_lines finding (design notes 54.10 item 2). Never raises."""
+    try:
+        for runner in runners or ():
+            for s in getattr(runner, "alwayson_scripts", None) or []:
+                if _is_couple(s):
+                    return True
+    except Exception:
+        pass
+    return False
+
+
 def read(p):
     """Reading for the generation `p`: NOT_INSTALLED when Couple's script is not found (silent), else
     parse_args() of p.script_args[args_from:args_to]. Never raises."""

@@ -39,3 +39,11 @@ def set_lora_source(root=None, aliases=None):
     "Create from LoRA". Call before build_tab(); see pb_core.lora_draft.set_source."""
     from .. import lora_draft
     lora_draft.set_source(root, aliases)
+
+
+def set_couple_source(installed=None, marker=None):
+    """Design notes 54.10 item 2: callables (or values) read when "Check all blocks" runs: whether the
+    couple_lines notes apply (Forge Couple installed AND the integration setting on), and the "Region marker in
+    blocks" setting. Unset -> no couple_lines notes."""
+    from . import tools
+    tools.set_couple_source(installed, marker)

@@ -841,6 +841,24 @@ textarea.pb-popup-open ~ .autocompleteParent {
     text-decoration: none;
 }
 
+/* Design notes 54.7: "⚠ Creates N Forge Couple region lines" under the Text box / the sub-block rows, drawn by
+   promptblocks_30_tab.js (one <p> per line). Takes no room while empty. */
+#pb_couple_lines_box:has(#pb_couple_lines:empty),
+#pb_sub_couple_lines_box:has(#pb_sub_couple_lines:empty) {
+    display: none;
+}
+#pb_couple_lines_box {
+    background: var(--block-background-fill);
+    padding: 2px var(--block-padding, 12px);
+}
+.pb-couple-lines {
+    font-size: var(--text-sm, 12px);
+    opacity: 0.85;
+}
+.pb-couple-lines p {
+    margin: 2px 0;
+}
+
 /* Section 47: "Create from LoRA". The draft banner over the form: shown only while a banner element that the
    JS has not marked done is inside (empty = takes no room). */
 #pb_draft_banner:not(:has(.pb-draft-banner:not(.pb-draft-done))) {

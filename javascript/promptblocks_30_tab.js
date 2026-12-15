@@ -1,7 +1,8 @@
 // PromptBlocks management tab helpers: Ctrl+S / Ctrl+Enter, tooltips, toast, "modified" marker, loaded-tile
 // highlight (design notes section 29), sub-block row classes by mode (section 37 C), dimmed inactive tiles and
 // tile hover summaries (section 40; the summaries use PB.core's block data when it is there, nothing else
-// needs the other files), Civitai buttons under the LoRA field (section 48), the "Draft from LoRA" banner
+// needs the other files), Civitai buttons under the LoRA field (section 48), the "Creates N Forge Couple region
+// lines" warning (section 54.7), the "Draft from LoRA" banner
 // (section 47), the LoRA draft inbox's tab-button count, tab-open scan and tile tooltips (section 47 step 3);
 // promptblocks_90_boot.js registers the shortcut and calls setupManagementTab().
 (() => {
@@ -495,6 +496,124 @@
         refresh(true);
     }
 
+    // ---------- Management tab: "⚠ Creates N Forge Couple region lines" (design notes 54.7 / 54.10 item 2) ----------
+    // The line count is the server's (POST /promptblocks/couple_lines -> pb_core.couple_hint, the engine's own
+    // break rule; never re-implemented here). Sent: the raw "Couple Separator" value of the txt2img Forge
+    // Couple widget (#forge_couple_t2i .fc_separator, the same element the accordion preview reads), the form's
+    // CURRENT Text and sub-block rows; the server adds the "Region marker in blocks" setting and answers with no
+    // warnings while the "Forge Couple integration" setting is off (read per request). No Couple widget
+    // on the page (Couple not installed) -> no request, no warning. Couple's own Enable checkbox is not looked at
+    // (the user may switch it on later). Triggers like the Civitai buttons: typing (debounced), the form signal
+    // (block (re)loaded: always asked again, the marker setting may have changed), status changes and a slow
+    // poll that also notices a changed separator; a request is only sent when what it would send changed.
+    // Lines are text only (textContent), never HTML.
+    const COUPLE_LINES_DEBOUNCE_MS = 400;
+
+    function coupleSeparator() {
+        const root = gradioApp().querySelector("#forge_couple_t2i");
+        if (!root) return null;
+        const sep = root.querySelector(".fc_separator input, .fc_separator textarea");
+        return sep && typeof sep.value === "string" ? sep.value : null;
+    }
+
+    function formCoupleTexts() {
+        const app = gradioApp();
+        const subs = [];
+        for (let i = 0; ; i++) {
+            const text = app.querySelector(`#pb_sub_text_${i}`);
+            if (!text) break;
+            subs.push({ name: fieldValue(app.querySelector(`#pb_sub_name_${i}`)), text: fieldValue(text) });
+        }
+        return { text: fieldValue(app.querySelector("#pb_text")), subs };
+    }
+
+    function renderLines(box, lines) {
+        if (!box) return;
+        const items = (Array.isArray(lines) ? lines : [lines]).filter(x => typeof x === "string" && x);
+        box.replaceChildren(...items.map(line => {
+            const p = document.createElement("p");
+            p.textContent = line;
+            return p;
+        }));
+    }
+
+    function setupCoupleLines() {
+        const main = gradioApp().querySelector("#pb_couple_lines");
+        const subBox = gradioApp().querySelector("#pb_sub_couple_lines");
+        const left = gradioApp().querySelector("#pb_left");
+        if (!main || !left) {
+            console.warn("[PromptBlocks] Couple line warning box / form not found; no region line warning");
+            return;
+        }
+        let lastKey = null;
+        let seq = 0;
+        let typingTimer = null;
+
+        const render = data => {
+            renderLines(main, data && data.text);
+            renderLines(subBox, data && data.subs);
+        };
+
+        const refresh = async force => {
+            const separator = coupleSeparator();
+            const form = formCoupleTexts();
+            const key = JSON.stringify([separator, form]);
+            if (!force && key === lastKey) return;
+            lastKey = key;
+            const mine = ++seq;
+            if (separator === null) {  // Forge Couple not on the page
+                render(null);
+                return;
+            }
+            let data;
+            try {
+                const res = await fetch("/promptblocks/couple_lines", {
+                    method: "POST", headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ separator, text: form.text, subs: form.subs }),
+                });
+                if (!res.ok) throw new Error("HTTP " + res.status);
+                data = await res.json();
+            } catch (err) {
+                console.error("[PromptBlocks] could not check the Couple region lines:", err);
+                if (mine === seq) lastKey = null;  // try again on the next trigger
+                return;
+            }
+            if (mine !== seq) return;  // an older answer arriving after a newer request
+            render(data && typeof data === "object" ? data : null);
+        };
+
+        const typed = () => {
+            clearTimeout(typingTimer);
+            typingTimer = setTimeout(() => {
+                typingTimer = null;
+                refresh(false);
+            }, COUPLE_LINES_DEBOUNCE_MS);
+        };
+        left.addEventListener("input", typed, true);
+        left.addEventListener("change", typed, true);
+
+        const signal = gradioApp().querySelector("#pb_form_epoch");
+        let signalTimer = null;
+        const onSignal = force => () => {
+            if (!force && typingTimer !== null) return;
+            clearTimeout(signalTimer);
+            signalTimer = setTimeout(() => refresh(force), 120);
+        };
+        if (signal) new MutationObserver(onSignal(true)).observe(signal, {
+            childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["data-pb-form"],
+        });
+        const status = gradioApp().querySelector("#pb_status");
+        if (status) new MutationObserver(onSignal(false)).observe(status, {
+            childList: true, subtree: true, characterData: true,
+        });
+        // Safety net (other programmatic changes, a separator changed in txt2img): only while nobody is typing
+        // and the form is shown.
+        setInterval(() => {
+            if (typingTimer === null && left.offsetParent !== null) refresh(false);
+        }, 1000);
+        refresh(true);
+    }
+
     // ---------- Management tab: "Draft from LoRA" banner (design notes section 47) ----------
     // "Put into form" writes a new .pb-draft-banner element (a new data-pb-draft serial each time) into
     // #pb_draft_banner together with a "dirty" form signal. The banner must stay until the form is saved or
@@ -683,6 +802,7 @@
         setupSubRowClasses();
         setupLoadedHighlight();
         setupLoraLinks();
+        setupCoupleLines();
         setupDraftBanner();
         setupLoraInbox();
     }

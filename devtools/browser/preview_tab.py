@@ -17,6 +17,11 @@ Opt-in environment variables (investigation / reproduction aids):
   PB_NO_GROUP=1         undo the shared concurrency group (one group per function, Gradio's default)
   PB_EXTRA_BLOCKS=<json> extra blocks merged into the fixed scratch block set (a JSON object name -> block)
   PB_BROKEN_BLOCKS=1    start with an unreadable blocks.json (section 49 A); the valid fixed set is a backup
+  PB_FAKE_COUPLE=<sep>  put a minimal Forge Couple separator box (#forge_couple_t2i .fc_separator input, value
+                        <sep>; "-" = empty) into the other tab, for the "Creates N Forge Couple region lines"
+                        warning (design notes 54.7, scenario_couple_lines)
+  PB_REGION_MARKER=<w>  the "Region marker in blocks" setting the couple_lines route uses (default: unset)
+  PB_COUPLE_INTEGRATION=0  the "Forge Couple integration" setting off for the couple_lines route (default: on)
 """
 import json
 import os
@@ -324,6 +329,12 @@ with gr.Blocks(css=CSS, head=HEAD, analytics_enabled=False, title="PromptBlocks 
             tab.render()
         with gr.Tab("Other tab", elem_id="tab_other"):
             gr.Markdown("Another tab (to check the floating Save hides).")
+            if os.environ.get("PB_FAKE_COUPLE"):
+                # Design notes 54.7: only the element promptblocks_30_tab.js reads (Couple's "Couple Separator"
+                # textbox in its txt2img accordion, a single-line <input>); a plain input the scenario edits.
+                _sep = os.environ["PB_FAKE_COUPLE"]
+                gr.HTML('<div id="forge_couple_t2i"><div class="fc_separator"><input type="text" value="%s">'
+                        '</div></div>' % ("" if _sep == "-" else _sep.replace("&", "&amp;").replace('"', "&quot;")))
 
 if __name__ == "__main__":
     demo.launch(server_name="127.0.0.1", server_port=PORT, show_api=False, inbrowser=False,
@@ -359,6 +370,25 @@ if __name__ == "__main__":
     def lora_links(req: LoraLinksRequest):
         # Same body as scripts/promptblocks.py lora_links.
         return lora_info.lora_links(req.names, lora_info.forge_resolver(*_LORA_TABLES))
+
+    from typing import Optional
+    try:
+        from pb_core import couple_hint
+    except ImportError:  # PB_EXT = a checkout older than design notes 54.7 step 5: no route
+        couple_hint = None
+
+    class CoupleLinesRequest(BaseModel):
+        separator: Optional[str] = None
+        text: str = ""
+        subs: list = []
+
+    if couple_hint is not None:
+        @demo.app.post("/promptblocks/couple_lines")
+        def couple_lines(req: CoupleLinesRequest):
+            # Same body as scripts/promptblocks.py couple_lines; the marker setting from PB_REGION_MARKER.
+            return couple_hint.hint_response(req.separator, req.text, req.subs,
+                                             marker=os.environ.get("PB_REGION_MARKER") or None,
+                                             enabled=os.environ.get("PB_COUPLE_INTEGRATION", "1") != "0")
 
     from pb_core import lora_inbox
 

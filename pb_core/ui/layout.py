@@ -160,6 +160,10 @@ def _form_column(c, blocks, status=""):
             # textarea`) complete tags in the Text and sub-block text boxes; nothing else gets it (the
             # one-line LoRA box renders as an <input>, which that selector never reaches).
             c.add("text", gr.Textbox(label="Text", lines=4, elem_id="pb_text", elem_classes=["prompt"]))
+            # Design notes 54.7: "⚠ Creates N Forge Couple region lines", drawn by promptblocks_30_tab.js
+            # (POST /promptblocks/couple_lines); no Gradio events, takes no room while empty.
+            gr.HTML('<div id="pb_couple_lines" class="pb-couple-lines" role="status"></div>',
+                    elem_id="pb_couple_lines_box")
             c.add("lora_box", gr.Textbox(label="LoRA", lines=1, max_lines=1, placeholder="<lora:name:0.8>",
                                          info="Added once whenever this block or one of its sub-blocks "
                                               "is used",
@@ -174,6 +178,9 @@ def _form_column(c, blocks, status=""):
         with gr.Accordion("Sub-blocks", open=True, elem_id="pb_subs"):
             _sub_rows(c, blocks)
             c.add("sub_slot_hint", gr.Markdown("", elem_classes=["pb-hintline"]))
+            # Design notes 54.7: the same warning per sub-block row (same JS, same request).
+            gr.HTML('<div id="pb_sub_couple_lines" class="pb-couple-lines" role="status"></div>',
+                    elem_id="pb_sub_couple_lines_box")
 
         with gr.Accordion("Random pick settings", open=False, elem_id="pb_pick_settings"):
             with gr.Row():
