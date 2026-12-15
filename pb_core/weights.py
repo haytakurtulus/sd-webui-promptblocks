@@ -1,7 +1,7 @@
 import math
 
 DEFAULT_WEIGHT = 1
-MAX_WEIGHT = 100
+MAX_WEIGHT = 999
 
 
 def _is_number(value):

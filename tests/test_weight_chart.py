@@ -46,7 +46,7 @@ def test_weight_filter_effective_weight_not_one():
     assert f(":WEIGHT") == f(":weight")
 
 
-@pytest.mark.parametrize("value", ["2", "heavy", 0, -1, True, False, None, float("nan"), float("inf"), 100.5, [2], {}])
+@pytest.mark.parametrize("value", ["2", "heavy", 0, -1, True, False, None, float("nan"), float("inf"), 999.5, [2], {}])
 def test_weight_filter_broken_values_are_one(value):
     assert f(":weight", blocks={"a": {"category": "C", "text": "t", "weight": value}}) == []
 

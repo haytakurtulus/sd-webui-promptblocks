@@ -139,7 +139,7 @@ def test_lora_in_text():
 
 
 @pytest.mark.parametrize("fields", [
-    {"weight": 0}, {"weight": "2"}, {"weight": True}, {"weight": 101}, {"weight": None},
+    {"weight": 0}, {"weight": "2"}, {"weight": True}, {"weight": 1000}, {"weight": None},
     {"active": "no"}, {"active": 0}, {"active": None},
     {"slot": "1bad"}, {"slot": 3},
     {"lora": 5},

@@ -14,12 +14,12 @@ def test_missing_weight_is_one():
     assert block_weight({"category": "C", "text": "t"}) == 1
 
 
-@pytest.mark.parametrize("value", [0.5, 2, 100, 7.25])
+@pytest.mark.parametrize("value", [0.5, 2, 100, 500, 999, 7.25])
 def test_valid_stored_weight(value):
     assert block_weight({"category": "C", "text": "t", "weight": value}) == value
 
 
-@pytest.mark.parametrize("value", [0.5, 1, 2, 100, 2.0])
+@pytest.mark.parametrize("value", [0.5, 1, 2, 100, 999, 998.5, 2.0])
 def test_validate_accepts(value):
     w, err = validate_weight(value)
     assert err is None
@@ -31,7 +31,7 @@ def test_validate_integral_float_becomes_int():
     assert isinstance(validate_weight(2.0)[0], int)
 
 
-@pytest.mark.parametrize("value", [0, 0.0, -1, -0.5, 100.01, 1000, None, math.nan, math.inf, -math.inf,
+@pytest.mark.parametrize("value", [0, 0.0, -1, -0.5, 999.01, 1000, None, math.nan, math.inf, -math.inf,
                                    "2", "x", "", True, False])
 def test_validate_rejects(value):
     w, err = validate_weight(value)

@@ -177,7 +177,7 @@ def _form_column(c, blocks, status=""):
 
         with gr.Accordion("Random pick settings", open=False, elem_id="pb_pick_settings"):
             with gr.Row():
-                c.add("weight", gr.Number(label="Weight", value=1, info="0 < weight ≤ 100, 1 = normal",
+                c.add("weight", gr.Number(label="Weight", value=1, info="0 < weight ≤ 999, 1 = normal",
                                           elem_id="pb_weight"))
                 c.add("block_slot", gr.Dropdown(label="Slot (block)", choices=subrows.slot_choices(blocks),
                                                 value=None, allow_custom_value=True, interactive=True,
