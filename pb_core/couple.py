@@ -122,6 +122,122 @@ def parse_args(args):
         return Reading(None, f"Forge Couple arguments not readable ({type(e).__name__}: {e})", True)
 
 
+# ---- raw panel reading and argument rewrite (design notes section 56, per-block Couple switch) ----
+
+# Couple's own UI values (lib_couple/ui.py couple_ui): Tile Direction radio, Global Effect radio, Global
+# Effect Weight slider (minimum 0.1, maximum 1.0, step 0.1, value 0.5; Couple itself uses
+# max(0.1, weight), scripts/forge_couple.py process_before_every_sampling).
+DIRECTION_LABELS = {v: k for k, v in DIRECTIONS.items()}      # "horizontal" -> "Horizontal"
+BACKGROUND_LABELS = {v: k for k, v in BACKGROUNDS.items()}    # None -> "None", "first" -> "First Line"
+WEIGHT_MIN = 0.1
+WEIGHT_MAX = 1.0
+WEIGHT_STEP = 0.1
+WEIGHT_DEFAULT = 0.5
+
+# Indexes into Couple's 17 script args (see the module docstring).
+I_ENABLE, I_DISABLE_HR, I_MODE, I_SEPARATOR, I_DIRECTION, I_BACKGROUND, I_WEIGHT = range(7)
+I_COMMON_PARSER = 8
+I_USE_TILE = 11
+
+# panel: dict or None; reason / warn as Reading; span: (args_from, args_to) of Couple's slice in
+# p.script_args (None when not read from a `p`).
+PanelReading = namedtuple("PanelReading", "panel reason warn span", defaults=(None,))
+PANEL_NOT_INSTALLED = PanelReading(None, None, False)
+
+
+def _is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def parse_panel_args(args):
+    """Forge Couple's 17 script args (list / tuple) -> PanelReading with the panel's settings EVEN WHEN
+    Enable is off (section 56: the per-block switch keeps the panel's separator, Compatibility and Common
+    Prompts when it switches Couple on). panel = {"enable": bool, "disable_hr": bool, "mode": "Basic" |
+    "Advanced" | "Mask" (Couple's own value), "separator": str (converted with couple_separator),
+    "separator_raw": the text as typed, "direction": "horizontal" | "vertical", "background": None |
+    "first" | "last", "background_weight": float, "common_parser": common_parser() value, "use_tile": bool
+    (args[11] "Enable Tile Mode"; None in txt2img -> False)}. Unexpected values -> panel None, warn True.
+    parse_args() and read() are unchanged. Never raises."""
+    try:
+        if not isinstance(args, (list, tuple)):
+            return PanelReading(None, f"Forge Couple arguments not readable ({type(args).__name__})", True)
+        if len(args) != ARG_COUNT:
+            return PanelReading(None, f"Forge Couple sent {len(args)} arguments, expected {ARG_COUNT}", True)
+        enable, disable_hr, mode, separator, direction, background, weight = args[:7]
+        if not _is_flag(enable):
+            return PanelReading(None, f"unexpected Forge Couple Enable value {enable!r}", True)
+        if not _is_flag(disable_hr):
+            return PanelReading(None, f"unexpected Forge Couple Compatibility value {disable_hr!r}", True)
+        if mode not in MODES:
+            return PanelReading(None, f"unexpected Forge Couple mode {mode!r}", True)
+        if not isinstance(separator, str):
+            return PanelReading(None, f"unexpected Forge Couple separator {separator!r}", True)
+        if direction not in DIRECTIONS:
+            return PanelReading(None, f"unexpected Forge Couple direction {direction!r}", True)
+        if background not in BACKGROUNDS:
+            return PanelReading(None, f"unexpected Forge Couple background {background!r}", True)
+        if not _is_number(weight):
+            return PanelReading(None, f"unexpected Forge Couple background weight {weight!r}", True)
+        return PanelReading({
+            "enable": bool(enable),
+            "disable_hr": bool(disable_hr),
+            "mode": mode,
+            "separator": couple_separator(separator),
+            "separator_raw": separator,
+            "direction": DIRECTIONS[direction],
+            "background": BACKGROUNDS[background],
+            "background_weight": float(weight),
+            "common_parser": common_parser(args[I_COMMON_PARSER]),
+            "use_tile": bool(args[I_USE_TILE]),
+        }, None, False)
+    except Exception as e:
+        return PanelReading(None, f"Forge Couple arguments not readable ({type(e).__name__}: {e})", True)
+
+
+def panel_settings(panel):
+    """The region settings (parse_args() settings shape) the raw `panel` gives as it is: a dict for an
+    enabled Basic panel outside Tile mode, else None."""
+    if not isinstance(panel, dict) or not panel.get("enable") or panel.get("use_tile") or panel.get("mode") != BASIC:
+        return None
+    return {"separator": panel["separator"], "background": panel["background"], "direction": panel["direction"],
+            "mode": "basic", "hires": not panel["disable_hr"], "common_parser": panel["common_parser"]}
+
+
+def replace_args(script_args, span, *, enable, direction=None, background=None, background_weight=None):
+    """NEW script args (same type as `script_args`: tuple or list) with Couple's slice `span` = (args_from,
+    args_to) rewritten; every other script's args are the same objects (section 56; p.script_args is a
+    tuple, so it must be replaced, not item-assigned).
+    enable False: only Enable is set to False. enable True: Enable True, mode "Basic", Tile Direction /
+    Global Effect as Couple's UI labels of the internal `direction` ("horizontal" | "vertical") /
+    `background` (None | "first" | "last"), Global Effect Weight `background_weight` (float). The
+    separator, Compatibility, Common Prompts and Tile args stay as they are.
+    Raises ValueError / TypeError for a bad span or value (callers pass the read span)."""
+    if not isinstance(script_args, (list, tuple)):
+        raise TypeError("script_args must be a list or tuple")
+    start, end = span
+    if any(isinstance(x, bool) or not isinstance(x, int) for x in (start, end)):
+        raise TypeError("span must be two ints")
+    if not (0 <= start <= end <= len(script_args)) or end - start != ARG_COUNT:
+        raise ValueError(f"span {span!r} is not a Forge Couple slice of {ARG_COUNT} args")
+    if not isinstance(enable, bool):
+        raise TypeError("enable must be a bool")
+    part = list(script_args[start:end])
+    part[I_ENABLE] = enable
+    if enable:
+        if direction not in DIRECTION_LABELS:
+            raise ValueError(f"bad direction {direction!r}")
+        if background not in BACKGROUND_LABELS:
+            raise ValueError(f"bad background {background!r}")
+        if not _is_number(background_weight):
+            raise TypeError("background_weight must be a number")
+        part[I_MODE] = BASIC
+        part[I_DIRECTION] = DIRECTION_LABELS[direction]
+        part[I_BACKGROUND] = BACKGROUND_LABELS[background]
+        part[I_WEIGHT] = float(background_weight)
+    new = list(script_args[:start]) + part + list(script_args[end:])
+    return tuple(new) if isinstance(script_args, tuple) else new
+
+
 def _is_couple(script):
     try:
         if script.title() == TITLE:
@@ -176,6 +292,25 @@ def read(p):
         return parse_args(list(all_args[start:end]))
     except Exception as e:
         return Reading(None, f"Forge Couple arguments not readable ({type(e).__name__}: {e})", True)
+
+
+def read_panel(p):
+    """PanelReading for the generation `p` (section 56): PANEL_NOT_INSTALLED when Couple's script is not
+    found, else parse_panel_args() of p.script_args[args_from:args_to] with span = (args_from, args_to).
+    Never raises."""
+    script = find_script(p)
+    if script is None:
+        return PANEL_NOT_INSTALLED
+    try:
+        start, end = script.args_from, script.args_to
+        if any(isinstance(x, bool) or not isinstance(x, int) for x in (start, end)):
+            return PanelReading(None, "Forge Couple argument range not readable", True)
+        all_args = p.script_args
+        if not isinstance(all_args, (list, tuple)) or not (0 <= start <= end <= len(all_args)):
+            return PanelReading(None, "Forge Couple arguments not found in the script args", True)
+        return parse_panel_args(list(all_args[start:end]))._replace(span=(start, end))
+    except Exception as e:
+        return PanelReading(None, f"Forge Couple arguments not readable ({type(e).__name__}: {e})", True)
 
 
 # ---- console warnings (section 52 step D) ----

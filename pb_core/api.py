@@ -2,7 +2,7 @@
 
 scripts/promptblocks.py only registers the route; the browser devtools servers use the same function.
 """
-from . import parser, storage, subrows, weights
+from . import couple_switch, parser, storage, subrows, weights
 
 
 def category_chances(blocks):
@@ -20,13 +20,23 @@ def category_chances(blocks):
 def api_blocks(blocks, thumb_mtime):
     """"blocks" of GET /promptblocks/blocks: every dict entry (broken hand-edited ones are left out) with
     the raw fields, overlaid by the normalised ones: `active`, `thumb_v` (thumb_mtime(name)), slot / subs,
-    `lora`, and (section 44) `weight` = the effective weight, `chance` = the fraction of `%Category` picks
+    `lora`, `couple` (section 56: normalised, left out at Leave / when unreadable), and (section 44) `weight` = the effective weight, `chance` = the fraction of `%Category` picks
     in the block's category (0 when inactive or without a category)."""
     chances = category_chances(blocks)
-    return {n: {**b, "active": weights.is_active(b), "thumb_v": thumb_mtime(n),
-                **subrows.api_block_slots(b), **subrows.api_block_lora(b),
+    return {n: {**_without_couple(b), "active": weights.is_active(b), "thumb_v": thumb_mtime(n),
+                **subrows.api_block_slots(b), **subrows.api_block_lora(b), **_api_couple(b),
                 "weight": weights.block_weight(b), "chance": chances.get(n, 0)}
             for n, b in blocks.items() if isinstance(b, dict)}
+
+
+def _without_couple(block):
+    return {k: v for k, v in block.items() if k != couple_switch.FIELD}
+
+
+def _api_couple(block):
+    # Section 56: the normalised "couple" setting; missing (Leave) or unreadable -> no key.
+    value = couple_switch.block_couple(block)
+    return {} if value is None else {couple_switch.FIELD: value}
 
 
 def blocks_response(blocks, thumb_mtime=storage.thumb_mtime):

@@ -1026,6 +1026,19 @@ def couple_lines(text, separator, marker=None):
     return len(_Breaks(separator, marker).split(text, False, list(_TOKEN.finditer(text)))[0]) + 1
 
 
+def template_pieces(prompt, separator):
+    """How many Couple pieces the prompt TEMPLATE itself has (design notes 56 E2): 1 + the number of
+    places the active Couple `separator` (already converted with couple.couple_separator; non-empty str)
+    occurs in `prompt`, a separator overlapping a ~ / % token not counted. The template rule of _Breaks,
+    exactly the "pieces" count expand_lines uses (the marker never applies to template text).
+    Not text / empty -> 1. Raises ValueError for a bad separator, like expand_lines."""
+    if not isinstance(separator, str) or not separator:
+        raise ValueError("separator must be a non-empty string")
+    if not isinstance(prompt, str) or not prompt:
+        return 1
+    return len(_Breaks(separator, None).split(prompt, True, list(_TOKEN.finditer(prompt)))[0]) + 1
+
+
 class _LSection(_Section):
     __slots__ = ("spans", "emits", "split")
 
