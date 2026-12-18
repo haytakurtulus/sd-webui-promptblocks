@@ -3,7 +3,7 @@
 Every runtime expansion goes through this module (called via pb_core/expansion.py, which decides the key
 scopes; steps 3b / 3c). The old v1 engine (parser.expand) was removed in step 3d. expand() is ONE scope (one line).
 expand_lines() (step 2b, bottom of this module) adds Forge Couple lines: 54.6 lines / regions / structural
-blocks and 54.7 separator / marker translation; see its docstring for breaks, line count, scopes, keys and
+blocks and the 57 break rule (only the active separator, in the template and in block texts); see its docstring for breaks, line count, scopes, keys and
 the returned structure.
 
 Every decision is keyed (pb_core/rng.py, "PromptBlocks rng: 2"); there is no random.Random stream, so a
@@ -621,39 +621,13 @@ class _Solver:
 
 
 class _Renderer:
-    def __init__(self, solver, lora, trace, picks, uses, ban_events, chance_events, marker=None):
+    def __init__(self, solver, lora, trace, picks, uses, ban_events, chance_events):
         self.s = solver
         self.added = set() if lora else None
         self.trace, self.picks, self.uses = trace, picks, uses
         self.ban_events, self.chance_events = ban_events, chance_events
         self.alive = solver.alive_banners()
         self._lines = None
-        self.marker_re = _marker_re(marker) if marker else None
-        self._marks = {}
-
-    def marks(self, sec):
-        """Spans of the marker word in a BLOCK text section (never the prompt itself), outside its tokens."""
-        if self.marker_re is None or sec is self.s.root:
-            return ()
-        found = self._marks.get(sec.text)
-        if found is None:
-            found = self._marks[sec.text] = tuple(
-                b.span() for b in self.marker_re.finditer(sec.text)
-                if not any(m.start() < b.end() and b.start() < m.end() for m in sec.matches))
-        return found
-
-    def plain(self, sec, a, b, marks):
-        """sec.text[a:b] (plain text between tokens) with every marker span inside written as a new line."""
-        if not marks:
-            return sec.text[a:b]
-        out = []
-        for s, e in marks:
-            if a <= s and e <= b:
-                out.append(sec.text[a:s])
-                out.append("\n")
-                a = e
-        out.append(sec.text[a:b])
-        return "".join(out)
 
     def lines(self):
         if self._lines is None:
@@ -683,12 +657,11 @@ class _Renderer:
 
     def section(self, sec):
         out, pos = [], 0
-        marks = self.marks(sec)
         for m, n in zip(sec.matches, sec.nodes):
-            out.append(self.plain(sec, pos, m.start(), marks))
+            out.append(sec.text[pos:m.start()])
             out.append(self.node(n))
             pos = m.end()
-        out.append(self.plain(sec, pos, len(sec.text), marks))
+        out.append(sec.text[pos:])
         text = "".join(out)
         return _clean(text, lines=self.lines()) if _SILENT in text else text
 
@@ -819,8 +792,7 @@ class _Renderer:
 
 def expand(prompt, blocks, seed, *, domain=None, region=None, scope=None, lora=True, trace=None, occupied=None,
            picks=None, uses=None, forced=None, apply_bans=True, ban_events=None, bans=None,
-           chance_events=None, nested_chance=False, occupied_out=None, marker=None, decisions_out=None,
-           cache=None):
+           chance_events=None, nested_chance=False, occupied_out=None, decisions_out=None, cache=None):
     """Expand ~name, ~name.sub, ~name*slot, %Category and %Category?NN with the v2 engine (one scope).
 
     `seed`: the image's Block seed (int). `scope`: the key prefix as a tuple / list of PARTS, joined with
@@ -842,10 +814,8 @@ def expand(prompt, blocks, seed, *, domain=None, region=None, scope=None, lora=T
     block). `occupied_out`: if a dict, filled with the survivors' occupiers {slot: set of occupiers}
     (occupier tuples: (name, None) for a block-level use, (parent, sub) for a sub use, (parent, "*slot") for a
     slot draw; the given `occupied` is not copied into it).
-    `marker`: the "Region marker in blocks" word (design notes 54.7) for the Couple-off path: when given
-    (non-blank), every whole-word marker in block texts (own and sub-block texts; not inside a ~ / %
-    token) is written as a new line, so it never reaches the model as text; the prompt itself is never
-    touched. None / blank: no translation (output identical to calling without it). Keys never change.
+    Texts (the prompt, block and sub-block texts) are written as is: no separator or new line is ever
+    translated on this one-scope path (design notes 57).
 
     New ban event keys (see the module docstring): "ancestor" (a candidate / call that would ban its own
     ancestor block, "by" is the candidate itself), "cycle" (silenced as the loser of a ban cycle, "by" is
@@ -871,11 +841,10 @@ def expand(prompt, blocks, seed, *, domain=None, region=None, scope=None, lora=T
     pools (weights.category_pool) between the calls. Never reuse it after the blocks changed. None: no
     sharing (results are identical either way)."""
     _check_seed(seed)
-    marker = _check_marker(marker)
     prefix = rng.key(*_scope_parts(scope, domain, region, ("pos", "main")))
     solver = _solve_one(prompt, blocks, seed, prefix, forced, apply_bans, nested_chance, bans, occupied, cache)
     _report_decisions(decisions_out, solver.decisions)
-    return _render_one(solver, lora, trace, picks, uses, ban_events, chance_events, occupied_out, marker)
+    return _render_one(solver, lora, trace, picks, uses, ban_events, chance_events, occupied_out)
 
 
 def _scope_parts(scope, domain, region, default):
@@ -911,18 +880,6 @@ def _check_seed(seed):
         raise TypeError("seed must be an int")
 
 
-def _check_marker(marker):
-    # None / blank -> None; a non-blank string -> stripped; anything else -> ValueError.
-    if marker is not None and not isinstance(marker, str):
-        raise ValueError("marker must be a string or None")
-    return marker.strip() or None if marker else None
-
-
-def _marker_re(marker):
-    # The marker word as a whole word: no letter / digit / "_" on either side.
-    return re.compile(f"(?<![{_WORD}])" + re.escape(marker) + f"(?![{_WORD}])")
-
-
 def _solve_one(prompt, blocks, seed, prefix, forced, apply_bans, nested_chance, bans, occupied, cache=None):
     image = normalize_initial(bans) if apply_bans else {}
     solver = _Solver(prompt, blocks, seed, prefix, forced, apply_bans, bool(nested_chance), image, occupied,
@@ -931,8 +888,8 @@ def _solve_one(prompt, blocks, seed, prefix, forced, apply_bans, nested_chance, 
     return solver
 
 
-def _render_one(solver, lora, trace, picks, uses, ban_events, chance_events, occupied_out, marker=None):
-    out = _Renderer(solver, lora, trace, picks, uses, ban_events, chance_events, marker).section(solver.root)
+def _render_one(solver, lora, trace, picks, uses, ban_events, chance_events, occupied_out):
+    out = _Renderer(solver, lora, trace, picks, uses, ban_events, chance_events).section(solver.root)
     if isinstance(occupied_out, dict):
         occupied_out.clear()
         for slot, who in solver.occupiers.items():
@@ -941,11 +898,10 @@ def _render_one(solver, lora, trace, picks, uses, ban_events, chance_events, occ
 
 
 # =====================================================================================================
-# Lines / Forge Couple regions / structural blocks (design notes 54.6, 54.7; step 2b, wired in by step 3c)
+# Lines / Forge Couple regions / structural blocks (design notes 54.6, 57; step 2b, wired in by step 3c)
 # =====================================================================================================
 
 _LINES = "\x01lines"  # incompatible() result for a candidate that would add region lines (see _LineSolver)
-_WORD = "A-Za-z0-9_"
 
 
 def _roles(count, background):
@@ -963,80 +919,56 @@ def _roles(count, background):
 
 
 class _Breaks:
-    """Where a text breaks into Couple lines and what each break is written as in the output.
+    """Where a text breaks into Couple lines (design notes 57: the same rule for the template and for block /
+    sub-block texts): every occurrence of the ACTIVE Couple separator, exactly as Couple splits the final
+    text. A new line is a break only when the separator itself is a new line; with any other separator
+    (e.g. "COUPLE", "---") a new line is plain text. A break is written as is (it already is the separator).
+    A break that overlaps a ~ / % token (e.g. the separator spelled inside a block name) is not a break."""
 
-    Template text: only the active separator itself (Couple's own rule; a template newline with another
-    separator is plain text). Block texts (own text, sub-block texts):
-      - marker unset: a new line or the active separator literally;
-      - marker set (design notes 54.10): the marker word (whole word: no letter / digit / "_" on either
-        side) and the active separator literally, but only the marker when the separator is a new line or
-        blank-only. A block new line is then plain LAYOUT text, never a break.
-    Output of a break: the separator and the marker are written as the separator; a block new line break
-    (marker unset) is written as the separator when the separator is a new line or blank-only, else as
-    " " + separator + " " (so "a\\nb" -> "a SEP b"). Output of a layout new line (marker set) in the
-    "regions" result: `layout` (" " when the separator is a new line or blank-only, so Couple does not
-    split there; None = written as is otherwise); the "single" result / expand() keep it as a new line.
-    A break that overlaps a ~ / % token (e.g. a marker spelled inside a block name) is not a break."""
-
-    def __init__(self, separator, marker):
+    def __init__(self, separator):
         self.sep = separator
-        newline_sep = separator == "\n" or not separator.strip()
-        self.newline = separator if newline_sep else f" {separator} "
-        self.layout = " " if (marker and newline_sep) else None
-        alts = []
-        if not (marker and newline_sep):
-            alts.append(re.escape(separator))
-        if marker:
-            alts.append(_marker_re(marker).pattern)
-        elif separator != "\n":
-            alts.append(re.escape("\n"))
-        self.block_re = re.compile("|".join(alts))
-        self.template_re = re.compile(re.escape(separator))
+        self.re = re.compile(re.escape(separator))
         self._cache = {}
 
-    def split(self, text, root, matches):
-        """(spans, emits) of the breaks of `text` (root = the template rule)."""
-        key = (text, root)
-        found = self._cache.get(key)
+    def split(self, text, matches):
+        """(spans, emits) of the breaks of `text`; `matches` are its ~ / % token matches."""
+        found = self._cache.get(text)
         if found is None:
-            spans, emits = [], []
-            for b in (self.template_re if root else self.block_re).finditer(text):
+            spans = []
+            for b in self.re.finditer(text):
                 s, e = b.span()
                 if e == s or any(m.start() < e and s < m.end() for m in matches):
                     continue
                 spans.append((s, e))
-                emits.append(self.newline if b.group(0) == "\n" and not root else self.sep)
-            found = self._cache[key] = (spans, emits)
+            found = self._cache[text] = (spans, [self.sep] * len(spans))
         return found
 
 
-def couple_lines(text, separator, marker=None):
-    """How many Forge Couple lines ONE block / sub-block text creates on its own (design notes 54.7 /
-    54.10 item 2: the "Creates N Forge Couple region lines" warning and the health check): 1 + the number
-    of its breaks under the block-text rule of _Breaks (the same rule expand_lines uses), for the ACTIVE
-    Couple `separator` (already converted with couple.couple_separator; non-empty str) and the optional
-    region `marker` word (None / blank = new lines break). ~ / % tokens in the text are not expanded (a
+def couple_lines(text, separator):
+    """How many Forge Couple lines ONE block / sub-block text creates on its own (design notes 54.10 item 2 /
+    57: the "Creates N Forge Couple region lines" warning and the health check): 1 + the number of its
+    breaks under _Breaks (the same rule expand_lines uses), for the ACTIVE Couple `separator` (already
+    converted with couple.couple_separator; non-empty str). ~ / % tokens in the text are not expanded (a
     break that overlaps one does not count, as in expand_lines). Not text / empty -> 1.
-    Raises ValueError for a bad separator / marker, like expand_lines."""
+    Raises ValueError for a bad separator, like expand_lines."""
     if not isinstance(separator, str) or not separator:
         raise ValueError("separator must be a non-empty string")
-    marker = _check_marker(marker)
     if not isinstance(text, str) or not text:
         return 1
-    return len(_Breaks(separator, marker).split(text, False, list(_TOKEN.finditer(text)))[0]) + 1
+    return len(_Breaks(separator).split(text, list(_TOKEN.finditer(text)))[0]) + 1
 
 
 def template_pieces(prompt, separator):
     """How many Couple pieces the prompt TEMPLATE itself has (design notes 56 E2): 1 + the number of
     places the active Couple `separator` (already converted with couple.couple_separator; non-empty str)
-    occurs in `prompt`, a separator overlapping a ~ / % token not counted. The template rule of _Breaks,
-    exactly the "pieces" count expand_lines uses (the marker never applies to template text).
+    occurs in `prompt`, a separator overlapping a ~ / % token not counted. The rule of _Breaks, exactly
+    the "pieces" count expand_lines uses.
     Not text / empty -> 1. Raises ValueError for a bad separator, like expand_lines."""
     if not isinstance(separator, str) or not separator:
         raise ValueError("separator must be a non-empty string")
     if not isinstance(prompt, str) or not prompt:
         return 1
-    return len(_Breaks(separator, None).split(prompt, True, list(_TOKEN.finditer(prompt)))[0]) + 1
+    return len(_Breaks(separator).split(prompt, list(_TOKEN.finditer(prompt)))[0]) + 1
 
 
 class _LSection(_Section):
@@ -1087,7 +1019,7 @@ class _LineSolver(_Solver):
     def build(self):
         self.nodes = []
         text = self.prompt
-        spans, emits = self.br.split(text, True, self.matches(text))
+        spans, emits = self.br.split(text, self.matches(text))
         prefixes = [rng.key(*self.domain, lab) for lab in self.root_labels]
         if len(prefixes) != len(spans) + 1:
             raise ValueError("template line labels do not match the template")
@@ -1099,7 +1031,7 @@ class _LineSolver(_Solver):
         return sec
 
     def text_section(self, text, plain, lined, depth, parent, order, stage, ancestors, line, split):
-        spans, emits = self.br.split(text, False, self.matches(text))
+        spans, emits = self.br.split(text, self.matches(text))
         if spans:
             # Block texts key their pieces by POSITION (owner 2026-12-14): a block text is not edited when
             # Couple's background setting flips, so each text line keeps its picks.
@@ -1306,7 +1238,7 @@ class _LineSolver(_Solver):
 
     def slot_pool_ok(self, s):
         # Line solve: a slotted sub-block whose text has breaks would add lines (the line count is fixed).
-        return not self.skeleton or not self.br.split(s["text"], False, self.matches(s["text"]))[0]
+        return not self.skeleton or not self.br.split(s["text"], self.matches(s["text"]))[0]
 
     def new_rejections(self):
         """{(order, candidate)} of the rendered non-structural nodes whose texts would add lines."""
@@ -1332,12 +1264,12 @@ def _structure(solver, br):
     frozen = {}
     lab = solver.lab
 
-    def breaks(sec, root):
-        total = len(br.split(sec.text, root, sec.matches)[0])
+    def breaks(sec):
+        total = len(br.split(sec.text, sec.matches)[0])
         for n in sec.nodes:
             if n.kind == "raw" or n.status is not None or lab.get(n.id) != ALIVE or not n.sections:
                 continue
-            per = [(i, breaks(s, False)) for i, _, s in n.sections]
+            per = [(i, breaks(s)) for i, _, s in n.sections]
             extra = sum(x for _, x in per)
             if extra:
                 total += extra
@@ -1353,7 +1285,7 @@ def _structure(solver, br):
                                    "slotted": slotted}
         return total
 
-    return frozen, breaks(solver.root, True) + 1
+    return frozen, breaks(solver.root) + 1
 
 
 class _Rec(list):
@@ -1387,17 +1319,6 @@ class _LineRenderer(_Renderer):
             details["lines"] = True
         super().event(kind, by, **details)
 
-    def layout(self, sec, text):
-        """Plain text of a BLOCK text section with its layout new lines (never breaks here: the break
-        spans are cut out before) written as _Breaks.layout (54.10); template text is never touched."""
-        rep = self.s.br.layout
-        if rep is None or sec is self.s.root or "\n" not in text:
-            return text
-        return text.replace("\n", rep)
-
-    def plain(self, sec, a, b, marks):
-        return self.layout(sec, super().plain(sec, a, b, marks))
-
     def section(self, sec):
         if not getattr(sec, "split", False):
             return super().section(sec)
@@ -1409,12 +1330,12 @@ class _LineRenderer(_Renderer):
             nonlocal bi
             while bi < len(spans) and spans[bi][1] <= b:
                 s, e = spans[bi]
-                texts[-1] += self.layout(sec, sec.text[a:s])
+                texts[-1] += sec.text[a:s]
                 joins.append(emits[bi])
                 texts.append("")
                 a = e
                 bi += 1
-            texts[-1] += self.layout(sec, sec.text[a:b])
+            texts[-1] += sec.text[a:b]
 
         pos = 0
         for m, n in zip(sec.matches, sec.nodes):
@@ -1486,11 +1407,11 @@ def _extend(target, items):
         target.extend(items)
 
 
-def expand_lines(prompt, blocks, seed, *, separator, background, marker=None, domain=None, scope=None, lora=True,
+def expand_lines(prompt, blocks, seed, *, separator, background, domain=None, scope=None, lora=True,
                  trace=None, picks=None, uses=None, forced=None, apply_bans=True, ban_events=None, bans=None,
                  chance_events=None, occupied_out=None, decisions_out=None):
     """Expand `prompt` for Forge Couple Basic mode: the final lines Couple will split the expanded text into,
-    each its own scope (design notes 54.6 / 54.7). Returns (text, structure).
+    each its own scope (design notes 54.6 / 57). Returns (text, structure).
 
     `scope`: the DOMAIN part of the keys as a tuple / list of parts (default ("pos",)); the template line
     roles ("main", "bg", "r0", ...) are appended to it (see KEYS, where "{domain}" means these parts
@@ -1499,29 +1420,24 @@ def expand_lines(prompt, blocks, seed, *, separator, background, marker=None, do
     solve and every line solve), so "no decision" again guarantees the identical result for every seed.
 
     `separator`: the ACTIVE Couple separator (already converted with couple.couple_separator; non-empty
-    str). `background`: None, "first" or "last" (Couple's background line). `marker`: optional extra
-    region-marker word for block texts (None / blank = new lines break; set = new lines in block texts are
-    layout text, see BREAKS). Other arguments as expand(); the
+    str). `background`: None, "first" or "last" (Couple's background line). Other arguments as expand(); the
     records get REGION_KEY ("region": index among the non-background lines, None = background line) in
     "regions" mode and are appended in text order of the final text; `occupied_out` gets the union of
     every line's survivors (per-line maps are in `structure`).
 
-    BREAKS. Template: the separator only. Block texts (own / sub-block texts), marker unset: a new line or
-    the separator literally. Marker set (54.10): a new line in a block text is NOT a break (layout text);
-    the breaks are the marker word and the separator literally, or only the marker word when the separator
-    is a new line / blank-only (_Breaks). In the output a break from a block text is written as the
-    separator (a new line break as " SEP " when SEP is not a new line); a layout new line is written as " "
-    in the "regions" result when the separator is a new line / blank-only (Couple would split there), else
-    as is; template text is never converted. Only real breaks count for lines, structure and the
-    "{E}/line/{i}" positions (KEYS).
+    BREAKS (design notes 57). Template and block texts (own / sub-block texts) alike: every occurrence of the
+    separator (not overlapping a ~ / % token), and nothing else (_Breaks). A new line is a break only when
+    the separator is a new line; with another separator (e.g. "COUPLE", "---") it is plain text. Nothing is
+    translated: every text is written as is, so Couple's own split of the final text on the separator gives
+    exactly the lines counted here. Only breaks count for lines, structure and the "{E}/line/{i}" positions
+    (KEYS).
     Text before the first / after the last break of a block joins the line its token is on, as Couple
     sees it. A block whose rendered text contains a break is STRUCTURAL (no flag).
 
     LINE COUNT. Couple needs 3 lines with a background line, 2 without ("needed"); with fewer it switches
     itself off for the generation. When the template alone has fewer pieces than needed, it is first solved
     as ONE scope with the keys pos/main, exactly expand(); if the line count of that result is below
-    "needed", that result IS the answer (kind "single", text and records identical to expand(...,
-    marker=marker), see MARKER WITHOUT LINES). Otherwise
+    "needed", that result IS the answer (kind "single", text and records identical to expand()). Otherwise
     the structural nodes of that solve (the template alone having enough pieces: of a first solve with one
     scope per template piece) are frozen (picks, expansion keys; their chosen slotted sub-blocks only when
     one of those adds lines, else the line solve chooses them from the slots of the line their texts land
@@ -1544,13 +1460,8 @@ def expand_lines(prompt, blocks, seed, *, separator, background, marker=None, do
     (a block text is not edited when the background setting flips, so each text line keeps its picks).
     Occurrence counters (#n) run per piece. Everything else as expand().
 
-    MARKER WITHOUT LINES. In the "single" result a marker word in block texts (whole word, outside ~ / %
-    tokens, as _Breaks) is written as a new line, exactly expand(..., marker=marker); block new lines
-    (layout text: never written as " " here), a literal separator in a block text and all template text
-    stay as written.
-
     STRUCTURE (dict):
-      "kind": "regions" | "single"; "needed": 2 | 3; "separator"; "background"; "marker";
+      "kind": "regions" | "single"; "needed": 2 | 3; "separator"; "background";
       "lines": one dict per final line in text order:
         "index" (0-based), "role" ("bg", "r0", ... ; "main" for single), "region" (REGION_KEY value),
         "text" (the line as Couple sees it, stripped; the last line carries the LoRAs; single: the text),
@@ -1559,18 +1470,17 @@ def expand_lines(prompt, blocks, seed, *, separator, background, marker=None, do
         in every line it spans), "occupied" (own + the background line's, for region lines),
         "forced" ({category: block}: first use per category in text order, own line first, then the
         background line's; for ADetailer texts of that line).
-    Raises parser.BlockCycleError like expand(); ValueError for a bad separator / background / marker."""
+    Raises parser.BlockCycleError like expand(); ValueError for a bad separator / background."""
     _check_seed(seed)
     if not isinstance(separator, str) or not separator:
         raise ValueError("separator must be a non-empty string")
     if background not in regions.BACKGROUNDS:
         raise ValueError("background must be None, 'first' or 'last'")
-    marker = _check_marker(marker)
-    br = _Breaks(separator, marker)
+    br = _Breaks(separator)
     needed = 2 if background is None else 3
     image = normalize_initial(bans) if apply_bans else {}
-    pieces = len(br.split(prompt, True, list(_TOKEN.finditer(prompt)))[0]) + 1
-    head = {"needed": needed, "separator": separator, "background": background, "marker": marker}
+    pieces = len(br.split(prompt, list(_TOKEN.finditer(prompt)))[0]) + 1
+    head = {"needed": needed, "separator": separator, "background": background}
     domain = _scope_parts(scope, domain, None, ("pos",))
     decided = {}
 
@@ -1581,8 +1491,7 @@ def expand_lines(prompt, blocks, seed, *, separator, background, marker=None, do
         skeleton, count = _structure(one, br)
         if count < needed:
             _report_decisions(decisions_out, decided)
-            return _single(one, blocks, lora, trace, picks, uses, ban_events, chance_events, occupied_out, head,
-                           marker)
+            return _single(one, blocks, lora, trace, picks, uses, ban_events, chance_events, occupied_out, head)
         labels = ["main"] * pieces  # the whole template stays ONE text keyed like the one-scope solve
     else:
         labels = _roles(pieces, background)
@@ -1610,9 +1519,9 @@ def expand_lines(prompt, blocks, seed, *, separator, background, marker=None, do
     return _regions(final, blocks, lora, trace, picks, uses, ban_events, chance_events, occupied_out, head)
 
 
-def _single(solver, blocks, lora, trace, picks, uses, ban_events, chance_events, occupied_out, head, marker):
+def _single(solver, blocks, lora, trace, picks, uses, ban_events, chance_events, occupied_out, head):
     tr, pk, us, ev, ce, occ = [], [], [], [], [], {}
-    text = _render_one(solver, lora, tr, pk, us, ev, ce, occ, marker)
+    text = _render_one(solver, lora, tr, pk, us, ev, ce, occ)
     for target, items in ((trace, tr), (picks, pk), (uses, us), (ban_events, ev), (chance_events, ce)):
         _extend(target, items)
     if isinstance(occupied_out, dict):

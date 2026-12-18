@@ -180,10 +180,18 @@ def test_expand_positive_records_and_occupied_out():
         assert r.occupied == {"Outfit": {("Maid", None)}}
 
 
-def test_marker_is_passed_on_the_couple_off_path():
-    b = {"P": {"category": "X", "text": "a COUPLE b"}}
-    assert expansion.expand_positive("~P", b, 0, marker="COUPLE").text == "a \n b"
-    assert expansion.expand_positive("~P", b, 0).text == "a COUPLE b"
+def test_couple_off_block_texts_are_written_as_is():
+    # Design notes 57 (acceptance 2d): no marker, nothing translated on the Couple-off path.
+    b = {"P": {"category": "X", "text": "a COUPLE b"}, "Q": {"category": "X", "text": "a\nb"},
+         "R": {"category": "X", "text": "a --- b"}}
+    kw = dict(block="P", tab=0, forced=None, occupied=None, bans=None)
+    for name, want in (("P", "a COUPLE b"), ("Q", "a\nb"), ("R", "a --- b")):
+        assert engine.expand(f"~{name}", b, 0) == want
+        assert expansion.expand_positive(f"~{name}", b, 0).text == want
+        assert expansion.expand_negative(f"~{name}", b, 0)[0] == want
+        assert expansion.ad_text(f"~{name}", b, 0, **kw) == want
+    with pytest.raises(TypeError):
+        expansion.expand_positive("~P", b, 0, marker="COUPLE")
 
 
 # --- inherited occupied ----------------------------------------------------------------------------------------

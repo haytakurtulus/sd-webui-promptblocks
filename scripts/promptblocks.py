@@ -19,8 +19,6 @@ DEBUG_OPTION = "promptblocks_debug"
 # Section 52 step B: integrations, switchable in Settings -> PromptBlocks.
 COUPLE_OPTION = "promptblocks_couple"
 ADETAILER_OPTION = "promptblocks_adetailer"
-# Design notes 54.7 / 54.10 (R3): optional word that marks a Forge Couple region break inside block texts.
-REGION_MARKER_OPTION = "promptblocks_region_marker"
 # Design notes 56 (D5 / E3): categories whose blocks show the tab's "Forge Couple" panel (comma list).
 COUPLE_CATEGORIES_OPTION = "promptblocks_couple_categories"
 SEED_INFOTEXT_KEY = generate.SEED_INFOTEXT_KEY
@@ -42,12 +40,6 @@ def debug(*args):
 def option(name, default):
     # A missing option (settings not registered yet) counts as its default.
     return bool(getattr(shared.opts, name, default))
-
-
-def region_marker():
-    # Text setting; blank / missing / not text -> None (block new lines are Couple breaks, 54.10).
-    value = getattr(shared.opts, REGION_MARKER_OPTION, "")
-    return value.strip() or None if isinstance(value, str) else None
 
 
 def couple_categories():
@@ -163,7 +155,7 @@ class PromptBlocksScript(scripts.Script):
                          log=console, debug=debug,
                          adetailer_enabled=option(ADETAILER_OPTION, True),
                          couple_enabled=option(COUPLE_OPTION, False),
-                         adetailer_sort=adetailer_sort(), region_marker=region_marker())
+                         adetailer_sort=adetailer_sort())
 
     def postprocess_image(self, p, pp, *args):
         state.last_image = pp.image.copy()
@@ -241,8 +233,8 @@ def lora_aliases():
 # (pb_core stays free of WebUI imports).
 ui.set_lora_source(lora_roots, lora_aliases)
 # Health check (design notes 54.10 item 2): couple_lines notes only with Forge Couple installed and the
-# integration setting on, with the current "Region marker in blocks" setting (all read when the check runs).
-ui.set_couple_source(couple_lines_active, region_marker)
+# integration setting on (read when the check runs).
+ui.set_couple_source(couple_lines_active)
 # Section 56 step 3: the Forge Couple panel's category list for the tab JS (in GET /promptblocks/blocks).
 api.set_couple_categories_source(couple_categories)
 
@@ -270,7 +262,7 @@ def on_app_started(demo, app):
             req.prompt, req.seed, couple_payload=req.couple, ad_payload=req.adetailer,
             add_adetailer=req.add_adetailer, keep_loras=req.keep_loras,
             couple_enabled=option(COUPLE_OPTION, False), adetailer_enabled=option(ADETAILER_OPTION, True),
-            ad_sort=adetailer_sort(), marker=region_marker())
+            ad_sort=adetailer_sort())
 
     @app.post("/promptblocks/pin")
     def pin(req: PinRequest):
@@ -302,8 +294,7 @@ def on_app_started(demo, app):
     def couple_lines(req: CoupleLinesRequest):
         # Design notes 54.7 / 54.10 item 2: "Creates N Forge Couple region lines" under the tab's Text box;
         # nothing while the "Forge Couple integration" setting is off (read on every request).
-        return couple_hint.hint_response(req.separator, req.text, req.subs, marker=region_marker(),
-                                         enabled=option(COUPLE_OPTION, False))
+        return couple_hint.hint_response(req.separator, req.text, req.subs, enabled=option(COUPLE_OPTION, False))
 
     @app.post("/promptblocks/lora_links")
     def lora_links(req: LoraLinksRequest):
@@ -326,12 +317,6 @@ def on_ui_settings():
         ADETAILER_OPTION,
         shared.OptionInfo(True, "ADetailer integration (Add ADetailer text, Keep main LoRAs in ADetailer)",
                           section=section),
-    )
-    shared.opts.add_option(
-        REGION_MARKER_OPTION,
-        shared.OptionInfo("", "Region marker in blocks (Forge Couple: this word in a block text starts a new"
-                              " region line, and new lines in block texts are only layout; blank = every new"
-                              " line in a block text starts a region line)", section=section),
     )
     shared.opts.add_option(
         COUPLE_CATEGORIES_OPTION,

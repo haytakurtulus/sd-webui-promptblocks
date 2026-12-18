@@ -241,21 +241,18 @@ def _lora_finding(name, block):
 COUPLE_DEFAULT_SEPARATOR = "\n"
 
 
-def _couple_findings(name, block, marker):
+def _couple_findings(name, block):
     # couple_lines findings of one block: one per text (own text, usable sub-block texts) that creates two
     # or more Couple lines on its own (engine.couple_lines: tokens not expanded) under Couple's default
-    # separator and the given region marker word (None = new lines in block texts break).
+    # separator (a new line: every new line in a block text breaks, design notes 57).
     result = []
     for sub_name, text in subs.block_texts(block):
-        n = engine.couple_lines(text, COUPLE_DEFAULT_SEPARATOR, marker)
+        n = engine.couple_lines(text, COUPLE_DEFAULT_SEPARATOR)
         if n < 2:
             continue
-        detail = f"creates {n} Forge Couple region lines with Couple's default separator (new line)"
-        if marker:
-            detail += f" and the region marker {_code(marker)}"
-        else:
-            detail += ("; every new line in a block text starts a region line (a word set in Settings → "
-                       "PromptBlocks → *Region marker in blocks* makes new lines layout only)")
+        detail = (f"creates {n} Forge Couple region lines with Couple's default separator (new line); every "
+                  "new line in a block text starts a region line (with another Couple separator, e.g. "
+                  "`COUPLE`, new lines in block texts are plain text)")
         result.append(_finding("couple_lines", name, sub_name, detail))
     return result
 
@@ -336,13 +333,12 @@ def _ignored_findings(name, block):
     return result
 
 
-def report(blocks, thumb_names=None, couple=False, marker=None):
+def report(blocks, thumb_names=None, couple=False):
     """All findings for `blocks` (the "blocks" dict of blocks.json) and the given thumbnail names
     (see thumb_names(); None = do not check thumbnails). Sorted by kind (KINDS order), then block name.
     `couple`: True when Forge Couple is installed AND the "Forge Couple integration" setting is on (the
-    caller decides; pure module) -> couple_lines notes with Couple's default separator and the region `marker` word ("Region marker in blocks";
-    None / blank / not text = unset). Read-only; never raises on JSON-shaped input."""
-    marker = marker.strip() or None if isinstance(marker, str) else None
+    caller decides; pure module) -> couple_lines notes with Couple's default separator. Read-only; never
+    raises on JSON-shaped input."""
     findings = []
     if not isinstance(blocks, dict):
         findings.append(_finding("bad_block", None, None,
@@ -371,7 +367,7 @@ def report(blocks, thumb_names=None, couple=False, marker=None):
         if f:
             findings.append(f)
         if couple:
-            findings.extend(_couple_findings(name, block, marker))
+            findings.extend(_couple_findings(name, block))
         findings.extend(_ignored_findings(name, block))
 
     if thumb_names is not None:

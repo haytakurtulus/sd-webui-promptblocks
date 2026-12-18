@@ -496,15 +496,14 @@
         refresh(true);
     }
 
-    // ---------- Management tab: "⚠ Creates N Forge Couple region lines" (design notes 54.7 / 54.10 item 2) ----------
+    // ---------- Management tab: "⚠ Creates N Forge Couple region lines" (design notes 54.10 item 2 / 57) ----------
     // The line count is the server's (POST /promptblocks/couple_lines -> pb_core.couple_hint, the engine's own
     // break rule; never re-implemented here). Sent: the raw "Couple Separator" value of the txt2img Forge
     // Couple widget (#forge_couple_t2i .fc_separator, the same element the accordion preview reads), the form's
-    // CURRENT Text and sub-block rows; the server adds the "Region marker in blocks" setting and answers with no
-    // warnings while the "Forge Couple integration" setting is off (read per request). No Couple widget
+    // CURRENT Text and sub-block rows; the server answers with no warnings while the "Forge Couple integration" setting is off (read per request). No Couple widget
     // on the page (Couple not installed) -> no request, no warning. Couple's own Enable checkbox is not looked at
     // (the user may switch it on later). Triggers like the Civitai buttons: typing (debounced), the form signal
-    // (block (re)loaded: always asked again, the marker setting may have changed), status changes and a slow
+    // (block (re)loaded: always asked again, the integration setting may have changed), status changes and a slow
     // poll that also notices a changed separator; a request is only sent when what it would send changed.
     // Lines are text only (textContent), never HTML.
     const COUPLE_LINES_DEBOUNCE_MS = 400;

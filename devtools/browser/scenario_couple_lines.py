@@ -1,10 +1,12 @@
-"""Scenario: design notes 54.7 / 54.10 item 2 in the real management tab - the "⚠ Creates N Forge Couple region
+"""Scenario: design notes 54.10 item 2 / 57 in the real management tab - the "⚠ Creates N Forge Couple region
 lines" warning under the Text box and per sub-block row under the sub-block rows. The count comes from the server
 (POST /promptblocks/couple_lines -> pb_core.couple_hint), the separator from the txt2img Forge Couple widget
-(preview_tab.py PB_FAKE_COUPLE puts a minimal stand-in into the other tab), the marker from the server setting
-(PB_REGION_MARKER). Follows tile switches, New, typing (debounce) and a changed separator (poll).
+(preview_tab.py PB_FAKE_COUPLE puts a minimal stand-in into the other tab). Breaks in block texts follow the
+template rule (design notes 57): only the active separator; a block new line breaks only when the separator is a
+new line. Follows tile switches, New, typing (debounce) and a changed separator (poll).
 
-Parts: A = Couple separator empty (Couple's default: new line), no marker; B = same with the marker "COUPLE";
+Parts: A = Couple separator empty (Couple's default: new line); B = Couple separator "COUPLE" from the start
+(block new lines are plain text);
 C = no Couple widget on the page (Couple not installed): no request, no warning; D = Couple widget there but the
 "Forge Couple integration" setting off (PB_COUPLE_INTEGRATION=0): the route answers with no warning. Exit code 0 =
 all passed.
@@ -19,7 +21,8 @@ EXTRA = {
     "pose3": {"category": "PPose", "text": "2girls, hugging\n%PCharacter\n%PCharacter"},
     "outfitted": {"category": "Clothes", "text": "plain",
                   "subs": [{"name": "layered", "text": "jacket\nskirt", "mode": "include", "slot": None}]},
-    "markerpose": {"category": "PPose", "text": "a COUPLE b COUPLE c"},
+    "couplepose": {"category": "PPose", "text": "a COUPLE b COUPLE c"},
+    "mixedpose": {"category": "PPose", "text": "a\nb COUPLE c"},
 }
 
 LINES = """const box = id => document.querySelector(id);
@@ -73,11 +76,11 @@ async def part_a(b):
     await expect_lines(b, "A1 pose3 (2 block new lines, default separator): 3 lines", [THREE], [])
     await tile(b, "outfitted")
     await expect_lines(b, "A2 outfitted: only the sub-block row warns", [], [SUB_TWO])
-    await tile(b, "markerpose")
-    await expect_lines(b, "A3 markerpose without marker setting: no warning", [], [])
+    await tile(b, "couplepose")
+    await expect_lines(b, "A3 couplepose with the default separator (new line): no warning", [], [])
     # The separator changed in txt2img (the poll notices it while the form is shown).
     await set_separator(b, "COUPLE")
-    await expect_lines(b, "A4 separator COUPLE typed in Couple: markerpose now 3 lines", [THREE], [], timeout=6)
+    await expect_lines(b, "A4 separator COUPLE typed in Couple: couplepose now 3 lines", [THREE], [], timeout=6)
     await tile(b, "rin")
     await expect_lines(b, "A5 rin: no warning", [], [])
     await set_separator(b, "SEP")
@@ -99,11 +102,13 @@ async def part_a(b):
 async def part_b(b):
     await load_tab(b)
     await tile(b, "pose3")
-    await expect_lines(b, "B1 marker set: pose3's new lines are layout, no warning", [], [])
-    await tile(b, "markerpose")
-    await expect_lines(b, "B2 marker set: markerpose 3 lines", [THREE], [])
+    await expect_lines(b, "B1 separator COUPLE: pose3's new lines are plain text, no warning", [], [])
+    await tile(b, "couplepose")
+    await expect_lines(b, "B2 separator COUPLE: couplepose 3 lines", [THREE], [])
+    await tile(b, "mixedpose")
+    await expect_lines(b, "B3 separator COUPLE: mixedpose's new line is plain text, 2 lines", [TWO], [])
     await tile(b, "outfitted")
-    await expect_lines(b, "B3 marker set: no sub-block warning for a layout new line", [], [])
+    await expect_lines(b, "B4 separator COUPLE: no sub-block warning for a block new line", [], [])
     await check_page_errors(b)
 
 
@@ -134,7 +139,7 @@ async def part_d(b):
 if __name__ == "__main__":
     extra = json.dumps(EXTRA)
     run_part("tab", part_a, {"PB_EXTRA_BLOCKS": extra, "PB_FAKE_COUPLE": "-"})
-    run_part("tab", part_b, {"PB_EXTRA_BLOCKS": extra, "PB_FAKE_COUPLE": "-", "PB_REGION_MARKER": "COUPLE"})
+    run_part("tab", part_b, {"PB_EXTRA_BLOCKS": extra, "PB_FAKE_COUPLE": "COUPLE"})
     run_part("tab", part_c, {"PB_EXTRA_BLOCKS": extra})
     run_part("tab", part_d, {"PB_EXTRA_BLOCKS": extra, "PB_FAKE_COUPLE": "-", "PB_COUPLE_INTEGRATION": "0"})
     finish()

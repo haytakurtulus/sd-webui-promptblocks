@@ -51,11 +51,10 @@ def ad_scope(block, tab, region=None):
     return (AD, "all" if region is None else f"r{region}", block, f"tab{tab}")
 
 
-def expand_positive(prompt, blocks, seed, couple=None, marker=None, occupied=None):
+def expand_positive(prompt, blocks, seed, couple=None, occupied=None):
     """Expand one positive prompt (main or hires) with LoRAs, recording everything. Returns Positive.
 
-    couple=None: engine.expand, scope ("pos", "main"); `marker` is the 54.7 "Region marker in blocks" word
-    (written as a new line in block texts on this Couple-off path), `occupied` slots occupied from outside.
+    couple=None: engine.expand, scope ("pos", "main"); `occupied` slots occupied from outside.
     couple = {"separator": active Couple separator, "background": None | "first" | "last"} (Basic mode
     on): engine.expand_lines, domain ("pos",); `structure` is its structure ("single" or "regions").
     expand_lines has no outside-occupied input, so `occupied` together with `couple` -> ValueError.
@@ -64,30 +63,27 @@ def expand_positive(prompt, blocks, seed, couple=None, marker=None, occupied=Non
     rec = dict(picks=r.picks, trace=r.trace, uses=r.uses, ban_events=r.ban_events, chance_events=r.chance_events,
                occupied_out=r.occupied)
     if couple is None:
-        r.text = engine.expand(prompt, blocks, seed, scope=pos_scope(), lora=True, marker=marker, occupied=occupied,
-                               **rec)
+        r.text = engine.expand(prompt, blocks, seed, scope=pos_scope(), lora=True, occupied=occupied, **rec)
         return r
     if occupied:
         raise ValueError("occupied= is not supported with couple= (Couple lines start empty)")
     if not isinstance(couple, dict):
         raise TypeError("couple must be None or a dict with 'separator' and 'background'")
     r.text, r.structure = engine.expand_lines(prompt, blocks, seed, separator=couple.get("separator"),
-                                              background=couple.get("background"), marker=marker,
+                                              background=couple.get("background"),
                                               scope=(POS,), lora=True, **rec)
     return r
 
 
-def expand_negative(prompt, blocks, seed, marker=None):
+def expand_negative(prompt, blocks, seed):
     """Expand one negative prompt (main or hires): scope ("neg", "main"), no LoRA, no forced picks, no
-    outside slots. `marker`: the 54.7 "Region marker in blocks" word, written as a new line in block texts
-    (54.9 4.3: it never reaches the model as literal text; template untouched; None / blank = unset).
-    Returns (text, ban_events). Raises parser.BlockCycleError like the engine."""
+    outside slots. Returns (text, ban_events). Raises parser.BlockCycleError like the engine."""
     events = []
-    text = engine.expand(prompt, blocks, seed, scope=neg_scope(), lora=False, ban_events=events, marker=marker)
+    text = engine.expand(prompt, blocks, seed, scope=neg_scope(), lora=False, ban_events=events)
     return text, events
 
 
-def ad_text(text, blocks, seed, *, block, tab, region=None, forced, occupied, bans, ban_events=None, marker=None):
+def ad_text(text, blocks, seed, *, block, tab, region=None, forced, occupied, bans, ban_events=None):
     """One ADetailer text of block `block` for tab `tab` (and Couple region `region`, None = not routed),
     expanded in its own scope ad_scope(block, tab, region): no LoRA, nested_chance=True (a %Cat?NN rolls
     but never takes / checks a slot and reports no chance event, as adetailer.resolve_text today),
@@ -95,11 +91,9 @@ def ad_text(text, blocks, seed, *, block, tab, region=None, forced, occupied, ba
     main prompt / line it belongs to (inherited: steers slotted sub-blocks and *slot pools), `bans` the
     image's ban set ({banner: tokens}, active from the start). `forced` / `occupied` / `bans` are required
     keywords (None = none) so a caller cannot forget the inherited state. `ban_events`: list, appended to.
-    `marker`: as expand_negative (written as a new line in block texts reached from the ADetailer text).
     Returns the text stripped. Raises parser.BlockCycleError like the engine."""
     return engine.expand(text, blocks, seed, scope=ad_scope(block, tab, region), lora=False, forced=forced,
-                         occupied=occupied, bans=bans, ban_events=ban_events, nested_chance=True,
-                         marker=marker).strip()
+                         occupied=occupied, bans=bans, ban_events=ban_events, nested_chance=True).strip()
 
 
 def check(text, blocks, *, lora=True, seed=0, decisions_out=None, cache=None):

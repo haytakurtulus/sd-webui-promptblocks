@@ -170,8 +170,7 @@ def line_uses(line, bg):
     return common + own if bg.get("index", 0) < line.get("index", 0) else own + common
 
 
-def image_plan(blocks, structure, expanded, seed, *, with_additions=True, keep_loras=True, errors=None,
-               marker=None):
+def image_plan(blocks, structure, expanded, seed, *, with_additions=True, keep_loras=True, errors=None):
     """ImagePlan of one image from its final line structure (engine.expand_lines, picks.expand_one), or
     None when it has no Couple regions (plan_lines). One part per region line, in text order:
     - base: face_text(background line text, own line text);
@@ -183,8 +182,7 @@ def image_plan(blocks, structure, expanded, seed, *, with_additions=True, keep_l
     `with_additions` False -> no block ADetailer texts (only the automatic prompts). `keep_loras` False
     ("Keep main LoRAs in ADetailer" off) -> the automatic parts get the LoRA tags of `expanded` (in order,
     no duplicates), as ADetailer's own empty-prompt fallback would have them. `errors`: as
-    adetailer.image_additions. `marker`: the region marker setting (written as a new line in block texts
-    reached from ADetailer texts, expansion.ad_text)."""
+    adetailer.image_additions."""
     found = plan_lines(structure)
     if found is None or not isinstance(expanded, str):
         return None
@@ -199,20 +197,19 @@ def image_plan(blocks, structure, expanded, seed, *, with_additions=True, keep_l
         region = line.get("region")
         per_region.append(adetailer.image_additions(
             blocks, line_uses(line, bg), seed, errors, forced=line.get("forced"),
-            occupied=line.get("occupied"), region=region if isinstance(region, int) else k, marker=marker))
+            occupied=line.get("occupied"), region=region if isinstance(region, int) else k))
     additions = [[per_region[k][t] for k in range(len(others))] for t in range(adetailer.TABS)]
     loras = [] if keep_loras else split_lora_tags(expanded)[1]
     return ImagePlan(bases, additions, expanded, loras)
 
 
-def build_plans(blocks, structures, expanded, seeds, *, with_additions=True, keep_loras=True, errors=None,
-                marker=None):
+def build_plans(blocks, structures, expanded, seeds, *, with_additions=True, keep_loras=True, errors=None):
     """{job-wide image index: ImagePlan} for every image that has one (image_plan over the index-aligned
     lists of structures, expanded prompts and Block seeds); {} when none."""
     result = {}
     for i, (structure, exp, seed) in enumerate(zip(structures, expanded, seeds)):
         plan = image_plan(blocks, structure, exp, seed, with_additions=with_additions, keep_loras=keep_loras,
-                          errors=errors, marker=marker)
+                          errors=errors)
         if plan is not None:
             result[i] = plan
     return result

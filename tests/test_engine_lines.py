@@ -1,4 +1,4 @@
-"""pb_core.engine.expand_lines: Forge Couple lines, regions and structural blocks (design notes 54.6 / 54.7,
+"""pb_core.engine.expand_lines: Forge Couple lines, regions and structural blocks (design notes 54.6 / 57,
 step 2b; not wired in). Properties over seed ranges plus a few golden vectors. Pure: no data/ folder is touched
 (the engine never reads files; the autouse fixture redirects storage anyway)."""
 
@@ -115,40 +115,75 @@ def test_per_line_records_occupied_and_forced():
 def test_structure_shape():
     b = hug_blocks()
     _, st = xl("%PPose", b, 1)
-    assert set(st) == {"kind", "needed", "separator", "background", "marker", "lines"}
+    assert set(st) == {"kind", "needed", "separator", "background", "lines"}
     assert set(st["lines"][0]) == {"index", "role", "region", "text", "uses", "picks", "trace", "ban_events",
                                    "chance_events", "own_occupied", "occupied", "forced"}
     _, st = xl("~Alice", b, 1)
     assert st["kind"] == "single" and [line["role"] for line in st["lines"]] == ["main"]
 
 
-# --- separator / marker translation (54.7) -----------------------------------------------------------------------
+# --- breaks: only the active separator, in the template and in block texts (design notes 57) -------------------
 
-def test_couple_separator_word_splits_into_the_same_lines():
+def as_sep(blocks, sep):
+    """A copy of `blocks` whose block / sub-block new lines are written as " SEP " (same picks: block pieces
+    are keyed by position, so the lines are the same as with the new-line versions and a new-line separator)."""
+    out = copy.deepcopy(blocks)
+    for b in out.values():
+        b["text"] = b["text"].replace("\n", f" {sep} ")
+        for s in b.get("subs", []):
+            s["text"] = s["text"].replace("\n", f" {sep} ")
+    return out
+
+
+@pytest.mark.parametrize("sep", ["COUPLE", "---"])
+def test_word_separator_in_blocks_splits_into_the_same_lines(sep):
     b = hug_blocks()
+    bs = as_sep(b, sep)
     for seed in SEEDS:
         t_nl, st_nl = xl("%PPose, ~Swimsuit", b, seed)
-        t_cp, st_cp = xl("%PPose, ~Swimsuit", b, seed, sep="COUPLE")
-        assert "\n" not in t_cp and t_cp.count("COUPLE") == 2
-        assert " COUPLE " in t_cp
-        assert split_strip(t_cp, "COUPLE") == lines_of(st_cp) == lines_of(st_nl) == split_strip(t_nl, "\n")
+        t_w, st_w = xl("%PPose, ~Swimsuit", bs, seed, sep=sep)
+        assert "\n" not in t_w and t_w.count(sep) == 2 and f" {sep} " in t_w
+        assert split_strip(t_w, sep) == lines_of(st_w) == lines_of(st_nl) == split_strip(t_nl, "\n")
 
 
-def test_marker_word_in_a_block_is_a_break():
-    b = hug_blocks()
-    b["HugM"] = {"category": "PPoseM", "text": HUG.replace("\n", " BREAKX ")}
-    for seed in range(100):
-        t1, st1 = xl("%PPoseM", b, seed, marker="BREAKX")
-        t2, st2 = xl("%PPoseM", b, seed, sep="COUPLE", marker="BREAKX")
-        assert st1["kind"] == st2["kind"] == "regions" and len(st1["lines"]) == 3
-        assert "BREAKX" not in t1 and "BREAKX" not in t2
-        assert split_strip(t1, "\n") == lines_of(st1) == lines_of(st2) == split_strip(t2, "COUPLE")
-    t, st = xl("%PPoseM", b, 0)  # no marker set: plain text, one line
-    assert st["kind"] == "single" and "BREAKX" in t
-    # whole word only; with a marker set a block new line is layout text, the literal separator still breaks
-    b["Word"] = {"category": "W", "text": "a BREAKXY b COUPLE c BREAKX d"}
-    _, st = xl("~Word", b, 0, sep="COUPLE", marker="BREAKX")
-    assert lines_of(st) == ["a BREAKXY b", "c", "d"]
+def test_newline_separator_block_new_line_is_a_break():
+    # Acceptance 2a: Couple's default separator (a new line) -> a new line in a block text breaks.
+    b = {"B": {"category": "X", "text": "a\nb"}}
+    text, st = xl("~B", b, 0, bg=None)
+    assert st["kind"] == "regions" and lines_of(st) == ["a", "b"] and text == "a\nb"
+    text, st = xl("x\n~B", b, 0, bg="first")
+    assert st["kind"] == "regions" and lines_of(st) == ["x", "a", "b"] and text == "x\na\nb"
+    assert engine.couple_lines("a\nb", NL) == 2
+
+
+@pytest.mark.parametrize("sep", ["COUPLE", "---"])
+def test_word_separator_block_new_line_is_plain_text(sep):
+    # Acceptance 2b / 2c: a new line in a block text is plain text, written as is, never a break and never
+    # translated; the separator typed in a block text breaks and is written as is (no spaces added).
+    b = {"B": {"category": "X", "text": "a\nb"}, "W": {"category": "X", "text": f"a {sep} b"},
+         "T": {"category": "X", "text": f"a{sep}b"}, "M": {"category": "X", "text": f"m1 {sep} m2\nm3"}}
+    for seed in range(5):
+        text, st = xl("~B", b, seed, sep=sep, bg=None)
+        assert st["kind"] == "single" and len(st["lines"]) == 1 and text == "a\nb" and sep not in text
+        text, st = xl("~W", b, seed, sep=sep, bg=None)
+        assert st["kind"] == "regions" and lines_of(st) == ["a", "b"] and text == f"a {sep} b"
+        text, st = xl("~T", b, seed, sep=sep, bg=None)
+        assert st["kind"] == "regions" and lines_of(st) == ["a", "b"] and text == f"a{sep}b"
+        text, st = xl(f"q {sep} ~M {sep} r", b, seed, sep=sep)
+        assert lines_of(st) == ["q", "m1", "m2\nm3", "r"] and text == f"q {sep} m1 {sep} m2\nm3 {sep} r"
+    assert engine.couple_lines("a\nb", sep) == 1 and engine.couple_lines(f"a {sep} b\nc", sep) == 2
+
+
+def test_separator_is_matched_like_couples_own_split():
+    # Couple splits the final text with str.split(separator): a separator inside a longer word splits too.
+    b = {"Word": {"category": "W", "text": "a COUPLEY b COUPLE c"}}
+    text, st = xl("~Word", b, 0, sep="COUPLE")
+    assert lines_of(st) == ["a", "Y b", "c"] == split_strip(text, "COUPLE")
+    # A separator inside a ~ / % token is not a break (the token is expanded, so it never reaches Couple).
+    b = {"COUPLE": {"category": "Odd", "text": "cx"}, "Ref": {"category": "Odd", "text": "~COUPLE, q"}}
+    text, st = xl("~Ref", b, 0, sep="COUPLE", bg=None)
+    assert st["kind"] == "single" and text == "cx, q"
+    assert engine.couple_lines("~COUPLE, q", "COUPLE") == 1
 
 
 def test_literal_separator_in_a_block_splits_and_template_newline_does_not():
@@ -156,179 +191,192 @@ def test_literal_separator_in_a_block_splits_and_template_newline_does_not():
     b["DuoC"] = {"category": "X", "text": "alice COUPLE bella"}
     text, st = xl("~DuoC", b, 0, sep="COUPLE", bg=None)
     assert st["kind"] == "regions" and lines_of(st) == ["alice", "bella"] and text == "alice COUPLE bella"
+    bc = as_sep(b, "COUPLE")
     for seed in range(50):
         text, st = xl("a\nb\n%PEmotion", b, seed, sep="COUPLE", bg=None)
         assert st["kind"] == "single" and text == engine.expand("a\nb\n%PEmotion", b, seed)
-        text, st = xl("intro\n~Hug", b, seed, sep="COUPLE")
+        text, st = xl("intro\n~Hug", bc, seed, sep="COUPLE")
         assert st["kind"] == "regions" and lines_of(st)[0] == "intro\n2girls, hugging"
         assert split_strip(text, "COUPLE") == lines_of(st)
+        # Hug written with new lines: with the COUPLE separator they are plain text -> one line only.
+        text, st = xl("intro\n~Hug", b, seed, sep="COUPLE")
+        assert st["kind"] == "single" and text == engine.expand("intro\n~Hug", b, seed) and "COUPLE" not in text
 
 
-# --- layout new lines in blocks when a marker is set (54.10 item 1) ------------------------------------------------
+# --- new lines in blocks (54.10 finding, accepted again by 57) ------------------------------------------------------
 
 def layout_blocks():
     return {
         "Two": {"category": "Cat", "text": "a\nb"},
         "c1": {"category": "Cat", "text": "c1"},
         "c2": {"category": "Cat", "text": "c2"},
-        "Mk": {"category": "CatM", "text": "a MARK b"},
+        "Mk": {"category": "CatM", "text": "a COUPLE b"},
         "d1": {"category": "CatM", "text": "d1"},
         "L": {"category": "X", "text": "x1\nx2"},
         "LSub": {"category": "X", "text": "own", "subs": [sub("s", "s1\ns2")]},
         "Y": {"category": "X", "text": "y1 COUPLE y2"},
-        "Z": {"category": "X", "text": "z1 MARK z2"},
-        "Mixed": {"category": "X", "text": "m1 MARK m2\nm3"},
-        "P": {"category": "X", "text": "x\n%Pool MARK %Pool"},
+        "Mixed": {"category": "X", "text": "m1 COUPLE m2\nm3"},
+        "P": {"category": "X", "text": "x\n%Pool COUPLE %Pool"},
         "p1": {"category": "Pool", "text": "p1"},
         "p2": {"category": "Pool", "text": "p2"},
         "p3": {"category": "Pool", "text": "p3"},
     }
 
 
-def test_marker_set_layout_new_line_in_a_block_is_no_break():
+def test_word_separator_new_line_in_a_block_is_no_break():
     b = layout_blocks()
-    used = old_rule_four = 0
+    used = nl_four = 0
     for seed in range(300):
         us, ev = [], []
-        text, st = xl("q\n%Cat\n%Cat", b, seed, marker="MARK", uses=us, ban_events=ev)
-        assert st["kind"] == "regions" and len(st["lines"]) == 3 and len(text.split("\n")) == 3
+        text, st = xl("q COUPLE %Cat COUPLE %Cat", b, seed, sep="COUPLE", uses=us, ban_events=ev)
+        assert st["kind"] == "regions" and len(st["lines"]) == 3 and len(text.split("COUPLE")) == 3
         assert not any(e.get("lines") for e in ev)
-        assert split_strip(text, "\n") == lines_of(st)
+        assert split_strip(text, "COUPLE") == lines_of(st)
         if any(u["block"] == "Two" for u in us):
             used += 1
-            assert "a b" in lines_of(st)[1:] and "a\nb" not in text
-        old_rule_four += len(xl("q\n%Cat\n%Cat", b, seed)[1]["lines"]) == 4  # marker unset: today's rule
-    assert used > 50 and old_rule_four > 50
+            assert "a\nb" in lines_of(st)[1:] and "a\nb" in text
+        # Couple's default separator: a block new line is a break (accepted consequence of 57).
+        nl_four += len(xl("q\n%Cat\n%Cat", b, seed)[1]["lines"]) == 4
+    assert used > 50 and nl_four > 50
 
 
-def test_marker_set_marker_word_in_a_block_still_adds_a_line():
+def test_word_separator_in_a_block_still_adds_a_line():
     b = layout_blocks()
     seen = 0
     for seed in range(300):
         us = []
-        text, st = xl("q\n%CatM\n%CatM", b, seed, marker="MARK", uses=us)
+        text, st = xl("q COUPLE %CatM COUPLE %CatM", b, seed, sep="COUPLE", uses=us)
         n_mk = sum(u["block"] == "Mk" for u in us)
         assert st["kind"] == "regions" and len(st["lines"]) == 3 + n_mk
-        assert "MARK" not in text and split_strip(text, "\n") == lines_of(st)
+        assert split_strip(text, "COUPLE") == lines_of(st)
         if n_mk:
             seen += 1
             assert "a" in lines_of(st) and "b" in lines_of(st)
     assert seen > 50
 
 
-def test_marker_set_word_separator_keeps_layout_new_line():
+def test_word_separator_keeps_block_new_lines_as_written():
     b = layout_blocks()
     for seed in range(20):
         ev = []
-        text, st = xl("q COUPLE ~L COUPLE r", b, seed, sep="COUPLE", marker="MARK", ban_events=ev)
+        text, st = xl("q COUPLE ~L COUPLE r", b, seed, sep="COUPLE", ban_events=ev)
         assert st["kind"] == "regions" and lines_of(st) == ["q", "x1\nx2", "r"] and text == "q COUPLE x1\nx2 COUPLE r"
         assert ev == []
-        text, st = xl("q COUPLE ~LSub COUPLE r", b, seed, sep="COUPLE", marker="MARK")
+        text, st = xl("q COUPLE ~LSub COUPLE r", b, seed, sep="COUPLE")
         assert lines_of(st) == ["q", "own, s1\ns2", "r"]
-    text, st = xl("~Y", b, 0, sep="COUPLE", bg=None, marker="MARK")   # literal separator: still a break
+    text, st = xl("~Y", b, 0, sep="COUPLE", bg=None)
     assert st["kind"] == "regions" and lines_of(st) == ["y1", "y2"] and text == "y1 COUPLE y2"
-    text, st = xl("~Z", b, 0, sep="COUPLE", bg=None, marker="MARK")   # marker: still a break
-    assert st["kind"] == "regions" and lines_of(st) == ["z1", "z2"] and text == "z1 COUPLE z2"
-    text, st = xl("~Mixed", b, 0, sep="COUPLE", bg=None, marker="MARK")
+    text, st = xl("~Mixed", b, 0, sep="COUPLE", bg=None)
     assert lines_of(st) == ["m1", "m2\nm3"] and text == "m1 COUPLE m2\nm3"
-    # newline separator: only the marker breaks, the layout new line becomes a space, the template is untouched
-    text, st = xl("~Mixed\nt", b, 0, bg=None, marker="MARK")
-    assert lines_of(st) == ["m1", "m2 m3", "t"] and text == "m1 \n m2 m3\nt"
+    # New-line separator: the new line breaks, the word is plain text; nothing is rewritten.
+    text, st = xl("~Mixed\nt", b, 0, bg=None)
+    assert lines_of(st) == ["m1 COUPLE m2", "m3", "t"] and text == "m1 COUPLE m2\nm3\nt"
 
 
-def test_marker_set_single_and_expand_keep_layout_new_lines():
+def test_single_result_and_expand_write_block_texts_as_is():
     b = layout_blocks()
     for seed in range(20):
-        for sep in (NL, "COUPLE"):
-            text, st = xl("~L, ~Mixed", b, seed, sep=sep, bg="first", marker="MARK")
+        for sep in ("COUPLE", "---"):
+            text, st = xl("~L, ~Mixed", b, seed, sep=sep, bg="first")
             assert st["kind"] == "single"
-            assert text == "x1\nx2, m1 \n m2\nm3" == engine.expand("~L, ~Mixed", b, seed, marker="MARK")
-        assert xl("~LSub", b, seed, bg=None, marker="MARK")[0] == "own, s1\ns2"
+            assert text == "x1\nx2, m1 COUPLE m2\nm3" == engine.expand("~L, ~Mixed", b, seed)
+        assert xl("~LSub", b, seed, sep="COUPLE", bg=None)[0] == "own, s1\ns2"
 
 
-def test_marker_set_block_piece_keys_count_only_real_breaks():
+def test_block_piece_keys_count_only_real_breaks():
     b = layout_blocks()
     pool = [("p1", 1), ("p2", 1), ("p3", 1)]
     E = "pos/main/block/P#0"
     for seed in range(100):
-        text, st = xl("~P", b, seed, bg=None, marker="MARK")
+        # COUPLE separator: the block new line is plain text; COUPLE splits P's text into piece 0 and 1.
+        text, st = xl("~P", b, seed, sep="COUPLE", bg=None)
         assert st["kind"] == "regions" and len(st["lines"]) == 2
         c0 = rng.rank_weighted(seed, E + "/line/0/pick/Pool#0", pool)[0]
         c1 = rng.rank_weighted(seed, E + "/line/1/pick/Pool#0", pool)[0]
-        assert lines_of(st) == [f"x {c0}", c1]
-        # marker unset: the new line is the break (MARK is plain text), both %Pool on piece line/1 (#0, #1)
+        assert lines_of(st) == [f"x\n{c0}", c1]
+        # New-line separator: the new line is the break (COUPLE is plain text), both %Pool on piece line/1.
         _, st0 = xl("~P", b, seed, bg=None)
         d0 = rng.rank_weighted(seed, E + "/line/1/pick/Pool#0", pool)[0]
         d1 = rng.rank_weighted(seed, E + "/line/1/pick/Pool#1", pool)[0]
-        assert lines_of(st0) == ["x", f"{d0} MARK {d1}"]
+        assert lines_of(st0) == ["x", f"{d0} COUPLE {d1}"]
 
 
-def marker_blocks():
+WRITTEN_AS_IS = [
+    ("~K", "k1 COUPLE k2"),     # separator word in a block, too few lines: stays as written
+    ("~N", "n1\nn2"),           # block new line stays
+    ("~D", "d1 --- d2"),
+    ("~Ref", "bx, q"),          # the separator spelled inside a block name is a token
+]
+
+
+@pytest.mark.parametrize("prompt,want", WRITTEN_AS_IS)
+def test_too_few_lines_and_couple_off_write_block_texts_as_is(prompt, want):
+    # Acceptance 2d: nothing is translated, with Couple off (expand) or below Couple's minimum ("single").
     b = hug_blocks()
+    b.update({"K": {"category": "Kc", "text": "k1 COUPLE k2"}, "N": {"category": "Kc", "text": "n1\nn2"},
+              "D": {"category": "Kc", "text": "d1 --- d2"}, "COUPLE": {"category": "Odd", "text": "bx"},
+              "Ref": {"category": "Odd", "text": "~COUPLE, q"}})
+    for seed in range(5):
+        assert engine.expand(prompt, b, seed) == want
+        for sep in ("COUPLE", "---"):
+            text, st = xl(prompt, b, seed, sep=sep, bg="first")
+            assert st["kind"] == "single" and text == want and st["lines"][0]["text"] == want
+
+
+def test_no_marker_parameter_any_more():
+    # Design notes 57: the "Region marker in blocks" setting and every `marker` argument are gone.
+    import inspect
+    from pb_core import ad_regions, adetailer, couple_hint, expansion, generate, health, preview
+    funcs = [engine.expand, engine.expand_lines, engine.couple_lines, expansion.expand_positive,
+             expansion.expand_negative, expansion.ad_text, picks.expand_one, picks.expand_recorded,
+             adetailer.resolve_text, adetailer.image_additions, adetailer.all_additions, ad_regions.image_plan,
+             ad_regions.build_plans, couple_hint.hint_response, health.report, preview.preview_response,
+             preview.couple_switch_step, generate.process, generate.expand_negative_list,
+             generate.store_adetailer_additions, generate.store_region_plans, generate.positive_pass]
+    for f in funcs:
+        params = inspect.signature(f).parameters
+        assert "marker" not in params and "region_marker" not in params, f.__qualname__
+    with pytest.raises(TypeError):
+        engine.expand("x", {}, 0, marker="COUPLE")
+    _, st = xl("x", {}, 0)
+    assert "marker" not in st
+
+
+# --- Couple splits the FINAL text itself: the lines must match its split (the bug behind 57) --------------------
+
+def mixed_blocks(sep):
+    """fuzz_blocks plus blocks whose texts mix new lines and the separator word."""
+    b = fuzz_blocks()
     b.update({
-        "M": {"category": "Mk", "text": "m1 BREAKX m2"},
-        "MSub": {"category": "Mk", "text": "own", "subs": [sub("s", "s1 BREAKX s2")]},
-        "K": {"category": "Kc", "text": "k1 COUPLE k2"},
-        "N": {"category": "Kc", "text": "n1\nn2"},
-        "BREAKX": {"category": "Odd", "text": "bx"},
-        "Ref": {"category": "Odd", "text": "~BREAKX, q"},
-        "Ref2": {"category": "Odd", "text": "~BREAKXY BREAKXY, BREAKX_1 q"},
-        "Mixed": {"category": "Mx", "text": "%PEmotion BREAKX ~Ref"},
+        "Mix": {"category": "PPose", "text": f"mix\n%PCharacter {sep} %PCharacter, %PEmotion"},
+        "Lay": {"category": "PCharacter", "text": "lay\nout", "subs": [sub("s", f"s1 {sep} s2\ns3", "random")]},
+        "Odd": {"category": "PEmotion", "text": f"o1{sep}o2"},
     })
     return b
 
 
-MARKER_CASES = [
-    ("~M", "m1 \n m2"),
-    ("~MSub", "own, s1 \n s2"),
-    ("BREAKX, ~M BREAKX", "BREAKX, m1 \n m2 BREAKX"),   # template marker left alone
-    ("~K", "k1 COUPLE k2"),                              # literal separator in a block stays
-    ("~N", "n1\nn2"),                                    # block new line stays
-    ("~Ref", "bx, q"),                                   # marker spelled as a block name: a token
-    ("~Ref2", "~BREAKXY BREAKXY, BREAKX_1 q"),           # unknown token / not a whole word
-]
-
-
-@pytest.mark.parametrize("prompt,want", MARKER_CASES)
-def test_marker_without_lines_is_written_as_new_line(prompt, want):
-    # 4.3: below Couple's minimum the marker word in block texts never reaches the model as text.
-    b = marker_blocks()
-    for seed in range(5):
-        text, st = xl(prompt, b, seed, sep="COUPLE", bg="first", marker="BREAKX")
-        assert st["kind"] == "single" and text == want and st["lines"][0]["text"] == want
-        assert engine.expand(prompt, b, seed, marker="BREAKX") == want          # Couple-off path
-        assert engine.expand(prompt, b, seed, marker="  BREAKX ") == want       # stripped
-        assert xl(prompt, b, seed, bg="first", marker="BREAKX")[0] == want      # new-line separator
-    text, st = xl(prompt, b, 0, sep="COUPLE", bg="first")
-    assert st["kind"] == "single" and text == engine.expand(prompt, b, 0)       # no marker: untouched
-
-
-def test_marker_without_lines_nested_and_identical_records():
-    b = marker_blocks()
-    for seed in SEEDS:
-        r1 = {k: [] for k in ("trace", "picks", "uses", "ban_events", "chance_events")}
-        r2 = {k: [] for k in r1}
-        want = engine.expand("~Mixed", b, seed, marker="BREAKX", **r1)
-        text, st = xl("~Mixed", b, seed, sep="COUPLE", bg="first", marker="BREAKX", **r2)
-        assert st["kind"] == "single" and text == want and r1 == r2
-        assert want.endswith(" \n bx, q") and "BREAKX" not in want
-        assert want == engine.expand("~Mixed", b, seed).replace("BREAKX", "\n")  # same picks, keys unchanged
-
-
-def test_expand_marker_none_or_blank_is_identical():
-    b = fuzz_blocks()
-    b["M"] = {"category": "PEmotion", "text": "m1 BREAKX m2, %PCharacter"}
-    for seed in range(120):
-        prompt, _ = fuzz_prompt(seed)
-        prompt += ", BREAKX, %PEmotion"
-        r0 = {k: [] for k in ("trace", "picks", "uses", "ban_events", "chance_events")}
-        want = engine.expand(prompt, b, seed, **r0)
-        for marker in (None, "", "   "):
-            r = {k: [] for k in r0}
-            assert engine.expand(prompt, b, seed, marker=marker, **r) == want and r == r0
-        assert "BREAKX" in want  # the template marker is never touched
-    with pytest.raises(ValueError):
-        engine.expand("x", b, 0, marker=5)
+@pytest.mark.parametrize("sep", [NL, "COUPLE", "---"])
+def test_lines_match_couples_own_split_fuzz(sep):
+    # Acceptance 2e: "regions" -> len(text.split(sep)) is the line count; "single" -> below Couple's minimum.
+    word = "COUPLE" if sep == NL else sep
+    sets = [fuzz_blocks(), mixed_blocks(word)]
+    if sep != NL:
+        sets += [as_sep(fuzz_blocks(), sep), mixed_blocks(sep), as_sep(mixed_blocks("COUPLE"), sep)]
+    kinds = set()
+    for b in sets:
+        for seed in range(120):
+            prompt, bg = fuzz_prompt(seed)
+            for template in {prompt, prompt.replace("\n", f" {sep} ")}:
+                text, st = xl(template, b, seed, sep=sep, bg=bg)
+                kinds.add(st["kind"])
+                n = len(text.split(sep))
+                if st["kind"] == "regions":
+                    assert n == len(st["lines"]) >= st["needed"], (sep, seed, template, text)
+                    assert split_strip(text, sep) == lines_of(st)
+                else:
+                    assert n < st["needed"], (sep, seed, template, text)
+                    assert text == engine.expand(template, b, seed)
+    assert kinds == {"single", "regions"}
 
 
 # --- too few lines: single, identical to expand() --------------------------------------------------------------------
@@ -612,39 +660,42 @@ def test_structural_block_slotted_sub_is_chosen_per_line_and_pin_invariant():
     # Found by a stress run: a structural block's slotted sub-block was frozen from the one-scope solve.
     # Now it is chosen from the slots of the line its text lands on (HugM's last line), like any block.
     b = fuzz_blocks()
-    b["HugM"] = {"category": "PPoseM", "text": "hm BREAKX %PCharacter BREAKX %PCharacter, %PEmotion?30",
+    b["HugM"] = {"category": "PPoseM", "text": "hm\n%PCharacter\n%PCharacter, %PEmotion?30",
                  "subs": [sub("o", "x, ~Swimsuit", "include", "Outfit")]}
     for seed in SEEDS:
         for bg in ("first", "last", None):
             prompt = "t0, %POutfit?50, ~HugM\nt1"
             pk = []
-            text, st = xl(prompt, b, seed, bg=bg, marker="BREAKX", picks=pk, lora=False)
+            text, st = xl(prompt, b, seed, bg=bg, picks=pk, lora=False)
             assert st["kind"] == "regions" and len(st["lines"]) == 4
             # a won %POutfit?50 takes Outfit on line 0; that reaches line 2 only when line 0 is the background
             blocked = bg == "first" and bool(st["lines"][0]["own_occupied"])
             assert ("x" in lines_of(st)[2].split(", ")) != blocked  # (angry on that line bans ~Swimsuit)
             pinned, _ = picks.pin_prompt(prompt, pk, b)
-            assert xl(pinned, b, seed, bg=bg, marker="BREAKX", lora=False)[0] == text
+            assert xl(pinned, b, seed, bg=bg, lora=False)[0] == text
     # Swimsuit takes Outfit on HugM's first line; the sub-block lands on HugM's last line: it is chosen
     # there unless the first line is the background line (whose slots reach every line).
-    b["HugM"]["text"] = "hm, ~Swimsuit BREAKX %PCharacter BREAKX %PCharacter"
+    b["HugM"]["text"] = "hm, ~Swimsuit\n%PCharacter\n%PCharacter"
     for seed in range(50):
-        _, st = xl("~HugM", b, seed, bg="last", marker="BREAKX", lora=False)
+        _, st = xl("~HugM", b, seed, bg="last", lora=False)
         assert lines_of(st)[0] == "hm, swimsuit" and lines_of(st)[2].endswith(", x, swimsuit")
-        _, st = xl("~HugM", b, seed, bg="first", marker="BREAKX", lora=False)
+        _, st = xl("~HugM", b, seed, bg="first", lora=False)
         assert lines_of(st)[0] == "hm, swimsuit" and "x, swimsuit" not in lines_of(st)[2]
 
 
-def test_couple_word_separator_matches_newline_lines_fuzz():
+@pytest.mark.parametrize("sep", ["COUPLE", "---"])
+def test_couple_word_separator_matches_newline_lines_fuzz(sep):
+    # Blocks and template written with the word instead of new lines give the same lines (position keys).
     b = fuzz_blocks()
+    bw = as_sep(b, sep)
     for seed in range(150):
         prompt, bg = fuzz_prompt(seed)
-        prompt_c = prompt.replace("\n", " COUPLE ")
+        prompt_c = prompt.replace("\n", f" {sep} ")
         t1, st1 = xl(prompt, b, seed, bg=bg)
-        t2, st2 = xl(prompt_c, b, seed, sep="COUPLE", bg=bg)
+        t2, st2 = xl(prompt_c, bw, seed, sep=sep, bg=bg)
         assert st1["kind"] == st2["kind"]
         if st1["kind"] == "regions":
-            assert split_strip(t2, "COUPLE") == lines_of(st2) == lines_of(st1)
+            assert split_strip(t2, sep) == lines_of(st2) == lines_of(st1)
 
 
 def test_deterministic_and_input_not_modified():
@@ -684,5 +735,8 @@ def golden_blocks():
 @pytest.mark.parametrize("i", range(len(GOLDEN)))
 def test_golden_vectors(i):
     prompt, seed, sep, bg, want = GOLDEN[i]
-    text, st = xl(prompt, golden_blocks(), seed, sep=sep, bg=bg)
+    # Design notes 57: with a word separator the blocks carry that word instead of new lines (as_sep); the
+    # picks are unchanged because block pieces are keyed by position.
+    b = golden_blocks() if sep == "\n" else as_sep(golden_blocks(), sep)
+    text, st = xl(prompt, b, seed, sep=sep, bg=bg)
     assert (text, st["kind"]) == want

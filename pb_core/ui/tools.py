@@ -195,23 +195,23 @@ def on_restore(file_name, pending):
     return (*form_load(blocks, None, msg), None, gr.update(choices=storage.backup_choices(), value=None))
 
 
-# Design notes 54.10 item 2: (active = Couple installed and integration on, marker) values or callables, set by scripts/promptblocks.py through
-# ui.set_couple_source(); read on every health check.
-_couple_source = (False, None)
+# Design notes 54.10 item 2: active = Couple installed and integration on, a value or a callable, set by
+# scripts/promptblocks.py through ui.set_couple_source(); read on every health check.
+_couple_source = False
 
 
-def set_couple_source(installed=None, marker=None):
+def set_couple_source(installed=None):
     global _couple_source
-    _couple_source = (installed, marker)
+    _couple_source = installed
 
 
 def _couple_context():
-    # (installed: bool, marker: str | None); any error -> (False, None): no couple_lines findings.
+    # installed: bool; any error -> False: no couple_lines findings.
     try:
-        installed, marker = (v() if callable(v) else v for v in _couple_source)
-        return bool(installed), marker if isinstance(marker, str) else None
+        v = _couple_source
+        return bool(v() if callable(v) else v)
     except Exception:
-        return False, None
+        return False
 
 
 def on_health():
@@ -225,8 +225,7 @@ def on_health():
     except Exception as e:
         msg = f"Health check failed: blocks.json cannot be read ({type(e).__name__}: {e})."
         return msg, msg, gr.update(open=True)
-    installed, marker = _couple_context()
-    findings = health.report(blocks, health.thumb_names(), couple=installed, marker=marker)
+    findings = health.report(blocks, health.thumb_names(), couple=_couple_context())
     count = len(blocks) if isinstance(blocks, dict) else 0
     return (health.summary_line(findings), health.format_report(findings, count),
             gr.update(open=True))

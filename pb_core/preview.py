@@ -30,7 +30,7 @@ First Line, 0.5)" / "... off by ~Solo"), the regions / labels / face lines follo
 couple.warnings() reads the effective reading; the decision's notes / warnings go to "notes".
 
 Section 54 steps 3b / 3c: the prompt is expanded with picks.expand_one, the SAME call Generate makes for
-image 0's positive prompt (with the same Couple regions dict and region marker setting), and the
+image 0's positive prompt (with the same Couple regions dict), and the
 ADetailer additions with the same arguments as at Generate (forced first uses, the occupied map; with
 regions the whole prompt for the "every face" tabs, 54.11 R2), so the same seed gives the same text and
 records. "occupied_slots" is the survivors' occupied map (every depth, design notes 54.11 R7; with
@@ -197,7 +197,7 @@ def occupied_slot_list(result):
     return sorted(slot for slot, who in (result.occupied or {}).items() if who)
 
 
-def couple_switch_step(prompt, blocks, seed, result, regions, payload, enabled, marker=None):
+def couple_switch_step(prompt, blocks, seed, result, regions, payload, enabled):
     """Section 56 step 2: the per-block Couple switch for the preview, the same rules as Generate
     (generate.process): couple_switch.decide() on the raw panel the JS sent (couple_switch.panel_from_payload,
     Enable on or off) and the first expansion's uses; when the decision acts, the prompt is expanded again
@@ -211,7 +211,7 @@ def couple_switch_step(prompt, blocks, seed, result, regions, payload, enabled, 
     if not couple_switch.acted(decision):
         return decision, result, regions, notes
     final_regions = picks.regions_of(decision.settings) if decision.action == couple_switch.ON else None
-    final = result if final_regions == regions else picks.expand_one(prompt, blocks, seed, final_regions, marker)
+    final = result if final_regions == regions else picks.expand_one(prompt, blocks, seed, final_regions)
     checked = couple_switch.check_lines(decision, final.structure)
     notes += [w for w in checked.warnings if w not in notes]
     if not couple_switch.acted(checked):
@@ -225,13 +225,12 @@ def couple_switch_step(prompt, blocks, seed, result, regions, payload, enabled, 
 
 def preview_response(prompt, seed=None, *, load=None, couple_payload=None, ad_payload=None,
                      add_adetailer=None, keep_loras=None, couple_enabled=False, adetailer_enabled=True,
-                     ad_sort=None, marker=None, new_seed=_random_seed):
+                     ad_sort=None, new_seed=_random_seed):
     """Whole body of POST /promptblocks/preview (module docstring). `seed` None / < 0 -> new_seed().
     `load()` returns the blocks (default storage.load_blocks; an unreadable blocks.json -> {"error"}).
     `add_adetailer` / `keep_loras`: the accordion's two checkboxes (None = not sent = on); with the
     ADetailer integration setting off both count as off (as at Generate). `ad_sort`: ADetailer's "Sort
-    bounding boxes by" value (None = not known). `marker`: Settings -> PromptBlocks "Region marker in blocks"
-    (None / blank = unset), as at Generate."""
+    bounding boxes by" value (None = not known)."""
     from_field = seed is not None and seed >= 0
     seed = seed if from_field else new_seed()
     try:
@@ -242,16 +241,15 @@ def preview_response(prompt, seed=None, *, load=None, couple_payload=None, ad_pa
     reading, notes = couple_state(couple_payload, couple_enabled)
     settings = reading.settings if reading is not None else None
     regions = picks.regions_of(settings)
-    marker = marker if isinstance(marker, str) and marker.strip() else None
 
     switch_line = None
     try:
         # The same call as at Generate (generate.process -> picks.expand_recorded).
-        result = picks.expand_one(prompt, blocks, seed, regions, marker)
+        result = picks.expand_one(prompt, blocks, seed, regions)
         if couple_payload is not None:
             # Section 56: the same per-block Couple switch decision as at Generate (image 0).
             decision, result, regions, switch_notes = couple_switch_step(prompt, blocks, seed, result, regions,
-                                                                         couple_payload, couple_enabled, marker)
+                                                                         couple_payload, couple_enabled)
             notes += [n for n in switch_notes if n not in notes]
             if couple_switch.acted(decision):
                 switch_line = couple_switch.PREVIEW_PREFIX + couple_switch.summary(decision)
@@ -277,7 +275,7 @@ def preview_response(prompt, seed=None, *, load=None, couple_payload=None, ad_pa
     ad_errors, ad_ban_events, additions = [], [], []
     if ad_text:
         additions = adetailer.image_additions(blocks, uses, seed, ad_errors, ban_events=ad_ban_events,
-                                              occupied=result.occupied, marker=marker)
+                                              occupied=result.occupied)
         unknown, all_inactive = adetailer.preview_warnings(additions, blocks, unknown, all_inactive)
         for items in additions:
             for _, t in items:
@@ -315,7 +313,7 @@ def preview_response(prompt, seed=None, *, load=None, couple_payload=None, ad_pa
         body["region_slots"] = region_slots(structure)
         # "Add ADetailer text" off: the tabs are already empty (no additions were computed above).
         if ad_text and settings.get("direction") == couple.DIRECTIONS["Horizontal"]:
-            plan = ad_regions.image_plan(blocks, structure, text, seed, keep_loras=sync, errors=[], marker=marker)
+            plan = ad_regions.image_plan(blocks, structure, text, seed, keep_loras=sync, errors=[])
             routed = plan is not None
             parts = face_parts(plan, ad, text, sync) if plan is not None else None
             if parts:

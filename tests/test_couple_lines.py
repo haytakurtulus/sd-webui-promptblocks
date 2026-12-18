@@ -1,4 +1,4 @@
-"""Design notes 54.7 / 54.10 item 2: "⚠ Creates N Forge Couple region lines" - engine.couple_lines (the
+"""Design notes 54.7 / 54.10 item 2 / 57: "⚠ Creates N Forge Couple region lines" - engine.couple_lines (the
 engine's own break rule), the route body couple_hint.hint_response, the health check's couple_lines finding,
 couple.installed."""
 import pathlib
@@ -13,40 +13,29 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 # ---- engine.couple_lines ----
 
-@pytest.mark.parametrize("text, separator, marker, n", [
-    # Couple's default separator (new line), marker unset: every block new line breaks.
-    ("a\nb\nc", "\n", None, 3),
-    ("a, b", "\n", None, 1),
-    ("a\n\nb", "\n", None, 3),
-    ("a\n", "\n", None, 2),
-    # Marker set, new-line separator: new lines are layout, only the marker breaks (54.10).
-    ("a\nb", "\n", "COUPLE", 1),
-    ("a COUPLE b", "\n", "COUPLE", 2),
-    ("a COUPLE b\nc COUPLE d", "\n", "COUPLE", 3),
-    ("a COUPLES b", "\n", "COUPLE", 1),  # whole word only
-    ("aCOUPLE b", "\n", "COUPLE", 1),
-    # Word separator, marker unset: the literal separator and a block new line break (54.7).
-    ("a SEP b", "SEP", None, 2),
-    ("a\nb", "SEP", None, 2),
-    ("a SEP b\nc", "SEP", None, 3),
-    # Word separator, marker set: marker and literal separator break; new lines are layout.
-    ("a\nb", "SEP", "COUPLE", 1),
-    ("a SEP b COUPLE c\nd", "SEP", "COUPLE", 3),
-    # Blank-only separator counts like a new line.
-    ("a\nb", "  ", "COUPLE", 1),
-    ("a\nb", "  ", None, 2),
+@pytest.mark.parametrize("text, separator, n", [
+    # Couple's default separator (new line): every block new line breaks; a word is plain text.
+    ("a\nb\nc", "\n", 3),
+    ("a, b", "\n", 1),
+    ("a\n\nb", "\n", 3),
+    ("a\n", "\n", 2),
+    ("a COUPLE b", "\n", 1),
+    # Word separator (design notes 57): only the separator breaks; block new lines are plain text.
+    ("a SEP b", "SEP", 2),
+    ("a\nb", "SEP", 1),
+    ("a SEP b\nc", "SEP", 2),
+    ("a SEPS b", "SEP", 2),  # matched like Couple's own str.split
+    ("aSEPb", "SEP", 2),
+    ("a --- b\nc --- d", "---", 3),
+    ("a\nb", "---", 1),
+    ("a---b---c", "---", 3),
     # A break inside a ~ / % token is not a break; tokens are not expanded.
-    ("~COUPLE, x", "\n", "COUPLE", 1),
-    ("%PCharacter, ~saber", "\n", None, 1),
-    ("", "\n", None, 1),
+    ("~COUPLE, x", "COUPLE", 1),
+    ("%PCharacter, ~saber", "\n", 1),
+    ("", "\n", 1),
 ])
-def test_couple_lines(text, separator, marker, n):
-    assert engine.couple_lines(text, separator, marker) == n
-
-
-def test_couple_lines_blank_marker_is_unset():
-    assert engine.couple_lines("a\nb", "\n", "   ") == 2
-    assert engine.couple_lines("a\nb", "\n", "") == 2
+def test_couple_lines(text, separator, n):
+    assert engine.couple_lines(text, separator) == n
 
 
 def test_couple_lines_not_text_is_one():
@@ -54,43 +43,50 @@ def test_couple_lines_not_text_is_one():
     assert engine.couple_lines(5, "\n") == 1
 
 
-@pytest.mark.parametrize("separator, marker", [("", None), (None, None), ("\n", 5)])
-def test_couple_lines_bad_arguments(separator, marker):
+@pytest.mark.parametrize("separator", ["", None, 5])
+def test_couple_lines_bad_arguments(separator):
     with pytest.raises(ValueError):
-        engine.couple_lines("a", separator, marker)
+        engine.couple_lines("a", separator)
+
+
+def test_couple_lines_has_no_marker_argument():
+    with pytest.raises(TypeError):
+        engine.couple_lines("a\nb", "\n", "COUPLE")
 
 
 CROSS_TEXTS = [
     "a\nb\nc", "a, b", "a\nb", "a COUPLE b", "a COUPLE b COUPLE c", "a SEP b", "a SEP b\nc", "x COUPLE\ny",
-    "a\n\nb", "1girl\n%PCharacter, smile\n%PCharacter", "~COUPLE x", "a COUPLES b SEPS c",
+    "a\n\nb", "1girl\n%PCharacter, smile\n%PCharacter", "~COUPLE x", "a COUPLES b SEPS c", "a --- b\nc",
 ]
-CROSS_SETTINGS = [("\n", None), ("\n", "COUPLE"), ("SEP", None), ("SEP", "COUPLE"), (" ", None), (" ", "COUPLE")]
+CROSS_SEPARATORS = ["\n", "SEP", "COUPLE", "---"]
 
 
-@pytest.mark.parametrize("separator, marker", CROSS_SETTINGS)
+@pytest.mark.parametrize("separator", CROSS_SEPARATORS)
 @pytest.mark.parametrize("text", CROSS_TEXTS)
-def test_couple_lines_agrees_with_expand_lines(text, separator, marker):
+def test_couple_lines_agrees_with_expand_lines(text, separator):
     # One block holding the text, used alone in the template: with no background line Couple needs 2 lines,
     # so expand_lines gives "regions" with exactly the block's own line count, or "single" for 1 line.
     blocks = {"X": {"category": "C", "text": text},
-              "PCharacter1": {"category": "PCharacter", "text": "alice"}}
-    n = engine.couple_lines(text, separator, marker)
-    _, structure = engine.expand_lines("~X", blocks, 0, separator=separator, background=None, marker=marker)
+              "PCharacter1": {"category": "PCharacter", "text": "alice"},
+              "COUPLE": {"category": "Odd", "text": "cx"}}
+    n = engine.couple_lines(text, separator)
+    out, structure = engine.expand_lines("~X", blocks, 0, separator=separator, background=None)
     if n >= 2:
         assert structure["kind"] == "regions"
-        assert len(structure["lines"]) == n
+        assert len(structure["lines"]) == n == len(out.split(separator))
     else:
         assert structure["kind"] == "single"
+        assert len(out.split(separator)) == 1
 
 
-@pytest.mark.parametrize("separator, marker", CROSS_SETTINGS)
-def test_couple_lines_agrees_for_sub_block_texts(separator, marker):
+@pytest.mark.parametrize("separator", CROSS_SEPARATORS)
+def test_couple_lines_agrees_for_sub_block_texts(separator):
     for text in CROSS_TEXTS:
         blocks = {"X": {"category": "C", "text": "base",
-                        "subs": [{"name": "part", "text": text, "mode": "include"}]}}
-        n = engine.couple_lines(text, separator, marker)
-        _, structure = engine.expand_lines("~X.part", blocks, 0, separator=separator, background=None,
-                                           marker=marker)
+                        "subs": [{"name": "part", "text": text, "mode": "include"}]},
+                  "COUPLE": {"category": "Odd", "text": "cx"}}
+        n = engine.couple_lines(text, separator)
+        _, structure = engine.expand_lines("~X.part", blocks, 0, separator=separator, background=None)
         assert (len(structure["lines"]) if structure["kind"] == "regions" else 1) == n, text
 
 
@@ -103,7 +99,7 @@ def test_hint_lines_wording():
     assert couple_hint.sub_line("outfit", 1) == ""
 
 
-def test_hint_default_separator_no_marker():
+def test_hint_default_separator():
     out = couple_hint.hint_response("", "2girls\n%PCharacter\n%PCharacter",
                                     [{"name": "outfit", "text": "a\nb"}, {"name": "flat", "text": "x"},
                                      {"name": "", "text": ""}])
@@ -117,16 +113,25 @@ def test_hint_separator_is_converted_like_couple():
     assert couple_hint.hint_response("\\t", "a\nb", [])["text"] == "⚠ Creates 2 Forge Couple region lines"
 
 
-def test_hint_marker_makes_new_lines_layout():
-    out = couple_hint.hint_response("", "a\nb", [{"name": "s", "text": "x COUPLE y"}], marker="COUPLE")
+def test_hint_word_separator_new_lines_are_plain_text():
+    # Design notes 57: with a word separator, block new lines are plain text; only the separator breaks.
+    out = couple_hint.hint_response("COUPLE", "a\nb", [{"name": "s", "text": "x COUPLE y"}])
     assert out == {"text": "", "subs": ["⚠ Sub-block s creates 2 Forge Couple region lines"]}
-    assert couple_hint.hint_response("", "a\nb", [], marker="  ")["text"] != ""
+    assert couple_hint.hint_response("---", "a\nb --- c", [])["text"] == "⚠ Creates 2 Forge Couple region lines"
+    # The default separator (blank -> new line): the new line breaks, the word is plain text.
+    out = couple_hint.hint_response("", "a\nb", [{"name": "s", "text": "x COUPLE y"}])
+    assert out == {"text": "⚠ Creates 2 Forge Couple region lines", "subs": []}
 
 
 def test_hint_word_separator():
     assert couple_hint.hint_response("SEP", "a SEP b SEP c", [])["text"] == "⚠ Creates 3 Forge Couple region lines"
-    assert couple_hint.hint_response("SEP", "a\nb", [])["text"] == "⚠ Creates 2 Forge Couple region lines"
-    assert couple_hint.hint_response("SEP", "a\nb", [], marker="M")["text"] == ""
+    assert couple_hint.hint_response("SEP", "a\nb", [])["text"] == ""
+    assert couple_hint.hint_response("SEP", "a SEP b\nc", [])["text"] == "⚠ Creates 2 Forge Couple region lines"
+
+
+def test_hint_has_no_marker_argument():
+    with pytest.raises(TypeError):
+        couple_hint.hint_response("", "a\nb", [], marker="COUPLE")
 
 
 def test_hint_no_separator_no_warning():
@@ -138,7 +143,6 @@ def test_hint_integration_off_no_warning():
     # Owner 2026-12-15: "Forge Couple integration" off -> no warning at all.
     rows = [{"name": "s", "text": "a\nb"}]
     assert couple_hint.hint_response("", "a\nb\nc", rows, enabled=False) == {"text": "", "subs": []}
-    assert couple_hint.hint_response("", "a\nb\nc", rows, marker="COUPLE", enabled=False) == {"text": "", "subs": []}
     assert couple_hint.hint_response("", "a\nb\nc", rows, enabled=None) == {"text": "", "subs": []}
     assert couple_hint.hint_response("", "a\nb\nc", rows, enabled=True)["text"] != ""
 
@@ -160,7 +164,7 @@ def test_hint_limits():
 
 BLOCKS = {
     "pose": {"category": "PPose", "text": "2girls\n%PCharacter\n%PCharacter"},
-    "marked": {"category": "PPose", "text": "2girls COUPLE %PCharacter COUPLE %PCharacter"},
+    "worded": {"category": "PPose", "text": "2girls COUPLE %PCharacter COUPLE %PCharacter"},
     "outfit": {"category": "Clothes", "text": "plain",
                "subs": [{"name": "layers", "text": "jacket\nskirt", "mode": "include"}]},
     "flat": {"category": "PCharacter", "text": "1girl, smile"},
@@ -173,30 +177,22 @@ def couple_findings(findings):
 
 def test_health_couple_flag_off_no_findings():
     assert couple_findings(health.report(BLOCKS)) == []
-    assert couple_findings(health.report(BLOCKS, couple=False, marker="COUPLE")) == []
 
 
-def test_health_couple_no_marker():
+def test_health_couple_default_separator():
+    # Couple's default separator (new line): block new lines break; the word COUPLE in "worded" is plain text.
     findings = health.report(BLOCKS, couple=True)
     assert couple_findings(findings) == [("outfit", "layers"), ("pose", None)]
     pose = next(f for f in findings if f["kind"] == "couple_lines" and f["block"] == "pose")
-    assert pose["detail"].startswith("creates 3 Forge Couple region lines with Couple's default separator "
-                                     "(new line)")
-    assert "Region marker in blocks" in pose["detail"]
+    assert pose["detail"] == ("creates 3 Forge Couple region lines with Couple's default separator (new line); "
+                              "every new line in a block text starts a region line (with another Couple "
+                              "separator, e.g. `COUPLE`, new lines in block texts are plain text)")
+    assert "marker" not in pose["detail"].lower()
 
 
-def test_health_couple_with_marker():
-    findings = health.report(BLOCKS, couple=True, marker="COUPLE")
-    # Layout new lines (pose, outfit.layers) give no finding with a marker set; the marker word does.
-    assert couple_findings(findings) == [("marked", None)]
-    f = next(f for f in findings if f["kind"] == "couple_lines")
-    assert f["detail"] == ("creates 3 Forge Couple region lines with Couple's default separator (new line) "
-                           "and the region marker `COUPLE`")
-
-
-def test_health_couple_blank_marker_is_unset():
-    assert couple_findings(health.report(BLOCKS, couple=True, marker="  ")) == [("outfit", "layers"), ("pose", None)]
-    assert couple_findings(health.report(BLOCKS, couple=True, marker=5)) == [("outfit", "layers"), ("pose", None)]
+def test_health_report_has_no_marker_argument():
+    with pytest.raises(TypeError):
+        health.report(BLOCKS, couple=True, marker="COUPLE")
 
 
 def test_health_couple_report_format():
@@ -259,5 +255,7 @@ def test_js_reads_couple_separator_and_posts_route():
     # Owner 2026-12-15: the route and the health check follow the "Forge Couple integration" setting.
     assert "enabled=option(COUPLE_OPTION, False)" in route
     assert "if not option(COUPLE_OPTION, False):" in route
+    # Design notes 57: the "Region marker in blocks" setting is gone.
+    assert "promptblocks_region_marker" not in route and "region_marker" not in route
     for field in ("separator", "text", "subs"):
         assert re.search(r"\b%s\b" % field, js)

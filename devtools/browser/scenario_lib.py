@@ -109,8 +109,7 @@ SERVERS = {
 }
 # Reproduction aids of preview_tab.py that change behaviour: never inherited, only set on purpose.
 _AIDS = ("PB_SLOW_SAVE", "PB_SLOW_ALL", "PB_NO_STALE", "PB_FULL_PROGRESS", "PB_NO_GROUP", "PB_EXTRA_BLOCKS",
-         "PB_BROKEN_BLOCKS", "PB_FAKE_COUPLE", "PB_REGION_MARKER",
-         "PB_COUPLE_INTEGRATION")
+         "PB_BROKEN_BLOCKS", "PB_FAKE_COUPLE", "PB_COUPLE_INTEGRATION")
 
 
 def start_server(kind, env=None):

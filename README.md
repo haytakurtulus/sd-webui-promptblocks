@@ -66,9 +66,9 @@ hand-edited wildcard `.txt` files.
   every Couple line of the prompt gets its own picks, slots and bans, and the background line's apply to
   every region. Region lines can also come from blocks: a block whose text has several lines (e.g. a pose
   with one line per character) creates those regions itself, so `%PPose` can carry the whole composition.
-  If you use new lines in block texts only for layout, set *Region marker in blocks* (e.g. `COUPLE`): then
-  only that word starts a region line inside block texts, new lines there are plain layout, and the word
-  never reaches the model.
+  Block texts split exactly like the prompt: only at Couple's active *Separator*. With Couple's default
+  separator (a new line) every new line in a block text starts a region line; with another separator (e.g.
+  `COUPLE` or `---`) new lines in block texts are plain text and only that separator starts a region line.
   - **Per-block Couple switch**: a block can switch Forge Couple *On* (Basic mode, with its own Tile
     Direction / Global Effect / weight) or *Off* for the Generate that uses it, e.g. a two-character pose. The
     block form shows this panel for the categories listed in *Categories with Forge Couple settings*

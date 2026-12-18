@@ -19,8 +19,7 @@ Opt-in environment variables (investigation / reproduction aids):
   PB_BROKEN_BLOCKS=1    start with an unreadable blocks.json (section 49 A); the valid fixed set is a backup
   PB_FAKE_COUPLE=<sep>  put a minimal Forge Couple separator box (#forge_couple_t2i .fc_separator input, value
                         <sep>; "-" = empty) into the other tab, for the "Creates N Forge Couple region lines"
-                        warning (design notes 54.7, scenario_couple_lines)
-  PB_REGION_MARKER=<w>  the "Region marker in blocks" setting the couple_lines route uses (default: unset)
+                        warning (design notes 54.10 / 57, scenario_couple_lines)
   PB_COUPLE_INTEGRATION=0  the "Forge Couple integration" setting off for the couple_lines route (default: on)
   PB_COUPLE_CATEGORIES=<list>  the "Categories with Forge Couple settings" setting (comma list) in GET
                         /promptblocks/blocks (section 56 step 3, scenario_couple_panel; default: empty)
@@ -393,9 +392,8 @@ if __name__ == "__main__":
     if couple_hint is not None:
         @demo.app.post("/promptblocks/couple_lines")
         def couple_lines(req: CoupleLinesRequest):
-            # Same body as scripts/promptblocks.py couple_lines; the marker setting from PB_REGION_MARKER.
+            # Same body as scripts/promptblocks.py couple_lines.
             return couple_hint.hint_response(req.separator, req.text, req.subs,
-                                             marker=os.environ.get("PB_REGION_MARKER") or None,
                                              enabled=os.environ.get("PB_COUPLE_INTEGRATION", "1") != "0")
 
     from pb_core import lora_inbox

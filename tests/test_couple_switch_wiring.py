@@ -11,7 +11,7 @@ ON_FIRST = {"enable": True, "direction": "horizontal", "background": "first", "b
 BLOCKS = {
     "Alice": {"category": "PChar", "text": "alice", "adetailer": ["blue eyes", "", "", ""]},
     "Bella": {"category": "PChar", "text": "bella", "adetailer": ["green eyes", "", "", ""]},
-    # Multi-line pose: block new lines are Couple breaks (no region marker set).
+    # Multi-line pose: block new lines are Couple breaks (Couple's default separator, a new line).
     "Duo": {"category": "PPose", "text": "2girls\n~Alice\n~Bella", "couple": ON_FIRST},
     "Solo": {"category": "PSolo", "text": "1girl\nstanding", "couple": {"enable": False}},
     "Lonely": {"category": "PLone", "text": "just one line", "couple": dict(ON_FIRST, background=None)},

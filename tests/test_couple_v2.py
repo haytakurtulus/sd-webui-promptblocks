@@ -1,6 +1,6 @@
 """Design notes 54.11 step 3c: the Forge Couple path on engine v2 lines (engine.expand_lines through
-picks.expand_one / expansion.expand_positive(couple=...)): regions from inside blocks (%PPose), the region
-marker setting (54.7 / 54.10, R3), ADetailer plans from the final structure, non-routed ADetailer tabs over
+picks.expand_one / expansion.expand_positive(couple=...)): regions from inside blocks (%PPose), breaks in block
+texts only at the active separator (design notes 57), ADetailer plans from the final structure, non-routed ADetailer tabs over
 the whole prompt (R2), Generate == preview with Couple regions, "lines" ban events in the preview."""
 import copy
 import json
@@ -111,11 +111,11 @@ class FakeADetailer:
         return True
 
 
-def generate_run(p, seed=7, blocks=BLOCKS, couple_enabled=True, keep=False, marker=None, add_ad=True):
+def generate_run(p, seed=7, blocks=BLOCKS, couple_enabled=True, keep=False, add_ad=True):
     ad = FakeADetailer()
     generate.process(p, "txt2img", (seed, add_ad, keep), load(blocks),
                      hook_ready=lambda: adetailer.install(ad, lambda *a: None), log=lambda *a: None,
-                     couple_enabled=couple_enabled, region_marker=marker)
+                     couple_enabled=couple_enabled)
     return ad
 
 
@@ -169,56 +169,67 @@ def test_pose_without_couple_is_one_scope():
     assert p.all_prompts[0] == picks.expand_one(POSE, BLOCKS, 3).text
 
 
-# ------------------------------------------------------------------ region marker setting (54.7 / 54.10)
+# ------------------------------------------------------------------ breaks in block texts (design notes 57)
 
 LAYOUT = {
     "Two": {"category": "PChar", "text": "a\nb"},        # new line used for layout only
     "One": {"category": "PChar", "text": "one"},
-    "Mk": {"category": "PMark", "text": "m1 MARK m2"},
+    "Mk": {"category": "PMark", "text": "m1 COUPLE m2"},
 }
 
 
-def test_marker_changes_the_line_count():
+def test_default_separator_block_new_line_is_a_break():
+    # Couple's default separator (new line): a block new line is a Couple break (accepted consequence of 57).
     prompt = "q\n%PChar\n%PChar"
     four = 0
     for seed in range(60):
-        unset = FakeP(prompt)
-        generate_run(unset, seed, blocks=LAYOUT)
-        marked = FakeP(prompt)
-        generate_run(marked, seed, blocks=LAYOUT, marker="MARK")
-        n_two = unset.all_prompts[0].split("\n").count("a")
-        uses_two = n_two > 0
-        # Marker unset: a block new line is a Couple break (one more line per pick of Two).
-        assert len(unset.all_prompts[0].split("\n")) == 3 + n_two
-        # Marker set: the block new line is layout (written as " "), always 3 lines.
-        assert len(marked.all_prompts[0].split("\n")) == 3
-        assert marked.all_hr_prompts == marked.all_prompts
-        four += uses_two
-        # The preview gets the same marker (server side) and gives the same text.
+        p = FakeP(prompt)
+        generate_run(p, seed, blocks=LAYOUT)
+        n_two = p.all_prompts[0].split("\n").count("a")
+        assert len(p.all_prompts[0].split("\n")) == 3 + n_two
+        assert p.all_hr_prompts == p.all_prompts
+        four += n_two > 0
         body = preview.preview_response(prompt, seed, load=load(LAYOUT), couple_payload=couple_payload(),
-                                        couple_enabled=True, marker="MARK")
-        assert body["text"] == marked.all_prompts[0] and len(body["regions"]) == 3
+                                        couple_enabled=True)
+        assert body["text"] == p.all_prompts[0] and len(body["regions"]) == 3 + n_two
     assert four > 5
 
 
-def test_marker_word_is_a_break_with_couple_and_a_new_line_without():
-    prompt = "q, ~Mk\nz"
-    p = FakeP(prompt)
-    generate_run(p, 1, blocks=LAYOUT, marker="MARK")
-    assert p.all_prompts[0] == "q, m1 \n m2\nz"  # spaces around the word kept; Couple strips lines
+@pytest.mark.parametrize("sep", ["COUPLE", "---"])
+def test_word_separator_block_new_line_is_plain_text(sep):
+    # Design notes 57: Couple's separator is not a new line -> block new lines stay as written, never a break.
+    prompt = f"q {sep} %PChar {sep} %PChar"
+    two = 0
+    for seed in range(60):
+        p = FakeP(prompt, cargs=couple_args(separator=sep))
+        generate_run(p, seed, blocks=LAYOUT)
+        text = p.all_prompts[0]
+        assert len(text.split(sep)) == 3 and p.all_hr_prompts == p.all_prompts
+        assert p.extra_generation_params[generate.REGIONS_INFOTEXT_KEY]
+        two += "a\nb" in text
+        body = preview.preview_response(prompt, seed, load=load(LAYOUT), couple_payload=couple_payload(separator=sep),
+                                        couple_enabled=True)
+        assert body["text"] == text and len(body["regions"]) == 3
+    assert two > 5
+
+
+def test_separator_word_in_a_block_is_a_break_with_couple_and_plain_text_without():
+    prompt = "q, ~Mk COUPLE z"
+    p = FakeP(prompt, cargs=couple_args(separator="COUPLE"))
+    generate_run(p, 1, blocks=LAYOUT)
+    assert p.all_prompts[0] == "q, m1 COUPLE m2 COUPLE z"  # written as is; Couple strips its lines
     assert getattr(p, adetailer.REGIONS_ATTR)[0].bases == ["q, m1, m2", "q, m1, z"]
     assert p.extra_generation_params[generate.REGIONS_INFOTEXT_KEY]
-    # Couple off (54.9 4.3): the marker word never reaches the model, it is written as a new line.
-    p = FakeP("q, ~Mk", installed=False)
-    generate_run(p, 1, blocks=LAYOUT, marker="MARK")
-    assert "MARK" not in p.all_prompts[0] and p.all_prompts[0] == "q, m1 \n m2"
-    assert preview.preview_response("q, ~Mk", 1, load=load(LAYOUT), marker="MARK")["text"] == p.all_prompts[0]
-    # Blank marker = unset: the word stays literal text.
-    for blank in (None, "", "   "):
-        p = FakeP("q, ~Mk", installed=False)
-        generate_run(p, 1, blocks=LAYOUT, marker=blank)
-        assert p.all_prompts[0] == "q, m1 MARK m2"
-        assert preview.preview_response("q, ~Mk", 1, load=load(LAYOUT), marker=blank)["text"] == "q, m1 MARK m2"
+    # Couple's default separator (new line): the word is plain text, too few lines -> no regions.
+    p = FakeP(prompt)
+    generate_run(p, 1, blocks=LAYOUT)
+    assert p.all_prompts[0] == "q, m1 COUPLE m2 COUPLE z"
+    assert generate.REGIONS_INFOTEXT_KEY not in p.extra_generation_params
+    # Couple off: block texts are written as is.
+    p = FakeP("q, ~Mk, ~Two", installed=False)
+    generate_run(p, 1, blocks=LAYOUT)
+    assert p.all_prompts[0] == "q, m1 COUPLE m2, a\nb"
+    assert preview.preview_response("q, ~Mk, ~Two", 1, load=load(LAYOUT))["text"] == p.all_prompts[0]
 
 
 # ------------------------------------------------------------------ R2: non-routed tabs see the whole prompt
@@ -337,14 +348,15 @@ def test_couple_infotext_from_structure_not_template():
     assert couple.infotext({"mode": "basic", "direction": "horizontal", "background": None})
 
 
-# ------------------------------------------------------------------ marker in negatives and ADetailer texts (54.9 4.3)
+# ------------------------------------------------------------------ negatives and ADetailer texts are written as is (57)
 
 MARKED = {
-    "Mk": {"category": "PMark", "text": "m1 MARK m2"},
+    "Mk": {"category": "PMark", "text": "m1 COUPLE m2\nm3"},
     "Face": {"category": "PFace", "text": "face", "adetailer": ["~Mk", "", "", ""]},
     "Alice": {"category": "PChar", "text": "alice", "adetailer": ["~Mk, eyes", "", "", ""]},
     "Bella": {"category": "PChar", "text": "bella"},
 }
+MK = "m1 COUPLE m2\nm3"
 
 
 def with_negative(p, negative):
@@ -354,53 +366,39 @@ def with_negative(p, negative):
     return p
 
 
-def test_marker_in_negative_prompts_is_a_new_line():
+def test_negative_prompts_write_block_texts_as_is():
     from pb_core import expansion
-    neg = "MARK, lowres, ~Mk"  # template text stays as written
-    assert expansion.expand_negative(neg, MARKED, 1, marker="MARK")[0] == "MARK, lowres, m1 \n m2"
+    neg = "COUPLE, lowres, ~Mk"
+    assert expansion.expand_negative(neg, MARKED, 1)[0] == "COUPLE, lowres, " + MK
     for couple_on in (False, True):
         p = with_negative(FakeP("~Face", installed=couple_on), neg)
-        generate_run(p, 1, blocks=MARKED, marker="MARK")
-        assert p.all_negative_prompts == p.all_hr_negative_prompts == ["MARK, lowres, m1 \n m2"]
+        generate_run(p, 1, blocks=MARKED)
+        assert p.all_negative_prompts == p.all_hr_negative_prompts == ["COUPLE, lowres, " + MK]
 
 
-def test_marker_in_adetailer_texts_is_a_new_line():
+def test_adetailer_texts_write_block_texts_as_is():
     from pb_core import expansion
     kw = dict(block="Face", tab=0, forced=None, occupied=None, bans=None)
-    assert expansion.ad_text("~Mk", MARKED, 1, marker="MARK", **kw) == "m1 \n m2"
+    assert expansion.ad_text("~Mk", MARKED, 1, **kw) == MK
     # Couple off: the "every face" table.
     p = FakeP("~Face", installed=False)
-    generate_run(p, 1, blocks=MARKED, marker="MARK")
-    assert getattr(p, adetailer.P_ATTR)[0][0] == [("Face", "m1 \n m2")]
-    body = preview.preview_response("~Face", 1, load=load(MARKED), marker="MARK")
-    assert body["adetailer"]["tabs"][0]["items"] == [{"block": "Face", "text": "m1 \n m2"}]
-    # Couple regions: the routed region texts too (bg line + Alice / Bella lines).
+    generate_run(p, 1, blocks=MARKED)
+    assert getattr(p, adetailer.P_ATTR)[0][0] == [("Face", MK)]
+    body = preview.preview_response("~Face", 1, load=load(MARKED))
+    assert body["adetailer"]["tabs"][0]["items"] == [{"block": "Face", "text": MK}]
+    # Couple regions (new-line separator in the template): the routed region texts too.
     p = FakeP("~Face\n~Alice\n~Bella")
-    generate_run(p, 1, blocks=MARKED, marker="MARK")
+    generate_run(p, 1, blocks=MARKED)
     plan = getattr(p, adetailer.REGIONS_ATTR)[0]
-    assert plan.additions[0] == [[("Face", "m1 \n m2"), ("Alice", "m1 \n m2, eyes")], [("Face", "m1 \n m2")]]
+    assert plan.additions[0] == [[("Face", MK), ("Alice", MK + ", eyes")], [("Face", MK)]]
     body = preview.preview_response("~Face\n~Alice\n~Bella", 1, load=load(MARKED), couple_payload=couple_payload(),
-                                    ad_payload=None, couple_enabled=True, marker="MARK")
-    assert [x["text"] for x in body["ad_parts"]] == ["+ m1 \n m2, m1 \n m2, eyes", "+ m1 \n m2"]
+                                    ad_payload=None, couple_enabled=True)
+    assert [x["text"] for x in body["ad_parts"]] == [f"+ {MK}, {MK}, eyes", f"+ {MK}"]
 
 
-@pytest.mark.parametrize("blank", [None, "", "   "])
-def test_marker_unset_is_byte_identical_in_negatives_and_adetailer(blank):
-    from pb_core import expansion
-    neg = "MARK, lowres, ~Mk"
-    assert expansion.expand_negative(neg, MARKED, 1, marker=blank) == expansion.expand_negative(neg, MARKED, 1)
-    assert expansion.expand_negative(neg, MARKED, 1)[0] == "MARK, lowres, m1 MARK m2"
-    kw = dict(block="Face", tab=0, forced=None, occupied=None, bans=None)
-    assert expansion.ad_text("~Mk", MARKED, 1, marker=blank, **kw) == expansion.ad_text("~Mk", MARKED, 1, **kw)
-    for prompt, couple_on in (("~Face", False), ("~Face\n~Alice\n~Bella", True)):
-        a = with_negative(FakeP(prompt, installed=couple_on), neg)
-        generate_run(a, 1, blocks=MARKED, marker=blank)
-        b = with_negative(FakeP(prompt, installed=couple_on), neg)
-        generate_run(b, 1, blocks=MARKED)
-        assert a.all_negative_prompts == b.all_negative_prompts == ["MARK, lowres, m1 MARK m2"]
-        assert a.all_prompts == b.all_prompts
-        assert getattr(a, adetailer.P_ATTR) == getattr(b, adetailer.P_ATTR)
-        assert repr(getattr(a, adetailer.REGIONS_ATTR, None)) == repr(getattr(b, adetailer.REGIONS_ATTR, None))
-        pa = preview.preview_response(prompt, 1, load=load(MARKED), marker=blank)
-        pb = preview.preview_response(prompt, 1, load=load(MARKED))
-        assert json.dumps(pa) == json.dumps(pb)
+def test_generate_and_preview_have_no_marker_argument():
+    with pytest.raises(TypeError):
+        generate.process(FakeP("x"), "txt2img", (1, True, False), load(MARKED), hook_ready=lambda: False,
+                         log=lambda *a: None, region_marker="COUPLE")
+    with pytest.raises(TypeError):
+        preview.preview_response("x", 1, load=load(MARKED), marker="COUPLE")

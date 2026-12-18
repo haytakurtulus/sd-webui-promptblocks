@@ -22,22 +22,21 @@ def regions_of(settings):
     return {"separator": settings["separator"], "background": settings["background"]}
 
 
-def expand_one(prompt, blocks, seed, regions=None, marker=None):
+def expand_one(prompt, blocks, seed, regions=None):
     """One positive prompt (main or hires) of one image with every record: an expansion.Positive.
-    `regions` None (Couple off / not Basic): expansion.expand_positive(marker=marker), scope pos/main,
+    `regions` None (Couple off / not Basic): expansion.expand_positive(), scope pos/main,
     `structure` None. `regions` a dict (Couple Basic on, regions_of; missing separator = new line, missing
     background = None): expansion.expand_positive(couple=...) -> engine.expand_lines; `structure` is its
-    "single" / "regions" structure (design notes 54.6 / 54.11 step 3c). `marker`: the "Region marker in
-    blocks" setting (54.7 / 54.10; None / blank = unset). Generate (expand_recorded) and the preview call
-    this same function, so they never disagree. May raise parser.BlockCycleError."""
+    "single" / "regions" structure (design notes 54.6 / 54.11 step 3c). Generate (expand_recorded) and the
+    preview call this same function, so they never disagree. May raise parser.BlockCycleError."""
     couple = None
     if isinstance(regions, dict):
         couple = {"separator": regions.get("separator") or "\n", "background": regions.get("background")}
-    return expansion.expand_positive(prompt, blocks, seed, couple=couple, marker=marker)
+    return expansion.expand_positive(prompt, blocks, seed, couple=couple)
 
 
 def expand_recorded(prompts, rng_seeds, blocks, uses=None, ban_events=None, regions=None, occupied=None,
-                    structures=None, marker=None):
+                    structures=None):
     """Expand each positive prompt with its image's Block seed (expand_one: LoRA on), recording per image
     the depth-0 picks and the sub-block trace. Returns three index-aligned lists (expanded, picks,
     traces). May raise parser.BlockCycleError.
@@ -46,11 +45,10 @@ def expand_recorded(prompts, rng_seeds, blocks, uses=None, ban_events=None, regi
     `occupied`: likewise, the survivors' occupied map per image ({slot: set of occupiers}; with Couple
     lines the union of every line's survivors). `structures`: likewise, the engine.expand_lines structure
     per image (None without `regions`).
-    `regions` (section 52): None, or a dict {"separator": str, "background": None | "first" | "last"};
-    `marker`: the region marker setting; see expand_one."""
+    `regions` (section 52): None, or a dict {"separator": str, "background": None | "first" | "last"}."""
     expanded, all_picks, traces = [], [], []
     for prompt, seed in zip(prompts, rng_seeds):
-        r = expand_one(prompt, blocks, seed, regions, marker)
+        r = expand_one(prompt, blocks, seed, regions)
         expanded.append(r.text)
         all_picks.append(r.picks)
         traces.append(r.trace)
