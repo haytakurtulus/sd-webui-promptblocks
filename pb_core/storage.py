@@ -398,6 +398,21 @@ def thumb_mtime(name):
     return int(os.path.getmtime(path)) if os.path.exists(path) else None
 
 
+def thumb_mtimes():
+    """{block name: int mtime} of every <name>.webp in THUMB_DIR from ONE directory listing (os.scandir: on
+    Windows the listing already carries the mtime, so no stat call per file). Same values as thumb_mtime(name)
+    for names written by save_thumb; a missing / unreadable folder -> {}. Used by GET /promptblocks/blocks."""
+    found = {}
+    try:
+        with os.scandir(THUMB_DIR) as entries:
+            for entry in entries:
+                if entry.name.endswith(".webp") and entry.is_file():
+                    found[entry.name[:-len(".webp")]] = int(entry.stat().st_mtime)
+    except OSError:
+        return {}
+    return found
+
+
 def save_thumb(name, image):
     os.makedirs(THUMB_DIR, exist_ok=True)
     img = image.convert("RGB")
