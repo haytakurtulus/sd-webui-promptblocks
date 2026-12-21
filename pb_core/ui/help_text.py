@@ -93,8 +93,11 @@ CHEAT_SHEET = f"""\
 - Set *Settings → ADetailer → Sort bounding boxes by* to *Position (left to right)*. Otherwise faces may get the
   wrong text.
 
-**Examples** (added on the first start): the `PCouple` category has `Duel`, `CafeFriends`, `BackToBack`, `Trio`
-and `SkyAndLake`. Try `~Quality, %PCouple` as the prompt and `~NegBase` as the negative prompt.
+**Examples** (added on the first start): the `PCouple` category has 18 ready scenes, like `Duel`, `HeroParty` and
+`Palace`.
+- Try `%PCouple` as the prompt and `~NegBase` as the negative prompt. Quality tags are already inside.
+- These blocks need the Forge Couple extension, and *Forge Couple integration* must be on in *Settings → PromptBlocks*
+  (it is off by default). Without them, all characters mix into one prompt and the image looks bad.
 
 **Forge Couple** panel (per block)
 - Where: under Search, in the left column. Turn on *Forge Couple integration* in Settings first.

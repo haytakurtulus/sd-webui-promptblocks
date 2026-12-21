@@ -212,7 +212,7 @@
     },
     "Duel": {
       "category": "PCouple",
-      "text": "1boy, 1girl, duel, facing each other, clashing swords, sparks, dynamic angle, wide shot, ~Shrine\n~Samurai, fighting stance, from side, determined\n~Knight, fighting stance, from side, determined",
+      "text": "~Quality, 1boy, 1girl, duel, facing each other, clashing swords, sparks, dynamic angle, wide shot, ~Shrine\n~Samurai, fighting stance, from side, determined\n~Knight, fighting stance, from side, determined",
       "couple": {
         "enable": true,
         "direction": "horizontal",
@@ -222,7 +222,7 @@
     },
     "CafeFriends": {
       "category": "PCouple",
-      "text": "2girls, cafe, sitting at table, coffee cup, cake, window, warm lighting, upper body, looking at another\n~AnimeGirl, %POutfit, happy, holding cup\n~Witch, %PEmotion, reading book",
+      "text": "~Quality, 2girls, cafe, sitting at table, coffee cup, cake, window, warm lighting, upper body, looking at another\n~AnimeGirl, %POutfit, happy, holding cup\n~Witch, %PEmotion, reading book",
       "couple": {
         "enable": true,
         "direction": "horizontal",
@@ -232,7 +232,7 @@
     },
     "BackToBack": {
       "category": "PCouple",
-      "text": "1boy, 1girl, back-to-back, standing, cowboy shot, looking at viewer, dramatic lighting, ~CityNight\n~Samurai, arms crossed\n%PCharacter, confident smile, hand on hip",
+      "text": "~Quality, 1boy, 1girl, back-to-back, standing, cowboy shot, looking at viewer, dramatic lighting, ~CityNight\n~Samurai, arms crossed\n%PCharacter, confident smile, hand on hip",
       "couple": {
         "enable": true,
         "direction": "horizontal",
@@ -242,7 +242,7 @@
     },
     "Trio": {
       "category": "PCouple",
-      "text": "3girls, standing in a row, group photo, smile, full body, ~Beach\n~Knight, waving\n~AnimeGirl, %POutfit, peace sign\n~Witch, hands on own hips",
+      "text": "~Quality, 3girls, standing in a row, group photo, smile, full body, ~Beach\n~Knight, waving\n~AnimeGirl, %POutfit, peace sign\n~Witch, hands on own hips",
       "couple": {
         "enable": true,
         "direction": "horizontal",
@@ -252,10 +252,212 @@
     },
     "SkyAndLake": {
       "category": "PCouple",
-      "text": "scenery, no humans, landscape, wide shot\nnight sky, aurora, starry sky, milky way\nlake, reflection, mountains, pine trees, calm water",
+      "text": "~Quality, scenery, no humans, landscape, wide shot\nnight sky, aurora, starry sky, milky way\nlake, reflection, mountains, pine trees, calm water",
       "couple": {
         "enable": true,
         "direction": "vertical",
+        "background": "first",
+        "background_weight": 0.5
+      }
+    },
+    "DarkAssas": {
+      "category": "PCouple",
+      "text": "masterpiece, best quality, amazing quality, very aesthetic, absurdres, 1girl, 1boy, standing back-to-back, rooftop overlooking fantasy city at twilight, volumetric lighting, wind blowing, cowboy shot, dramatic sky, detailed background\n1girl, holy paladin, golden blonde braided hair, emerald eyes, shining white and gold plate armor, flowing white cloak, holding radiant greatsword, golden light rays, gentle smile\n1boy, shadow assassin, messy black hair, glowing crimson eyes, dark obsidian cloak, black scarf, holding twin curved daggers, purple shadow mist, cool serious expression",
+      "adetailer": [
+        "detailed face, sharp eyes, symmetrical features, natural skin texture, catchlight",
+        "",
+        "",
+        ""
+      ],
+      "couple": {
+        "enable": true,
+        "direction": "horizontal",
+        "background": "first",
+        "background_weight": 0.5
+      }
+    },
+    "SamuraiTrad": {
+      "category": "PCouple",
+      "text": "masterpiece, best quality, amazing quality, very aesthetic, absurdres, 2girls, standing side by side, split atmosphere, rainy night street, wet reflections on ground, dramatic rim lighting, upper body, looking at viewer, highly detailed\n1girl, traditional shrine maiden, long straight black hair, red eyes, crimson and white kimono, holding red oil-paper umbrella, falling cherry blossom petals, warm lantern glow\n1girl, cyberpunk netrunner, short neon cyan hair, glowing magenta visor glasses, futuristic black techwear jacket with glowing circuits, holographic interface floating nearby, neon city lights",
+      "adetailer": [
+        "detailed face, sharp eyes, symmetrical features, natural skin texture, catchlight",
+        "",
+        "",
+        ""
+      ],
+      "couple": {
+        "enable": true,
+        "direction": "horizontal",
+        "background": "first",
+        "background_weight": 0.5
+      }
+    },
+    "Palace": {
+      "category": "PCouple",
+      "text": "masterpiece, best quality, amazing quality, very aesthetic, absurdres, scenery, split view, waterline in middle, fantasy world, epic scale, breathtaking landscape, ultra detailed, cinematic lighting\nfloating crystal castle in the sky, golden sunset clouds, sunbeams, flying white birds, aurora ribbons, warm golden and orange sky\ndeep glowing underwater ruins, ancient sunken temple, bioluminescent coral reef, glowing jellyfish, swimming whales, deep turquoise and sapphire blue water, light rays from surface",
+      "couple": {
+        "enable": true,
+        "direction": "vertical",
+        "background": "first",
+        "background_weight": 0.5
+      }
+    },
+    "NightPAL": {
+      "category": "PCouple",
+      "text": "masterpiece, best quality, amazing quality, very aesthetic, absurdres, 2girls, sitting across table in cozy cafe, rainy window at night, neon bokeh outside, warm pendant lamp lighting, coffee cups and cake on table, upper body, cinematic depth of field\n1girl, silver hair, bob cut, blue eyes, cozy cream knit sweater, glasses, holding warm coffee mug, gentle smile, looking at another\n1girl, jet black hair, long ponytail, golden eyes, stylish dark leather jacket, red scarf, resting chin on hand, playful smug smirk, looking at viewer",
+      "adetailer": [
+        "detailed face, sharp eyes, symmetrical features, natural skin texture, catchlight",
+        "",
+        "",
+        ""
+      ],
+      "couple": {
+        "enable": true,
+        "direction": "horizontal",
+        "background": "first",
+        "background_weight": 0.5
+      }
+    },
+    "IceFire": {
+      "category": "PCouple",
+      "text": "masterpiece, best quality, amazing quality, very aesthetic, absurdres, 2girls, two characters standing apart, facing each other across battlefield, epic duel, magic clashing in the middle, cracked stone ruins, wide shot, full body, cinematic composition, dramatic lighting\n1girl, fire knight, crimson long hair, glowing orange eyes, full red and gold plate armor, high collar, covered chest, armored gauntlets, flaming red cape, holding blazing fire sword, flames, embers, fierce expression, warm red lighting\n1girl, ice sorceress, silver white hair, glowing cyan eyes, modest royal blue and white high-collar gown, long sleeves, frost crown, holding glowing crystal ice staff, snowflakes, frozen aura, calm expression, cold blue lighting",
+      "adetailer": [
+        "detailed face, sharp eyes, symmetrical features, natural skin texture, catchlight",
+        "",
+        "",
+        ""
+      ],
+      "couple": {
+        "enable": true,
+        "direction": "horizontal",
+        "background": "first",
+        "background_weight": 0.5
+      }
+    },
+    "OneQueen": {
+      "category": "PCouple",
+      "text": "masterpiece, best quality, amazing quality, very aesthetic, absurdres, 1girl, solo, centered portrait, elemental queen of fire and ice, silver white flowing hair, ice crown, full ornate silver plate armor, high collar, covered chest, modest armor, split lighting, dramatic dynamic pose, upper body, cinematic composition\nflaming red cape, holding blazing fiery greatsword, lava sparks, glowing embers, warm orange and crimson fire magic, dark volcanic background\nglowing cyan snowflake magic in hand, ice crystals, frost aura, frozen mist, cold blue magic lighting, icy blue cave background",
+      "adetailer": [
+        "detailed face, sharp eyes, symmetrical features, natural skin texture, catchlight",
+        "",
+        "",
+        ""
+      ],
+      "couple": {
+        "enable": true,
+        "direction": "horizontal",
+        "background": "first",
+        "background_weight": 0.5
+      }
+    },
+    "FallenKnight": {
+      "category": "PCouple",
+      "text": "masterpiece, best quality, amazing quality, very aesthetic, absurdres, dark fantasy, ruined battlefield, burning embers, ash falling, muddy ground, shattered weapons scattered, stormy overcast sky, dramatic cinematic lighting, wide shot, grim atmosphere, ultra detailed\ncolossal monstrous shadow beast, towering demonic creature, jagged obsidian horns, glowing yellow eyes, razor claws, dark smoke aura, roaring victoriously, terrifying silhouette, massive scale, looming menacingly\n1boy, male focus, defeated armored knight collapsed on the ground, kneeling in mud, cracked silver plate armor, torn blood-stained cloak, dented helmet, broken sword lying nearby, exhausted, head bowed, glowing embers around",
+      "adetailer": [
+        "detailed face, sharp eyes, symmetrical features, natural skin texture, catchlight",
+        "",
+        "",
+        ""
+      ],
+      "couple": {
+        "enable": true,
+        "direction": "horizontal",
+        "background": "first",
+        "background_weight": 0.5
+      }
+    },
+    "DarkKnightVsDragon": {
+      "category": "PCouple",
+      "text": "masterpiece, best quality, amazing quality, very aesthetic, absurdres, dark fantasy, epic boss battle, ruined gothic cathedral courtyard, lightning in dark sky, pouring rain, swirling mist, wide shot, dramatic chiaroscuro lighting, cinematic scale\n1boy, male focus, dark knight standing firm, heavy blackened gothic plate armor, horned closed visor helmet, tattered crimson cape blowing in wind, gripping massive weathered greatsword with both hands, stoic warrior stance, glowing faint red eye slits\ngigantic ancient abyssal dragon, charred black scales, tattered leathery wings spread wide, glowing violet fire in jaws, jagged spines, towering over ruins, roaring, dark lightning crackling around wings",
+      "adetailer": [
+        "detailed face, sharp eyes, symmetrical features, natural skin texture, catchlight",
+        "",
+        "",
+        ""
+      ],
+      "couple": {
+        "enable": true,
+        "direction": "horizontal",
+        "background": "first",
+        "background_weight": 0.5
+      }
+    },
+    "TitanAboveFallenKnight": {
+      "category": "PCouple",
+      "text": "masterpiece, best quality, amazing quality, very aesthetic, absurdres, dark fantasy, volcanic fortress bridge, crumbling stone pillars, rivers of lava below, thick smoke, sparks flying, wide shot, intense dramatic lighting\n1boy, male focus, battle-worn male dark knight, scarred black iron armor, full closed helm, ragged black cloak, holding cracked tower shield and chipped broadsword, braced in defensive stance, cold moonlight rim lighting\nmonstrous hellfire demon knight, hulking magma body, cracked glowing lava skin, massive curved ram horns, wielding giant flaming warhammer, fiery trails, hellish orange and crimson glow, menacing posture",
+      "adetailer": [
+        "detailed face, sharp eyes, symmetrical features, natural skin texture, catchlight",
+        "",
+        "",
+        ""
+      ],
+      "couple": {
+        "enable": true,
+        "direction": "horizontal",
+        "background": "first",
+        "background_weight": 0.5
+      }
+    },
+    "DarkKnightOfTwoRealms": {
+      "category": "PCouple",
+      "text": "masterpiece, best quality, amazing quality, very aesthetic, absurdres, dark fantasy, 1boy, solo, male focus, lone dark knight standing at center, heavy intricately engraved black plate armor, closed gothic helmet, long tattered cloak, resting hands on giant greatsword planted in ground, somber heroic pose, cowboy shot, cinematic lighting\nburning ruined castle in background, orange flames, rising black smoke, glowing embers, warm fiery red lighting reflecting on left side of armor\ncold moonlit gothic graveyard, ancient gravestones, dead twisted trees, eerie blue mist, pale moonlight reflecting on right side of armor",
+      "adetailer": [
+        "detailed face, sharp eyes, symmetrical features, natural skin texture, catchlight",
+        "",
+        "",
+        ""
+      ],
+      "couple": {
+        "enable": true,
+        "direction": "horizontal",
+        "background": "first",
+        "background_weight": 0.5
+      }
+    },
+    "Michael": {
+      "category": "PCouple",
+      "text": "masterpiece, best quality, amazing quality, very aesthetic, absurdres, dark fantasy, epic boss encounter, apocalyptic dark sky, towering blinding pillar of golden fire in center, overwhelming scale, dramatic backlighting, cinematic widescreen composition, volumetric light, dark reflective cracked volcanic ground, high contrast, ultra detailed\ncolossal armored archangel towering above, godlike seraphim warrior, gigantic wide-spread dark feathered wings spanning entire frame, blinding glowing white-gold fiery edges on wings, heavy dark metallic armor with glowing golden rift on chest, faceless glowing white-gold helmet visor, holding massive blazing sword of golden light, divine terrifying aura, floating in flames\nsmall lone male knight in foreground, seen from behind, staggering back, dropping to one knee, defeated and overwhelmed, leaning heavily on chipped sword planted in ground, cracked battered steel plate armor, tattered dark cloak, dark jagged wasteland floor with glowing golden fire reflections in puddles",
+      "adetailer": [
+        "detailed face, sharp eyes, symmetrical features, natural skin texture, catchlight",
+        "",
+        "",
+        ""
+      ],
+      "couple": {
+        "enable": true,
+        "direction": "vertical",
+        "background": "first",
+        "background_weight": 0.5
+      }
+    },
+    "QuennDemo": {
+      "category": "PCouple",
+      "text": "masterpiece, best quality, amazing quality, very aesthetic, absurdres, 2girls, epic battle, clashing magic, energy explosion in center, cracked stone ruins, dramatic lighting, dynamic angle, wide shot, cinematic composition, sparks and ice crystals flying\n1girl, fire mage, crimson long hair, glowing orange eyes, red and gold ornate armor, flaming cape, holding blazing fire sword, flames, embers, fierce expression, confident smirk, warm red lighting\n1girl, ice queen, silver white hair, glowing cyan eyes, pale blue crystalline dress, frost crown, holding glowing ice staff, snowflakes, frozen aura, calm expression, cold blue lighting",
+      "adetailer": [
+        "detailed face, sharp eyes, symmetrical features, natural skin texture, catchlight",
+        "",
+        "",
+        ""
+      ],
+      "couple": {
+        "enable": true,
+        "direction": "horizontal",
+        "background": "first",
+        "background_weight": 0.5
+      }
+    },
+    "HeroParty": {
+      "category": "PCouple",
+      "text": "masterpiece, best quality, amazing quality, very aesthetic, absurdres, 3girls, standing side by side, heroic group pose, mountain cliff overlooking vast fantasy valley, sunset sky, golden hour, floating clouds, full body, wide shot, cinematic lighting\n1girl, red hair, short hair, amber eyes, crimson samurai armor, holding katana on shoulder, fierce grin, red scarf blowing in wind\n1girl, blonde hair, long wavy hair, blue eyes, white and gold priestess robe, ornate golden staff, serene smile, soft holy glow\n1girl, purple hair, twin tails, green eyes, dark navy witch hat, starry midnight cloak, floating spellbook, playful wink, glowing violet runes",
+      "adetailer": [
+        "detailed face, sharp eyes, symmetrical features, natural skin texture, catchlight",
+        "",
+        "",
+        ""
+      ],
+      "couple": {
+        "enable": true,
+        "direction": "horizontal",
         "background": "first",
         "background_weight": 0.5
       }

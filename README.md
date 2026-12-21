@@ -108,9 +108,10 @@ hand-edited wildcard `.txt` files.
 1. In Forge: **Extensions → Install from URL**, paste this repository's URL, press **Install**.
    (Or clone it into `stable-diffusion-webui-forge/extensions/`.)
 2. Restart Forge.
-3. On the first start the extension creates `data/blocks.json` with 34 example blocks in 12 categories
-   (with a few thumbnails, sub-blocks, slots, bans, ADetailer texts and five Forge Couple compositions in
-   `PCouple`; try `~Quality, %PCouple` with `~NegBase` as the negative prompt). Open the **PromptBlocks** tab
+3. On the first start the extension creates `data/blocks.json` with 47 example blocks in 12 categories
+   (with a few thumbnails, sub-blocks, slots, bans, ADetailer texts and 18 Forge Couple scenes in
+   `PCouple`: these need Forge Couple and *Settings → PromptBlocks → Forge Couple integration* (off by
+   default); try `%PCouple` with `~NegBase` as the negative prompt). Open the **PromptBlocks** tab
    to edit or delete them, or type `~` in a prompt box.
 
 ## Your data

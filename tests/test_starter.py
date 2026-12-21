@@ -13,15 +13,19 @@ from pb_core import couple_switch, engine, expansion, formsave, health, parser, 
 REAL_STARTER = storage.STARTER_FILE
 REAL_STARTER_THUMBS = storage.STARTER_THUMB_DIR
 
+# Complete Couple scenes written out in the block itself (own quality tags, no nested calls).
+RELEASE_BLOCKS = ["DarkAssas", "SamuraiTrad", "Palace", "NightPAL", "IceFire", "OneQueen", "FallenKnight",
+                  "DarkKnightVsDragon", "TitanAboveFallenKnight", "DarkKnightOfTwoRealms", "Michael",
+                  "QuennDemo", "HeroParty"]
+COUPLE_BLOCKS = ["Duel", "CafeFriends", "BackToBack", "Trio", "SkyAndLake"] + RELEASE_BLOCKS
 STARTER_NAMES = ["Quality", "NegBase", "AnimeGirl", "Knight", "Witch", "Samurai", "Casual", "Kimono", "Winter",
                  "Happy", "Tired", "Shy", "Determined", "Climb", "RunScene", "Portrait", "CloseUp", "CowboyShot",
                  "WideShot", "Forest", "Peak", "Beach", "Shrine", "CityNight", "Night", "Morning", "Rain",
-                 "Duel", "CafeFriends", "BackToBack", "Trio", "SkyAndLake", "Adventure", "ShrineVisit"]
+                 "Adventure", "ShrineVisit"] + COUPLE_BLOCKS
 STARTER_CATEGORIES = ["PQuality", "PNegative", "PCharacter", "PCharacterMale", "POutfit", "PEmotion", "PPose",
                       "PCamera", "PBackground", "PAmbiance", "PCouple", "PPreset"]
 STARTER_THUMBS = ["AnimeGirl", "RunScene", "Samurai"]
-COUPLE_BLOCKS = ["Duel", "CafeFriends", "BackToBack", "Trio", "SkyAndLake"]
-FIRST_START_LINE = "[PromptBlocks] first start: added 34 example blocks from examples/starter_blocks.json"
+FIRST_START_LINE = "[PromptBlocks] first start: added 47 example blocks from examples/starter_blocks.json"
 # Keys a starter block may carry (all optional ones are shown somewhere; no LoRA: new users do not have them).
 ALLOWED_KEYS = {"category", "text", "weight", "active", "slot", "subs", "bans", "adetailer", "couple"}
 
@@ -58,7 +62,7 @@ def test_starter_file_shape():
     assert data["version"] == 1
     assert set(data) == {"version", "blocks"}
     blocks = data["blocks"]
-    assert len(blocks) == len(STARTER_NAMES) == 34
+    assert len(blocks) == len(STARTER_NAMES) == 47
     assert sorted(blocks) == sorted(STARTER_NAMES)
     assert sorted({b["category"] for b in blocks.values()}) == sorted(STARTER_CATEGORIES)
     for name, b in blocks.items():
@@ -161,10 +165,11 @@ def test_starter_couple_blocks_make_regions(name):
     value = blocks[name]["couple"]
     lines = blocks[name]["text"].count("\n") + 1
     for seed in range(8):
-        r = expansion.expand_positive("~Quality, ~" + name, blocks, seed,
+        r = expansion.expand_positive("~" + name, blocks, seed,
                                       couple={"separator": "\n", "background": value["background"]})
         assert r.structure["kind"] == "regions", (name, seed)
         assert len(r.text.split("\n")) == lines
+        assert r.text.startswith("masterpiece, best quality")   # `%PCouple` alone is a complete prompt
         assert parser.find_unknown(r.text) == []
 
 
