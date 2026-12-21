@@ -80,7 +80,8 @@ hand-edited wildcard `.txt` files.
 - **ADetailer per region / per face**: with Couple Horizontal and a face / person ADetailer model, each
   region's block ADetailer texts go to their own `[SEP]` part (part *k* = *k*-th face from the left); an
   empty ADetailer prompt becomes one automatic prompt per face (background line + that region's line,
-  without `1girl`-style subject counts). Console warnings point out settings that break the face order.
+  without `1girl`-style subject counts). Set *Settings → ADetailer → Sort bounding boxes by* to *Position (left
+  to right)*; with another value faces can get the wrong character's text (the preview and the console warn).
 - **Works with Booru Tag Autocomplete**: its tag list is hidden while the PromptBlocks popup is open, and
   the tab's Text and sub-block boxes get its tag completion.
 - **Create blocks from LoRAs**: pick a LoRA file and the extension drafts a block from what it finds locally

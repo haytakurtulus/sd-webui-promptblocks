@@ -170,20 +170,37 @@ def snapshot_value(mode, direction, background, weight):
 
 # ---- panel visibility (section 56 D5 / E3) ----
 
-def parse_categories(text):
-    """The "Categories with Forge Couple settings" setting (comma-separated category names) -> list of
-    names in written order, stripped, without empty entries and duplicates; a leading category symbol
-    ("%PPose") is dropped. Not text -> []. Names are case-sensitive, like categories everywhere."""
-    if not isinstance(text, str):
+def parse_categories(value):
+    """The "Categories with Forge Couple settings" setting -> list of names in order, stripped, without empty
+    entries and duplicates; a leading category symbol ("%PPose") is dropped. `value`: the list the settings
+    page stores, or a comma-separated text (configs saved before it was a list). Anything else -> [], items
+    that are not text are skipped. Names are case-sensitive, like categories everywhere."""
+    if isinstance(value, str):
+        value = value.split(",")
+    if not isinstance(value, (list, tuple)):
         return []
     found = []
-    for part in text.split(","):
+    for part in value:
+        if not isinstance(part, str):
+            continue
         name = part.strip()
         if name.startswith("%"):
             name = name[1:].strip()
         if name and name not in found:
             found.append(name)
     return found
+
+
+def category_choices(blocks, stored=()):
+    """Choices of the settings list: every category of `blocks` plus the `stored` names (a stored category that
+    has no block any more must stay a valid choice), sorted. Never raises on JSON-shaped input."""
+    names = set(parse_categories(stored))
+    if isinstance(blocks, dict):
+        for block in blocks.values():
+            category = block.get("category") if isinstance(block, dict) else None
+            if isinstance(category, str) and category.strip():
+                names.add(category)
+    return sorted(names)
 
 
 def panel_shown(category, categories, stored=None, mode=None):

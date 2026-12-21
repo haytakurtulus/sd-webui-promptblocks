@@ -298,6 +298,21 @@ def test_blocks_body_of_a_broken_file_still_has_the_key(monkeypatch):
     assert body["couple_categories"] == ["X"] and body["error"] == "bad"
 
 
+def test_parse_categories_reads_the_stored_list():
+    assert couple_switch.parse_categories(["PCouple", " %PPose ", "", "PCouple", 3, None]) == ["PCouple", "PPose"]
+    assert couple_switch.parse_categories([]) == []
+    assert couple_switch.parse_categories(couple_switch.parse_categories("B, A")) == ["B", "A"]
+
+
+def test_category_choices():
+    blocks = {"a": {"category": "PPose"}, "b": {"category": "PCouple"}, "c": {"category": "PPose"},
+              "d": {"category": ""}, "e": {}, "f": "broken", "g": {"category": 5}}
+    assert couple_switch.category_choices(blocks) == ["PCouple", "PPose"]
+    # A stored category without blocks (renamed, deleted) stays a valid choice; the old text form works too.
+    assert couple_switch.category_choices(blocks, ["Gone", "PPose"]) == ["Gone", "PCouple", "PPose"]
+    assert couple_switch.category_choices(None, "X, Y") == ["X", "Y"]
+
+
 # ---------------------------------------------------------------- source checks (gradio / WebUI modules)
 
 def test_script_registers_the_setting_and_the_source():
@@ -306,6 +321,12 @@ def test_script_registers_the_setting_and_the_source():
     assert "Categories with Forge Couple settings" in src
     assert "api.set_couple_categories_source(couple_categories)" in src
     assert "couple_switch.parse_categories(getattr(shared.opts, COUPLE_CATEGORIES_OPTION" in src
+    # A multi-select list with (label, value) choices; old comma texts are converted before it is registered.
+    assert 'OptionInfo([], "Categories with Forge Couple settings", ui_components.DropdownMulti' in src
+    assert "[(n, n) for n in couple_switch.category_choices(" in src
+    assert src.index("shared.opts.data[COUPLE_CATEGORIES_OPTION] = ") < src.index('OptionInfo([], "Categories with')
+    # The ADetailer sort setting is named where Couple is switched on.
+    assert "Sort bounding boxes by to" in src and "couple.AD_SORT_LEFT_TO_RIGHT" in src
 
 
 def test_layout_panel_is_never_gradio_hidden_and_in_the_form_lists():

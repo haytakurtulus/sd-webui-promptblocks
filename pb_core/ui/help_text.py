@@ -102,7 +102,7 @@ CHEAT_SHEET = f"""\
 **Forge Couple** panel (per block)
 - Where: under Search, in the left column. Turn on *Forge Couple integration* in Settings first.
 - When it shows: the block's category is in *Settings → PromptBlocks → Categories with Forge Couple settings*,
-  or the block already has a setting. Put a comma between category names, e.g. `PCouple, PPoseCouple`.
+  or the block already has a setting. Pick the categories from the list there.
 - Modes: **On** = turns Couple on for this Generate (Basic mode, with this block's Tile Direction, Global Effect
   and Global Effect Weight). **Off** = turns Couple off. **Leave** (default) = uses the Forge Couple panel as is.
 - Only one decision per Generate. It comes from the first image. So keep Couple poses in their own category

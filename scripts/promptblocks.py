@@ -19,7 +19,7 @@ DEBUG_OPTION = "promptblocks_debug"
 # Section 52 step B: integrations, switchable in Settings -> PromptBlocks.
 COUPLE_OPTION = "promptblocks_couple"
 ADETAILER_OPTION = "promptblocks_adetailer"
-# Design notes 56 (D5 / E3): categories whose blocks show the tab's "Forge Couple" panel (comma list).
+# Design notes 56 (D5 / E3): categories whose blocks show the tab's "Forge Couple" panel (a list of names).
 COUPLE_CATEGORIES_OPTION = "promptblocks_couple_categories"
 SEED_INFOTEXT_KEY = generate.SEED_INFOTEXT_KEY
 TABS = ("txt2img", "img2img")
@@ -43,8 +43,19 @@ def option(name, default):
 
 
 def couple_categories():
-    # Text setting -> category names (couple_switch.parse_categories); read on every GET /promptblocks/blocks.
+    # Setting (list, or the comma text of older configs) -> category names; read on every GET /promptblocks/blocks.
     return couple_switch.parse_categories(getattr(shared.opts, COUPLE_CATEGORIES_OPTION, ""))
+
+
+def couple_category_args():
+    # Component arguments of the settings list, called when the Settings page is built and by its refresh button.
+    # (label, value) pairs: the WebUI's refresh button puts them on the component as they are, and Gradio 4 fails
+    # on plain strings there. An unreadable blocks.json only leaves the stored names.
+    try:
+        blocks = storage.load_blocks()
+    except Exception:
+        blocks = {}
+    return {"choices": [(n, n) for n in couple_switch.category_choices(blocks, couple_categories())]}
 
 
 def couple_lines_active():
@@ -303,6 +314,8 @@ def on_app_started(demo, app):
 
 
 def on_ui_settings():
+    from modules import ui_components  # only needed here; the devtools' stub WebUI does not have it
+
     section = ("promptblocks", "PromptBlocks")
     shared.opts.add_option(
         DEBUG_OPTION,
@@ -311,20 +324,25 @@ def on_ui_settings():
     shared.opts.add_option(
         COUPLE_OPTION,
         shared.OptionInfo(False, "Forge Couple integration (Basic mode: blocks picked per Couple line)",
-                          section=section),
+                          section=section).info(
+            "Using ADetailer too? Set Settings → ADetailer → Sort bounding boxes by to"
+            f" {couple.AD_SORT_LEFT_TO_RIGHT}. If not, faces can get the wrong character's text."),
     )
     shared.opts.add_option(
         ADETAILER_OPTION,
         shared.OptionInfo(True, "ADetailer integration (Add ADetailer text, Keep main LoRAs in ADetailer)",
                           section=section),
     )
+    # Configs saved while this setting was a comma text: the list component needs a list (saved on the next Apply).
+    stored = shared.opts.data.get(COUPLE_CATEGORIES_OPTION)
+    if stored is not None and not isinstance(stored, list):
+        shared.opts.data[COUPLE_CATEGORIES_OPTION] = couple_switch.parse_categories(stored)
     shared.opts.add_option(
         COUPLE_CATEGORIES_OPTION,
-        shared.OptionInfo("", "Categories with Forge Couple settings. Write category names here, with a comma (,)"
-                              " between them. Example: PCouple, PPoseCouple. Blocks in these categories show the"
-                              " Forge Couple panel in the PromptBlocks tab. There you choose On, Off or Leave for"
-                              " each block. If this box is empty, only blocks that already have a Couple setting"
-                              " show the panel.", section=section),
+        shared.OptionInfo([], "Categories with Forge Couple settings", ui_components.DropdownMulti,
+                          couple_category_args, refresh=lambda: None, section=section).info(
+            "Pick your Couple categories, e.g. PCouple. Their blocks show the Forge Couple panel in the PromptBlocks"
+            " tab. There you choose On, Off or Leave for each block. New category missing? Press the refresh button."),
     )
 
 
