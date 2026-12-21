@@ -3,52 +3,69 @@ from ..subs import MAX_SUBS, NEW_ROW_MODE
 
 CHEAT_SHEET = f"""\
 **In the prompt**
-- `~name` inserts a block's text (plus its sub-blocks and its LoRA).
-- `%Category` inserts one random active block of that category.
-- `%Category?30` does the same with a 30% chance (0–100), otherwise nothing. A picked block whose *Slot (block)*
-  is set takes that slot, like a `~name` call; if the slot is already taken, the picked block is skipped.
-  Other numbers (`?05`, `?150`, `?30.5`) are left in the prompt as is, with a warning in the preview.
-- `~name.sub` inserts only that sub-block's text. `~name*slot` inserts one random sub-block from that slot.
+- `~name` adds a block's text. Its sub-blocks and its LoRA are added too.
+- `%Category` adds one random active block of that category.
+- `%Category?30` does the same with a 30% chance (0–100). Otherwise it adds nothing.
+  - If the picked block has a *Slot (block)*, it takes that slot, like a `~name` call. If the slot is already
+    taken, the picked block is skipped.
+  - Other numbers (`?05`, `?150`, `?30.5`) stay in the prompt as they are. The preview shows a warning.
+- `~name.sub` adds only that sub-block's text.
+- `~name*slot` adds one random sub-block from that slot.
 
-**Sub-block modes** (added after the block text, in row order; up to {MAX_SUBS} sub-blocks per block)
-- **Include**: always added. **Exclude**: only via `~name.sub`. **Random**: added 50% of the time by default.
-- **%** column: the chance of a Random sub-block in percent (1–100, default 50); ignored for Include / Exclude.
+**Sub-block modes** (up to {MAX_SUBS} sub-blocks per block)
+- Sub-blocks are added after the block text, in row order.
+- **Include**: always added.
+- **Exclude**: added only when you write `~name.sub`.
+- **Random**: added 50% of the time by default.
+- **%** column: the chance of a Random sub-block (1–100, default 50). Include and Exclude rows ignore it.
 - A new row starts as {NEW_ROW_MODE.capitalize()}.
-- An Exclude row is shown dimmed; the % box is dimmed unless the row is Random.
+- Exclude rows are shown dimmed. The % box is dimmed unless the row is Random.
 
-**Slots** (e.g. `outfit`): of one block's sub-blocks sharing a slot, at most one is added (picked randomly).
-If the prompt itself calls something in that slot (`~name.sub`, `~name*slot`, or a block whose own
-*Slot (block)* is set), automatically added sub-blocks in that slot are skipped
-(a block's own `~name` call does not skip its own sub-blocks).
+**Slots** (e.g. `outfit`)
+- If several sub-blocks of one block have the same slot, at most one of them is added (picked randomly).
+- If the prompt itself already uses that slot, the automatic sub-blocks of that slot are skipped. The prompt uses
+  a slot with `~name.sub`, `~name*slot`, or a block whose own *Slot (block)* is set.
+- A block's own `~name` call does not skip its own sub-blocks.
 
-**LoRA**: added once whenever this block or one of its sub-blocks is used.
+**LoRA**: added once when this block or one of its sub-blocks is used.
 
-**ADetailer** (tabs 1st–4th): whenever this block is used in an image, its text for tab *k* is added to
-ADetailer's own prompt of tab *k* (to every `[SEP]` part; an empty ADetailer prompt means the main
-prompt). `%Category` in it gives the same block as the main prompt picked. No block LoRA is added there.
-Switch it off with *Add ADetailer text* in the PromptBlocks accordion.
+**ADetailer** (tabs 1st–4th)
+- When this block is used in an image, its text for tab 1 is added to ADetailer's prompt of tab 1 (tab 2 to
+  tab 2, and so on).
+- It is added to every `[SEP]` part. An empty ADetailer prompt means "use the main prompt".
+- `%Category` in this text gives the same block as in the main prompt.
+- No block LoRA is added here.
+- To switch it off, untick *Add ADetailer text* in the PromptBlocks accordion.
 
-**Keep main LoRAs in ADetailer** (PromptBlocks accordion, on by default): Forge reloads (re-merges) the LoRAs
-whenever a pass uses a different LoRA list (names, weights or order): slower, with big RAM spikes, twice per
-image (main → ADetailer → next image). With the box on, every `<lora:…>` / `<lyco:…>` tag in ADetailer's
-prompts (block ADetailer texts included) is removed and the main prompt's LoRA tags (block LoRAs included,
-same order and weights) are appended instead, so ADetailer runs with exactly the LoRAs already loaded.
-- A LoRA written only in an ADetailer prompt does not run; its trigger words there work only through a LoRA
-  the main prompt already loads. A main prompt without LoRAs leaves ADetailer without LoRAs.
-- LoRA tags in ADetailer texts are still harmless: they are used as written when the box is off.
-- Box off: ADetailer uses its own LoRA tags; if they differ from the main prompt's, Forge re-merges.
-- Left alone: `[SKIP]` parts, negative prompts and ADetailer tabs with their own checkpoint. It also works
-  for prompts without any block. (Batch size > 1: the batch's first prompt is used, as Forge loads that one;
-  with Hires. fix its hires prompt.)
+**Keep main LoRAs in ADetailer** (PromptBlocks accordion, on by default)
+- Why: Forge loads the LoRAs again (re-merges them) when a pass uses a different LoRA list. Different means other
+  names, weights or order. This is slow, needs a lot of RAM, and happens twice per image
+  (main → ADetailer → next image).
+- What it does: it removes every `<lora:…>` / `<lyco:…>` tag from ADetailer's prompts. Then it adds the main
+  prompt's LoRA tags, in the same order and with the same weights. So ADetailer uses the LoRAs that are
+  already loaded.
+- A LoRA written only in an ADetailer prompt does not run. Its trigger words work only if the main prompt loads
+  that LoRA. A main prompt without LoRAs means ADetailer has no LoRAs.
+- LoRA tags in ADetailer texts do no harm. When the box is off, they are used as written.
+- Box off: ADetailer uses its own LoRA tags. If they differ from the main prompt's, Forge re-merges.
+- Not changed: `[SKIP]` parts, negative prompts, and ADetailer tabs with their own checkpoint.
+- It also works for prompts without any block.
+- Batch size > 1: the first prompt of the batch is used, because Forge loads that one. With Hires. fix, its
+  hires prompt is used.
 
-**Random pick settings**: Weight = relative chance in `%Category` picks (1 = normal);
-inactive blocks are left out of `%Category` picks (`~name` still works).
-**Bans** (also there): blocks (`~name`) or whole categories (`%Category`) that must not be used in a
-prompt together with this block, comma separated, e.g. `~happy, %PEmotion`. When this block is used, a
-banned block is left out of `%Category` picks (another block of the category is picked), and banned calls
-(`~happy`, `%PEmotion`, `~happy.sub`, a block of a banned category) give nothing. A block is never banned
-by its own bans. The preview lists what a ban changed (⛔ lines). A banned block adds no LoRA and no
-ADetailer text.
+**Random pick settings**
+- **Weight**: how often this block is picked by `%Category`. 1 = normal, 2 = twice as often.
+- **Active**: inactive blocks are never picked by `%Category`. `~name` still works.
+
+**Bans** (also in Random pick settings)
+- Blocks (`~name`) or whole categories (`%Category`) that must not be used together with this block.
+  Comma separated, e.g. `~happy, %PEmotion`.
+- When this block is used:
+  - a banned block is not picked by `%Category`. Another block of that category is picked instead.
+  - banned calls (`~happy`, `%PEmotion`, `~happy.sub`, a block of a banned category) add nothing.
+- A block is never banned by its own bans.
+- The preview shows what a ban changed (⛔ lines).
+- A banned block adds no LoRA and no ADetailer text.
 
 **Forge Couple regions**
 - You need the Forge Couple extension in **Basic** mode. Turn on *Forge Couple integration* in
@@ -106,46 +123,67 @@ and `SkyAndLake`. Try `~Quality, %PCouple` as the prompt and `~NegBase` as the n
 - **Couple's Common Prompts.** Keep each definition on one line. Otherwise the regions move.
 - The console warns about most of these cases (once per session).
 
-**Saving**: Save (top, or the floating button at the bottom right) or **Ctrl+S** / **Ctrl+Enter** inside
-this tab. Opening another block (click its tile) or pressing *New* first saves a modified form; a form
-that cannot be saved (e.g. empty Text) stays open with the error. *Reload* discards the changes and shows
-the saved version again. A changed Name saves a new block (the original stays). *New* clears the form;
-*Duplicate* (under *More actions* → *Block*) keeps the form under a new name. Rename / Delete act on the block
-shown as *Editing* above the form (not on the Name field).
+**Saving**
+- Save: the button at the top, the floating button at the bottom right, or **Ctrl+S** / **Ctrl+Enter** in this tab.
+- When you open another block (click its tile) or press *New*, a changed form is saved first.
+- If the form cannot be saved (e.g. empty Text), it stays open and shows the error.
+- *Reload* throws away your changes and shows the saved version again.
+- If you change the Name, Save makes a new block. The old block stays.
+- *New* clears the form. *Duplicate* (*More actions* → *Block*) keeps the form and gives it a new name. Press Save to
+  keep the copy.
+- Rename and Delete act on the block shown as *Editing* above the form, not on the Name field.
 
-**Browser** (left): filter by category (the counts show blocks, and active blocks when some are off),
-click a tile to open that block. **Search** looks into the name and the content (text, LoRA, slot,
-sub-block names / texts / slots, ADetailer texts, bans); several words must all be found; name matches
-come first. Quick filters in the search box, combinable with words: `:off` (or `:inactive`), `:on`
-(or `:active`), `:thumb`, `:nothumb`, `:bans`, `:subs`, `:lora`, `:ad` (has ADetailer text),
-`:weight` (weight is not 1), `:weight>5`, `:weight<1`, `:weight=2`, `:weight>=0.5`, `:weight<=3`
-(compare the weight; no spaces inside; a malformed one is searched as plain text).
-Tiles marked *(off)* are inactive blocks (shown dimmed); hover a tile for a summary of the block.
-*Enable shown* / *Disable shown* act on every block listed in the browser, i.e. on what the current
-search + category filter shows (content matches included).
-**Weights** (below the browser) shows the base `%Category` chances of one category as a chart (read-only):
-every block whose weight is not 1 has its own slice, all others are the grey one (click it to list them).
-Its filter box (e.g. `>5`, `<=0.5`, `=1`) shows only the matching blocks; their percents stay the real
-chances in the category, and a line says how many blocks are shown and their share of the picks.
+**Browser** (left column)
+- Pick a category to filter. The numbers show how many blocks there are (and how many are active, if some are off).
+- Click a tile to open that block. Hover a tile to see a short summary.
+- Tiles marked *(off)* are inactive blocks. They are shown dimmed.
+- **Search** looks in the name and the content: text, LoRA, slot, sub-blocks, ADetailer texts and bans.
+  - With several words, all of them must be found.
+  - Name matches come first.
+- Quick filters (you can mix them with words):
+  - `:off` (or `:inactive`), `:on` (or `:active`)
+  - `:thumb`, `:nothumb`, `:bans`, `:subs`, `:lora`, `:ad` (has ADetailer text)
+  - `:weight` (weight is not 1), `:weight>5`, `:weight<1`, `:weight=2`, `:weight>=0.5`, `:weight<=3`.
+    No spaces inside. A wrong filter is searched as normal text.
+- *Enable shown* / *Disable shown* change every block the browser shows now (current search + category filter).
 
-**Create from LoRA** (right column): pick a LoRA file (↻ re-reads the folder; *(used)* = a block uses it) to
-preview a draft: guessed kind and category, Name, Text, ⚠ notes. Only local files are read, never the network:
-`<file>.civitai.info` (Civitai Helper: name, kind tags, trigger words), Forge's `<file>.json` (activation text,
-preferred weight), the training tags in the file header (only when there are no trigger words) and the preview
-image (→ Thumbnail). *Put into form* fills the form with a NEW block (a modified form is saved first, as with
-*New*): every trigger entry on its own line, the LoRA field `<lora:file:weight>`, no sub-blocks. Nothing is saved
-until Save; while the form holds an unsaved draft (⚙ line), switching block, *New* or another Put is refused:
-Save keeps it, *Reload* discards it.
+**Weights** (below the browser, read-only)
+- A chart of the `%Category` chances of one category.
+- Every block with a weight other than 1 has its own slice. All other blocks share the grey slice. Click the grey
+  slice to list them.
+- The filter box (e.g. `>5`, `<=0.5`, `=1`) shows only the matching blocks. Their percents are still their real
+  chances in the whole category. A line says how many blocks are shown and their share of the picks.
 
-**LoRA drafts** (top of that box): LoRA files that no block uses wait here. Scans only at Forge start, tab open,
-Refresh and ↻. The first scan asks once: *Add them as drafts* or *Only LoRAs added from now on*
-(undo: *Ask the first-scan question again*). Click a tile to preview it, then *Put into form*; *Open next* opens
-the newest draft.
-*Dismiss* (the selected LoRA) / *Dismiss all shown* hide drafts; *Show dismissed* + *Restore* bring one back.
-LoRAs without `.civitai.info` wait under *Waiting for info* (not counted in the tab title's number). A LoRA
-leaves the inbox once a saved block uses it. Stored in `data/lora_drafts.json`, never in blocks.json.
+**Create from LoRA** (right column)
+- Pick a LoRA file to see a draft: kind, category, Name, Text, ⚠ notes.
+  ↻ reads the folder again. *(used)* means a block already uses this LoRA.
+- Only local files are read, never the internet:
+  - `<file>.civitai.info` (from Civitai Helper): name, kind tags, trigger words
+  - Forge's `<file>.json`: activation text, preferred weight
+  - the training tags in the file header (only when there are no trigger words)
+  - the preview image (→ Thumbnail)
+- *Put into form* fills the form with a NEW block. A changed form is saved first, like with *New*.
+  - Each trigger entry gets its own line. The LoRA field gets `<lora:file:weight>`. No sub-blocks.
+- Nothing is saved until you press Save.
+- While the form has an unsaved draft (⚙ line), you cannot open another block, press *New* or Put again.
+  Save keeps the draft. *Reload* throws it away.
 
-**Civitai buttons** (under the LoRA box): one per LoRA the form uses (unsaved edits included): the LoRA's
-Civitai page (from `.civitai.info`), else a Civitai search for the file name; a disabled button = no such LoRA
-file. Nothing is sent until you click.
+**LoRA drafts** (top of that box)
+- LoRA files that no block uses wait here.
+- They are searched only at Forge start, when the tab opens, on Refresh and on ↻.
+- The first search asks once: *Add them as drafts* or *Only LoRAs added from now on*.
+  To get this question back: *Ask the first-scan question again*.
+- Click a tile to see the draft, then *Put into form*. *Open next* opens the newest draft.
+- *Dismiss* hides the selected LoRA. *Dismiss all shown* hides all listed drafts.
+  *Show dismissed* + *Restore* bring one back.
+- LoRAs without `.civitai.info` wait under *Waiting for info*. They are not counted in the tab title's number.
+- A LoRA leaves this list once a saved block uses it.
+- The list is stored in `data/lora_drafts.json`, never in blocks.json.
+
+**Civitai buttons** (under the LoRA box)
+- One button for each LoRA the form uses (unsaved changes count too).
+- The button opens the LoRA's Civitai page (from `.civitai.info`). Without that file, it opens a Civitai search
+  for the file name.
+- A disabled button means there is no such LoRA file.
+- Nothing is sent until you click.
 """
