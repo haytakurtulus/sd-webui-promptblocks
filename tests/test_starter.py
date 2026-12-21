@@ -7,17 +7,23 @@ import os
 
 import pytest
 
-from pb_core import engine, formsave, health, parser, storage, subrows, subs
+from pb_core import couple_switch, engine, expansion, formsave, health, parser, storage, subrows, subs
 
 # The tracked starter file and thumbnails (read-only here; they live in examples/, not data/).
 REAL_STARTER = storage.STARTER_FILE
 REAL_STARTER_THUMBS = storage.STARTER_THUMB_DIR
 
-STARTER_NAMES = ["Forest", "Peak", "Climb", "Night", "Morning", "Happy", "Tired",
-                 "AnimeGirl", "Samurai", "RunScene", "Quality"]
-STARTER_CATEGORIES = ["PBackground", "PPose", "PAmbiance", "PEmotion", "PCharacter", "PQuality"]
+STARTER_NAMES = ["Quality", "NegBase", "AnimeGirl", "Knight", "Witch", "Samurai", "Casual", "Kimono", "Winter",
+                 "Happy", "Tired", "Shy", "Determined", "Climb", "RunScene", "Portrait", "CloseUp", "CowboyShot",
+                 "WideShot", "Forest", "Peak", "Beach", "Shrine", "CityNight", "Night", "Morning", "Rain",
+                 "Duel", "CafeFriends", "BackToBack", "Trio", "SkyAndLake", "Adventure", "ShrineVisit"]
+STARTER_CATEGORIES = ["PQuality", "PNegative", "PCharacter", "PCharacterMale", "POutfit", "PEmotion", "PPose",
+                      "PCamera", "PBackground", "PAmbiance", "PCouple", "PPreset"]
 STARTER_THUMBS = ["AnimeGirl", "RunScene", "Samurai"]
-FIRST_START_LINE = "[PromptBlocks] first start: added 11 example blocks from examples/starter_blocks.json"
+COUPLE_BLOCKS = ["Duel", "CafeFriends", "BackToBack", "Trio", "SkyAndLake"]
+FIRST_START_LINE = "[PromptBlocks] first start: added 34 example blocks from examples/starter_blocks.json"
+# Keys a starter block may carry (all optional ones are shown somewhere; no LoRA: new users do not have them).
+ALLOWED_KEYS = {"category", "text", "weight", "active", "slot", "subs", "bans", "adetailer", "couple"}
 
 
 def starter_data():
@@ -27,6 +33,14 @@ def starter_data():
 
 def starter_blocks():
     return starter_data()["blocks"]
+
+
+def _texts(block):
+    yield block["text"]
+    for s in block.get("subs", []):
+        yield s["text"]
+    for t in block.get("adetailer", []):
+        yield t
 
 
 # ---- the starter file ----
@@ -44,23 +58,40 @@ def test_starter_file_shape():
     assert data["version"] == 1
     assert set(data) == {"version", "blocks"}
     blocks = data["blocks"]
-    assert len(blocks) == 11
+    assert len(blocks) == len(STARTER_NAMES) == 34
     assert sorted(blocks) == sorted(STARTER_NAMES)
     assert sorted({b["category"] for b in blocks.values()}) == sorted(STARTER_CATEGORIES)
     for name, b in blocks.items():
         assert parser.is_valid_name(name)
+        assert set(b) <= ALLOWED_KEYS, name
         assert b["text"].strip(), name
         for s in b.get("subs", []):
             assert parser.is_valid_name(s["name"])
             assert s["text"].strip()
-    # Only AnimeGirl and Samurai carry keys beyond category / text (no weight / slot / lora anywhere).
-    extra = sorted(n for n, b in blocks.items() if set(b) != {"category", "text"})
-    assert extra == ["AnimeGirl", "Samurai"]
+
+
+def test_starter_shows_every_optional_field():
+    blocks = starter_blocks().values()
+    for key in ALLOWED_KEYS - {"category", "text"}:
+        assert any(key in b for b in blocks), key
+    modes = {s["mode"] for b in blocks for s in b.get("subs", [])}
+    assert modes == {"include", "exclude", "random"}
+    assert any("chance" in s for b in blocks for s in b.get("subs", []))
+    assert any(b.get("active") is False for b in blocks)
+
+
+def test_starter_texts_have_no_dangling_commas():
+    # Joined pieces get ", " from the engine; a trailing comma would give ",," in the prompt.
+    for name, b in starter_blocks().items():
+        for text in _texts(b):
+            for line in text.split("\n"):
+                assert not line.rstrip().endswith(","), (name, line)
+                assert ",," not in line, (name, line)
 
 
 def test_starter_text_fixes_and_rename():
     blocks = starter_blocks()
-    assert "stars" in blocks["Night"]["text"] and "starts" not in blocks["Night"]["text"]
+    assert "starry sky" in blocks["Night"]["text"] and "starts" not in blocks["Night"]["text"]
     assert "sheath" in blocks["Samurai"]["text"] and "sheet" not in blocks["Samurai"]["text"]
     assert "happy" not in blocks
     assert blocks["Happy"]["category"] == "PEmotion"
@@ -71,13 +102,10 @@ def test_starter_text_fixes_and_rename():
 def test_starter_samurai_has_three_random_subs_and_ban():
     sam = starter_blocks()["Samurai"]
     assert set(sam) == {"category", "text", "subs", "bans"}
-    assert sam["category"] == "PCharacter"
+    assert sam["category"] == "PCharacterMale"
     assert sam["bans"] == ["~Climb"]
-    assert sam["subs"] == [
-        {"name": "helmet", "text": "kabuto helmet", "mode": "random", "slot": None},
-        {"name": "mask", "text": "menpo mask", "mode": "random", "slot": None},
-        {"name": "blossoms", "text": "cherry blossoms, falling petals", "mode": "random", "slot": None},
-    ]
+    assert [(s["name"], s["mode"], s["slot"], s.get("chance")) for s in sam["subs"]] == [
+        ("helmet", "random", None, 30), ("mask", "random", None, 30), ("blossoms", "random", None, 60)]
 
 
 def test_starter_animegirl_include_subs_with_slot_and_adetailer():
@@ -85,9 +113,21 @@ def test_starter_animegirl_include_subs_with_slot_and_adetailer():
     assert set(ag) == {"category", "text", "subs", "adetailer"}
     assert ag["category"] == "PCharacter"
     assert [(s["name"], s["mode"], s["slot"]) for s in ag["subs"]] == [
-        ("climb", "include", "Outfit"), ("camp", "include", "Outfit")]
-    assert all("chance" not in s for s in ag["subs"])
-    assert ag["adetailer"] == ["White hair, mature, red eyes, long hair,", "", "", ""]
+        ("climb", "include", "Outfit"), ("camp", "include", "Outfit"), ("ponytail", "random", None)]
+    assert ag["adetailer"][0].strip() and ag["adetailer"][1:] == ["", "", ""]
+
+
+def test_starter_outfit_blocks_take_the_outfit_slot():
+    blocks = starter_blocks()
+    outfits = [n for n, b in blocks.items() if b["category"] == "POutfit"]
+    assert outfits and all(blocks[n].get("slot") == "Outfit" for n in outfits)
+    # A drawn outfit block occupies the slot, so AnimeGirl's own outfit sub-blocks are skipped.
+    climb = blocks["AnimeGirl"]["subs"][0]["text"]
+    camp = blocks["AnimeGirl"]["subs"][1]["text"]
+    for seed in range(16):
+        out = engine.expand("~AnimeGirl, %POutfit", blocks, seed)
+        assert climb not in out and camp not in out
+        assert sum(blocks[n]["text"] in out for n in outfits) == 1
 
 
 def test_starter_bans_point_to_existing_blocks():
@@ -100,6 +140,38 @@ def test_starter_bans_point_to_existing_blocks():
 def test_starter_has_no_lora_text():
     raw = open(REAL_STARTER, "r", encoding="utf-8").read()
     assert "<lora:" not in raw.lower()
+
+
+def test_starter_couple_settings():
+    blocks = starter_blocks()
+    with_couple = sorted(n for n, b in blocks.items() if "couple" in b)
+    assert with_couple == sorted(COUPLE_BLOCKS + ["Portrait"])
+    assert couple_switch.block_couple(blocks["Portrait"]) == {"enable": False}
+    for n in COUPLE_BLOCKS:
+        value = couple_switch.block_couple(blocks[n])
+        assert value is not None and value["enable"] is True, n
+        assert value == blocks[n]["couple"], n          # stored in canonical form
+        assert blocks[n]["category"] == "PCouple"
+    assert blocks["SkyAndLake"]["couple"]["direction"] == "vertical"
+
+
+@pytest.mark.parametrize("name", COUPLE_BLOCKS)
+def test_starter_couple_blocks_make_regions(name):
+    blocks = starter_blocks()
+    value = blocks[name]["couple"]
+    lines = blocks[name]["text"].count("\n") + 1
+    for seed in range(8):
+        r = expansion.expand_positive("~Quality, ~" + name, blocks, seed,
+                                      couple={"separator": "\n", "background": value["background"]})
+        assert r.structure["kind"] == "regions", (name, seed)
+        assert len(r.text.split("\n")) == lines
+        assert parser.find_unknown(r.text) == []
+
+
+def test_starter_health_with_couple_has_only_couple_line_notes():
+    found = health.report(starter_blocks(), couple=True)
+    assert sorted(f["block"] for f in found) == sorted(COUPLE_BLOCKS)
+    assert {f["kind"] for f in found} == {"couple_lines"}
 
 
 @pytest.mark.parametrize("name", STARTER_NAMES)

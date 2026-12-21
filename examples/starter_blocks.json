@@ -1,92 +1,272 @@
 {
   "version": 1,
   "blocks": {
-    "Forest": {
-      "category": "PBackground",
-      "text": "forest, valley, river, stunning place,"
+    "Quality": {
+      "category": "PQuality",
+      "text": "masterpiece, best quality, amazing quality, very aesthetic, absurdres, highres"
     },
-    "Peak": {
-      "category": "PBackground",
-      "text": "mountain, peak, snow,"
-    },
-    "Climb": {
-      "category": "PPose",
-      "text": "climbing, holding,"
-    },
-    "Night": {
-      "category": "PAmbiance",
-      "text": "night time, dramatic lighting, moon, stars, sky,"
-    },
-    "Morning": {
-      "category": "PAmbiance",
-      "text": "sunrise, dramatic lighting, clouds,"
-    },
-    "Happy": {
-      "category": "PEmotion",
-      "text": "happy, smile, energetic,"
-    },
-    "Tired": {
-      "category": "PEmotion",
-      "text": "tired, uncomfortable"
+    "NegBase": {
+      "category": "PNegative",
+      "text": "lowres, worst quality, low quality, bad anatomy, bad hands, extra fingers, missing fingers, extra digits, fewer digits, cropped, jpeg artifacts, signature, watermark, username, artist name, text, blurry"
     },
     "AnimeGirl": {
       "category": "PCharacter",
-      "text": "White hair, mature, red eyes, long hair,",
+      "text": "1girl, white hair, long hair, red eyes, mature female, slender",
       "subs": [
         {
           "name": "climb",
-          "text": "climber outfit, sport glasses, gloves",
+          "text": "climbing outfit, tank top, fingerless gloves, chalk bag, sunglasses on head",
           "mode": "include",
           "slot": "Outfit"
         },
         {
           "name": "camp",
-          "text": "camp outfit, camp bag, hat,",
+          "text": "flannel shirt, cargo pants, hiking boots, bucket hat, backpack",
           "mode": "include",
           "slot": "Outfit"
+        },
+        {
+          "name": "ponytail",
+          "text": "high ponytail, hair tie",
+          "mode": "random",
+          "slot": null,
+          "chance": 30
         }
       ],
       "adetailer": [
-        "White hair, mature, red eyes, long hair,",
+        "white hair, red eyes, detailed eyes, mature female, beautiful face",
         "",
         "",
         ""
       ]
     },
-    "Samurai": {
+    "Knight": {
       "category": "PCharacter",
-      "text": "1man, samurai, katana, sheath, armor,",
-      "bans": [
-        "~Climb"
-      ],
+      "text": "1girl, knight, blonde hair, braided hair, blue eyes, silver armor, breastplate, pauldrons, gauntlets, blue cape, holding sword",
       "subs": [
         {
           "name": "helmet",
-          "text": "kabuto helmet",
+          "text": "knight helmet, visor up",
           "mode": "random",
-          "slot": null
+          "slot": null,
+          "chance": 30
         },
         {
-          "name": "mask",
-          "text": "menpo mask",
-          "mode": "random",
+          "name": "battle",
+          "text": "battle damage, torn cape, scratched armor, dirty face",
+          "mode": "exclude",
           "slot": null
+        }
+      ],
+      "adetailer": [
+        "blonde hair, blue eyes, determined, detailed eyes, beautiful face",
+        "",
+        "",
+        ""
+      ]
+    },
+    "Witch": {
+      "category": "PCharacter",
+      "text": "1girl, witch, large witch hat, black robe, purple hair, long hair, green eyes, holding staff, glowing runes",
+      "weight": 0.5,
+      "subs": [
+        {
+          "name": "familiar",
+          "text": "black cat, cat on shoulder",
+          "mode": "random",
+          "slot": null,
+          "chance": 40
         },
         {
-          "name": "blossoms",
-          "text": "cherry blossoms, falling petals",
+          "name": "potions",
+          "text": "potion bottles, floating books, magic circle",
           "mode": "random",
           "slot": null
         }
       ]
     },
+    "Samurai": {
+      "category": "PCharacterMale",
+      "text": "1boy, samurai, black hair, topknot, japanese armor, haori, katana, sheath, serious",
+      "subs": [
+        {
+          "name": "helmet",
+          "text": "kabuto, helmet",
+          "mode": "random",
+          "slot": null,
+          "chance": 30
+        },
+        {
+          "name": "mask",
+          "text": "menpo, face mask",
+          "mode": "random",
+          "slot": null,
+          "chance": 30
+        },
+        {
+          "name": "blossoms",
+          "text": "cherry blossoms, falling petals",
+          "mode": "random",
+          "slot": null,
+          "chance": 60
+        }
+      ],
+      "bans": [
+        "~Climb"
+      ]
+    },
+    "Casual": {
+      "category": "POutfit",
+      "text": "casual clothes, oversized hoodie, denim shorts, sneakers",
+      "slot": "Outfit"
+    },
+    "Kimono": {
+      "category": "POutfit",
+      "text": "kimono, floral print, obi, hair flower, sandals",
+      "slot": "Outfit"
+    },
+    "Winter": {
+      "category": "POutfit",
+      "text": "winter clothes, long coat, scarf, earmuffs, mittens, boots",
+      "slot": "Outfit"
+    },
+    "Happy": {
+      "category": "PEmotion",
+      "text": "happy, smile, open mouth, sparkling eyes"
+    },
+    "Tired": {
+      "category": "PEmotion",
+      "text": "tired, half-closed eyes, sweat, heavy breathing"
+    },
+    "Shy": {
+      "category": "PEmotion",
+      "text": "shy, blush, looking away, closed mouth"
+    },
+    "Determined": {
+      "category": "PEmotion",
+      "text": "determined, serious, v-shaped eyebrows, clenched teeth"
+    },
+    "Climb": {
+      "category": "PPose",
+      "text": "climbing, rock climbing, gripping rock, from below"
+    },
     "RunScene": {
       "category": "PPose",
-      "text": "running, foreshortening, motion blur, depth of field"
+      "text": "running, dynamic pose, foreshortening, motion blur, depth of field, wind"
     },
-    "Quality": {
-      "category": "PQuality",
-      "text": "masterpiece, best quality, highly detailed"
+    "Portrait": {
+      "category": "PPose",
+      "text": "solo, portrait, upper body, looking at viewer, head tilt",
+      "couple": {
+        "enable": false
+      }
+    },
+    "CloseUp": {
+      "category": "PCamera",
+      "text": "close-up, face focus, depth of field, bokeh"
+    },
+    "CowboyShot": {
+      "category": "PCamera",
+      "text": "cowboy shot, looking at viewer"
+    },
+    "WideShot": {
+      "category": "PCamera",
+      "text": "wide shot, full body, from distance, scenery"
+    },
+    "Forest": {
+      "category": "PBackground",
+      "text": "forest, valley, river, sunlight filtering through trees, moss, ferns"
+    },
+    "Peak": {
+      "category": "PBackground",
+      "text": "mountain peak, snow, cliff, sea of clouds, vast sky"
+    },
+    "Beach": {
+      "category": "PBackground",
+      "text": "beach, ocean, waves, sand, palm tree, horizon, seashell",
+      "bans": [
+        "~Winter"
+      ]
+    },
+    "Shrine": {
+      "category": "PBackground",
+      "text": "japanese shrine, torii, stone lantern, stone stairs, cherry blossom tree"
+    },
+    "CityNight": {
+      "category": "PBackground",
+      "text": "cyberpunk, city street, neon lights, neon signs, wet road, reflections, night"
+    },
+    "Night": {
+      "category": "PAmbiance",
+      "text": "night, starry sky, moon, moonlight, dramatic lighting"
+    },
+    "Morning": {
+      "category": "PAmbiance",
+      "text": "morning, sunrise, soft lighting, light rays, clouds, mist",
+      "weight": 2
+    },
+    "Rain": {
+      "category": "PAmbiance",
+      "text": "rain, wet, puddle, overcast, water drops",
+      "active": false
+    },
+    "Duel": {
+      "category": "PCouple",
+      "text": "1boy, 1girl, duel, facing each other, clashing swords, sparks, dynamic angle, wide shot, ~Shrine\n~Samurai, fighting stance, from side, determined\n~Knight, fighting stance, from side, determined",
+      "couple": {
+        "enable": true,
+        "direction": "horizontal",
+        "background": "first",
+        "background_weight": 0.5
+      }
+    },
+    "CafeFriends": {
+      "category": "PCouple",
+      "text": "2girls, cafe, sitting at table, coffee cup, cake, window, warm lighting, upper body, looking at another\n~AnimeGirl, %POutfit, happy, holding cup\n~Witch, %PEmotion, reading book",
+      "couple": {
+        "enable": true,
+        "direction": "horizontal",
+        "background": "first",
+        "background_weight": 0.5
+      }
+    },
+    "BackToBack": {
+      "category": "PCouple",
+      "text": "1boy, 1girl, back-to-back, standing, cowboy shot, looking at viewer, dramatic lighting, ~CityNight\n~Samurai, arms crossed\n%PCharacter, confident smile, hand on hip",
+      "couple": {
+        "enable": true,
+        "direction": "horizontal",
+        "background": "first",
+        "background_weight": 0.6
+      }
+    },
+    "Trio": {
+      "category": "PCouple",
+      "text": "3girls, standing in a row, group photo, smile, full body, ~Beach\n~Knight, waving\n~AnimeGirl, %POutfit, peace sign\n~Witch, hands on own hips",
+      "couple": {
+        "enable": true,
+        "direction": "horizontal",
+        "background": "first",
+        "background_weight": 0.5
+      }
+    },
+    "SkyAndLake": {
+      "category": "PCouple",
+      "text": "scenery, no humans, landscape, wide shot\nnight sky, aurora, starry sky, milky way\nlake, reflection, mountains, pine trees, calm water",
+      "couple": {
+        "enable": true,
+        "direction": "vertical",
+        "background": "first",
+        "background_weight": 0.5
+      }
+    },
+    "Adventure": {
+      "category": "PPreset",
+      "text": "~AnimeGirl, ~AnimeGirl.climb, ~Climb, ~Peak, %PAmbiance, %PCamera?50"
+    },
+    "ShrineVisit": {
+      "category": "PPreset",
+      "text": "~AnimeGirl, ~Kimono, %PEmotion, ~Shrine, %PAmbiance?60, ~CowboyShot"
     }
   }
 }
