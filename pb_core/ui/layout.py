@@ -205,9 +205,9 @@ def _form_column(c, blocks, status=""):
 
 
 # Section 56 step 3: the info line of the Forge Couple panel.
-COUPLE_INFO = ("**On**: picking this block switches Forge Couple on for that Generate (Basic mode, with the "
-               "settings below). **Off**: switches it off. **Leave**: the Forge Couple panel decides. "
-               "Ignored when the prompt itself has Couple lines.")
+COUPLE_INFO = ("**On**: this block turns Forge Couple on for that Generate (Basic mode, with the settings above). "
+               "**Off**: this block turns it off. **Leave**: Forge Couple's own panel decides. "
+               "If your prompt already has its own Couple lines, this setting is not used.")
 
 
 def _couple_panel(c):

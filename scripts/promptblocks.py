@@ -320,9 +320,11 @@ def on_ui_settings():
     )
     shared.opts.add_option(
         COUPLE_CATEGORIES_OPTION,
-        shared.OptionInfo("", "Categories with Forge Couple settings (comma-separated, e.g. PPoseCouple: blocks of"
-                              " these categories show the Forge Couple panel in the PromptBlocks tab; blank = only"
-                              " blocks that already have a setting)", section=section),
+        shared.OptionInfo("", "Categories with Forge Couple settings. Write category names here, with a comma (,)"
+                              " between them. Example: PCouple, PPoseCouple. Blocks in these categories show the"
+                              " Forge Couple panel in the PromptBlocks tab. There you choose On, Off or Leave for"
+                              " each block. If this box is empty, only blocks that already have a Couple setting"
+                              " show the panel.", section=section),
     )
 
 
