@@ -1,6 +1,6 @@
 # SD PromptBlocks
 
-Reusable, modular prompt blocks for **Stable Diffusion WebUI Forge**.
+Reusable, modular prompt blocks for **Stable Diffusion WebUI Forge** and **Forge Neo**.
 
 ![A prompt made only of %Category blocks, its random preview and the generated batch](assets/hero.webp)
 *A prompt made only of `%Category` calls: every image of the batch gets its own random picks.*
@@ -114,6 +114,7 @@ One block can hold a whole scene: a background line and one line per region. The
 ## Requirements
 
 - Stable Diffusion WebUI **Forge** (tested on `f2.0.1v1.10.1-previous-669-gdfdcbab6`, Gradio 4.40, Python 3.10).
+- Or **Forge Neo** (tested on Neo 2.33.1, Gradio 4.40, Python 3.13).
 - Not supported: AUTOMATIC1111 (Gradio 3), ComfyUI.
 - Optional: [ADetailer](https://github.com/Bing-su/adetailer) for the ADetailer features,
   [Forge Couple](https://github.com/Haoming02/sd-forge-couple) (Basic mode) for regions,
@@ -121,9 +122,9 @@ One block can hold a whole scene: a background line and one line per region. The
 
 ## Installation
 
-1. In Forge: **Extensions → Install from URL**, paste this repository's URL, press **Install**.
-   (Or clone it into `stable-diffusion-webui-forge/extensions/`.)
-2. Restart Forge.
+1. In Forge or Forge Neo: **Extensions → Install from URL**, paste this repository's URL, press **Install**.
+   (Or clone it into the WebUI's `extensions/` folder.)
+2. Restart the WebUI.
 3. On the first start the extension creates `data/blocks.json` with 47 example blocks in 12 categories
    (with a few thumbnails, sub-blocks, slots, bans, ADetailer texts and 18 Forge Couple scenes in
    `PCouple`: these need Forge Couple and *Settings → PromptBlocks → Forge Couple integration* (off by
