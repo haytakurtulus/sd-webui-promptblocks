@@ -50,13 +50,46 @@ banned block is left out of `%Category` picks (another block of the category is 
 by its own bans. The preview lists what a ban changed (⛔ lines). A banned block adds no LoRA and no
 ADetailer text.
 
-**Forge Couple** (under Search in the left column; only for the categories listed in *Settings → PromptBlocks* → *Categories with
-Forge Couple settings*, or a block that already has a setting; needs *Forge Couple integration* on): **On** = when
-this block is used, Forge Couple is switched on for that Generate (Basic mode, with this Tile Direction, Global
-Effect and Global Effect Weight); **Off** = switched off; **Leave** = the Forge Couple panel decides. One decision
-per Generate, made from its first image, so keep Couple poses in their own category (e.g. `PPose` / `PPoseCouple`)
-instead of mixing them with single-subject poses. Ignored when the prompt itself already has Couple lines (you
-set Couple by hand then).
+**Forge Couple regions** (needs the Forge Couple extension in **Basic** mode and *Settings → PromptBlocks* →
+*Forge Couple integration* on): Forge Couple cuts the final prompt into lines at its *Separator* (default: a new
+line). With *Global Effect* = First Line / Last Line that line is the background shared by every region; the other
+lines are the regions (left to right with Horizontal, top to bottom with Vertical). PromptBlocks expands every line
+on its own: each region gets its own `%Category` picks, slots and bans; the background line's picks and bans apply
+to every region.
+- **Region lines from blocks**: a block text with several lines (e.g. scene / character 1 / character 2) creates
+  those lines itself, so one `~Duel` or `%PCouple` carries the whole composition. Under the Text box the tab warns
+  *Creates N Forge Couple region lines*; the preview shows the *Background* and *Region 1…n* lines.
+- Block texts are cut exactly like the prompt: only at Couple's active Separator. With another separator (e.g.
+  `COUPLE` or `---`) new lines in block texts are plain text and only that separator starts a line.
+- In a one-line prompt, text **before** a multi-line block joins its **first** line and text **after** it joins its
+  **last** line: `~Quality, ~Duel` puts the quality tags into the background line, but `~Duel, %PAmbiance` adds the
+  ambiance to the last region only. Put shared tags before the block (or into the block's first line).
+- **ADetailer per face** (Horizontal + a face / person model): the *k*-th face from the left gets region *k*'s
+  block ADetailer texts (its own `[SEP]` part); an empty ADetailer prompt becomes one automatic prompt per face.
+  Set *Settings → ADetailer → Sort bounding boxes by* to *Position (left to right)*.
+- Examples (first start): the `PCouple` category (`Duel`, `CafeFriends`, `BackToBack`, `Trio`, `SkyAndLake`).
+  Try `~Quality, %PCouple` as the prompt and `~NegBase` as the negative prompt.
+
+**Forge Couple** panel (under Search in the left column; shown for the categories listed in *Settings →
+PromptBlocks* → *Categories with Forge Couple settings*, for a block that already has a setting, or while Mode is not
+Leave; needs *Forge Couple integration* on): **On** = when this block is used, Forge Couple is switched on for that
+Generate (Basic mode, with this Tile Direction, Global Effect and Global Effect Weight); **Off** = switched off;
+**Leave** (default) = the Forge Couple panel decides. One decision per Generate, made from its first image, so keep
+Couple poses in their own category (e.g. `PPose` / `PPoseCouple`) instead of mixing them with single-subject poses.
+Ignored when the prompt itself already has Couple lines (you set Couple by hand then). If several used blocks say
+On with different settings, the first one wins (console warning).
+
+**Forge Couple limits** (what does NOT work; the console names most of these cases once per session)
+- **Basic mode only.** In *Advanced* or *Mask* mode there are no PromptBlocks regions: blocks are picked once for
+  the whole prompt, and nothing is matched to the boxes / masks you drew. A block's *On* does not turn an enabled
+  Advanced / Mask panel into Basic (a disabled panel is switched on in Basic). *Tile* mode: block settings ignored.
+- **Regions do not know each other**: the same block can be drawn in two regions (`%PCharacter` twice may give the
+  same character), and bans / slots do not cross regions. Write a fixed `~name` per region when it matters.
+- **Too few lines**: Couple needs 2 lines (3 with a Global Effect line). With fewer, a block's *On* is not applied
+  (warning), so Couple does not stop the Generate.
+- **Batch size > 1**: Couple uses only the batch's first prompt for its regions; images 2+ may not match their
+  lines. **Vertical**: no per-face ADetailer (every face gets all ADetailer texts).
+- **Couple's Common Prompts**: keep each definition on one line, or the regions shift.
 
 **Saving**: Save (top, or the floating button at the bottom right) or **Ctrl+S** / **Ctrl+Enter** inside
 this tab. Opening another block (click its tile) or pressing *New* first saves a modified form; a form

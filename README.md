@@ -74,6 +74,9 @@ hand-edited wildcard `.txt` files.
     *Forge Couple* panel (under the block browser's Search when shown) appears for the categories listed in
     *Categories with Forge Couple settings* (*Settings → PromptBlocks*); a prompt with its own Couple lines is
     left alone.
+  - **Limits**: Basic mode only (in Advanced / Mask mode blocks are picked once for the whole prompt and nothing
+    is matched to the drawn masks); regions are independent (the same block can be drawn in two regions); with
+    Batch size > 1 Couple uses only the first prompt for its regions. The tab's *How it works* lists them all.
 - **ADetailer per region / per face**: with Couple Horizontal and a face / person ADetailer model, each
   region's block ADetailer texts go to their own `[SEP]` part (part *k* = *k*-th face from the left); an
   empty ADetailer prompt becomes one automatic prompt per face (background line + that region's line,
@@ -105,8 +108,9 @@ hand-edited wildcard `.txt` files.
 1. In Forge: **Extensions → Install from URL**, paste this repository's URL, press **Install**.
    (Or clone it into `stable-diffusion-webui-forge/extensions/`.)
 2. Restart Forge.
-3. On the first start the extension creates `data/blocks.json` with 11 example blocks in 6 categories
-   (with a few thumbnails, sub-blocks, a ban and an ADetailer text to look at). Open the **PromptBlocks** tab
+3. On the first start the extension creates `data/blocks.json` with 34 example blocks in 12 categories
+   (with a few thumbnails, sub-blocks, slots, bans, ADetailer texts and five Forge Couple compositions in
+   `PCouple`; try `~Quality, %PCouple` with `~NegBase` as the negative prompt). Open the **PromptBlocks** tab
    to edit or delete them, or type `~` in a prompt box.
 
 ## Your data
