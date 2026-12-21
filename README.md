@@ -75,7 +75,7 @@ hand-edited wildcard `.txt` files.
     *Categories with Forge Couple settings* (*Settings → PromptBlocks*); a prompt with its own Couple lines is
     left alone.
   - **Limits**: Basic mode only (in Advanced / Mask mode blocks are picked once for the whole prompt and nothing
-    is matched to the drawn masks); regions are independent (the same block can be drawn in two regions); with
+    is matched to the drawn masks); regions are independent (the same block can be picked in two regions); with
     Batch size > 1 Couple uses only the first prompt for its regions. The tab's *How it works* lists them all.
 - **ADetailer per region / per face**: with Couple Horizontal and a face / person ADetailer model, each
   region's block ADetailer texts go to their own `[SEP]` part (part *k* = *k*-th face from the left); an
