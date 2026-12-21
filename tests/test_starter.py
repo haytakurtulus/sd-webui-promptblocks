@@ -14,9 +14,9 @@ REAL_STARTER = storage.STARTER_FILE
 REAL_STARTER_THUMBS = storage.STARTER_THUMB_DIR
 
 # Complete Couple scenes written out in the block itself (own quality tags, no nested calls).
-RELEASE_BLOCKS = ["DarkAssas", "SamuraiTrad", "Palace", "NightPAL", "IceFire", "OneQueen", "FallenKnight",
+RELEASE_BLOCKS = ["DarkAssassin", "SamuraiTrad", "Palace", "NightPAL", "IceFire", "OneQueen", "FallenKnight",
                   "DarkKnightVsDragon", "TitanAboveFallenKnight", "DarkKnightOfTwoRealms", "Michael",
-                  "QuennDemo", "HeroParty"]
+                  "QueenDemo", "HeroParty"]
 COUPLE_BLOCKS = ["Duel", "CafeFriends", "BackToBack", "Trio", "SkyAndLake"] + RELEASE_BLOCKS
 STARTER_NAMES = ["Quality", "NegBase", "AnimeGirl", "Knight", "Witch", "Samurai", "Casual", "Kimono", "Winter",
                  "Happy", "Tired", "Shy", "Determined", "Climb", "RunScene", "Portrait", "CloseUp", "CowboyShot",
@@ -24,7 +24,7 @@ STARTER_NAMES = ["Quality", "NegBase", "AnimeGirl", "Knight", "Witch", "Samurai"
                  "Adventure", "ShrineVisit"] + COUPLE_BLOCKS
 STARTER_CATEGORIES = ["PQuality", "PNegative", "PCharacter", "PCharacterMale", "POutfit", "PEmotion", "PPose",
                       "PCamera", "PBackground", "PAmbiance", "PCouple", "PPreset"]
-STARTER_THUMBS = ["AnimeGirl", "DarkAssas", "DarkKnightOfTwoRealms", "DarkKnightVsDragon", "IceFire", "OneQueen",
+STARTER_THUMBS = ["AnimeGirl", "DarkAssassin", "DarkKnightOfTwoRealms", "DarkKnightVsDragon", "IceFire", "OneQueen",
                   "Palace", "RunScene", "Samurai", "TitanAboveFallenKnight"]
 FIRST_START_LINE = "[PromptBlocks] first start: added 47 example blocks from examples/starter_blocks.json"
 # Keys a starter block may carry (all optional ones are shown somewhere; no LoRA: new users do not have them).
