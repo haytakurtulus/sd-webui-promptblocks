@@ -123,6 +123,9 @@ def _browser_column(c, blocks, initial_browser):
                                         choices=browser.category_filter_choices(blocks),
                                         value=browser.ALL_CATEGORIES, interactive=True, filterable=False,
                                         elem_id="pb_cat_filter"))
+        # Section 56 step 3: the form's Forge Couple panel sits here (owner decision), so it is in sight without
+        # scrolling when shown; its fields still belong to the form (groups.py lists them by key).
+        _couple_panel(c)
         c.add("gallery", gr.Gallery(value=initial_browser["items"], label="Blocks", show_label=False,
                                     columns=3, height=460, allow_preview=False, object_fit="cover",
                                     show_download_button=False, show_share_button=False,
@@ -200,8 +203,6 @@ def _form_column(c, blocks, status=""):
                                      elem_id="pb_bans"))
             c.add("bans_hint", gr.Markdown("", elem_classes=["pb-hintline"], elem_id="pb_bans_hint"))
 
-        _couple_panel(c)
-
 
 # Section 56 step 3: the info line of the Forge Couple panel.
 COUPLE_INFO = ("**On**: picking this block switches Forge Couple on for that Generate (Basic mode, with the "
@@ -217,6 +218,8 @@ def _couple_panel(c):
     # loaded with the block's stored setting on every form load and saved back on every save either way, so a
     # hidden panel keeps the stored value. The JS also dims the On fields (class pb-couple-not-on) while Mode is
     # not On (opacity only; values are kept). No listeners: everything is read at Save / auto-save.
+    # Built in the block browser column (#pb_browser, under the Category filter), not in #pb_left: the JS Save
+    # marker and the visibility re-check listen on #pb_couple_acc itself as well as on #pb_left.
     mode, direction, background, weight = couple_switch.to_form(None)
     with gr.Accordion("Forge Couple", open=False, elem_id="pb_couple_acc"):
         c.add("couple_mode", gr.Radio(label="Forge Couple when this block is used", choices=list(couple_switch.MODES),

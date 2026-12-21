@@ -6,12 +6,15 @@ PB_COUPLE_CATEGORIES -> GET /promptblocks/blocks "couple_categories"), the loade
 Mode is not Leave. The On-only fields are dimmed while Mode is not On. Values: loaded on every block switch,
 saved by Save and by the auto-save of a block switch, kept for a block whose panel is hidden.
 
+Position (owner decision): the panel sits in the block browser column (#pb_browser), right after the Category
+filter and before the gallery; its edits still set the Save marker, the browser's search / filter do not.
+
 Parts: A = setting "PPoseCouple"; B = setting empty. Exit code 0 = all passed.
 """
 import json
 
-from scenario_lib import (check, check_page_errors, disk, finish, idle, load_tab, pick_in, press, run_part, settle,
-                          tile, type_into, wait_for)
+from scenario_lib import (SEARCH, check, check_page_errors, disk, finish, idle, load_tab, pick_in, press, run_part,
+                          settle, tile, type_into, wait_for)
 
 ON = {"enable": True, "direction": "vertical", "background": "first", "background_weight": 0.7}
 EXTRA = {
@@ -31,6 +34,29 @@ return {shown: !!acc && acc.classList.contains('pb-couple-shown') && getComputed
         mode: radio('pb_couple_mode'), direction: radio('pb_couple_direction'),
         background: radio('pb_couple_background'), weight: w ? w.value : null,
         dirty: document.querySelector('#pb_save_btn').classList.contains('pb-dirty')};"""
+
+
+# DOM order in the block browser column: Category filter -> Forge Couple panel -> gallery.
+POSITION = """const acc = document.querySelector('#pb_couple_acc');
+const filt = document.querySelector('#pb_cat_filter'), gal = document.querySelector('#pb_gallery');
+const after = (x, y) => !!x && !!y && !!(x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING);
+return {inBrowser: !!acc && !!acc.closest('#pb_browser'), inForm: !!acc && !!acc.closest('#pb_left'),
+        afterFilter: after(filt, acc), beforeGallery: after(acc, gal),
+        sameParent: !!acc && !!filt && !!gal && acc.parentElement === gal.parentElement};"""
+
+DIRTY = "return document.querySelector('#pb_save_btn').classList.contains('pb-dirty');"
+
+
+async def pick_filter(b, prefix):
+    """Pick the browser's Category filter option whose label (it carries counts) starts with `prefix`."""
+    await b.click("#pb_cat_filter input")
+    await b.js("const e = document.querySelector('#pb_cat_filter input'); e.select(); return 1;")
+    await b.cmd("Input.insertText", text=prefix)
+    find = ("const li = [...document.querySelectorAll('#pb_cat_filter ul.options li')]"
+            ".map(l => l.innerText.replace(/^\\s*\\u2713/, '').trim()).find(t => t.startsWith(%s));" % json.dumps(prefix))
+    assert await wait_for(b, find + "return !!li;", 10), "no filter option %s" % prefix
+    label = await b.js(find + "return li;")
+    await pick_in(b, "#pb_cat_filter", label)
 
 
 async def panel(b):
@@ -73,6 +99,9 @@ async def set_weight(b, value):
 
 async def part_a(b):
     await load_tab(b)
+    pos = await b.js(POSITION)
+    check(pos["inBrowser"] and not pos["inForm"] and pos["afterFilter"] and pos["beforeGallery"] and pos["sameParent"],
+          "A0 panel in #pb_browser, between the Category filter and the gallery", pos)
     await expect_shown(b, "A1 no block loaded (New form, no category): panel hidden", False)
     await tile(b, "saber")
     st = await expect_shown(b, "A2 saber (PCharacter, not listed, no setting): panel hidden", False)
@@ -124,6 +153,20 @@ async def part_a(b):
     check(blocks["duo"].get("couple") == {"enable": False}, "A11 New auto-saves Off", blocks["duo"])
     st = await expect_shown(b, "A12 New form: hidden again, Leave", False)
     check(st["mode"] == "Leave", "A12b New form fields are Leave", st)
+    # The block browser is not the form: search and the Category filter never set the Save marker.
+    check(not await b.js(DIRTY), "A12c New form: no Save marker")
+    await type_into(b, SEARCH, "duo")
+    await pick_filter(b, "PPoseCouple")
+    dirty = await b.js(DIRTY)
+    # Clear the search again (select all + Backspace, as scenario_browser.set_search).
+    await b.click(SEARCH)
+    await b.js("const e = document.querySelector(%s); e.focus(); e.select(); return 1;" % json.dumps(SEARCH))
+    for t in ("rawKeyDown", "keyUp"):
+        await b.cmd("Input.dispatchKeyEvent", type=t, key="Backspace", code="Backspace", windowsVirtualKeyCode=8)
+    await settle(b)
+    await pick_filter(b, "(all categories)")
+    dirty = dirty or await b.js(DIRTY)
+    check(not dirty, "A12d search typing / Category filter pick: no Save marker")
     # Category typed on the New form: shown by the JS as soon as the Category is a listed one.
     await pick_in(b, "#pb_category", "PPoseCouple")
     await expect_shown(b, "A13 New form, Category PPoseCouple picked: shown", True)

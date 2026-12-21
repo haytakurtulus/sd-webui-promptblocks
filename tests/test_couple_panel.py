@@ -323,6 +323,36 @@ def test_layout_panel_is_never_gradio_hidden_and_in_the_form_lists():
     assert "couple" not in read("pb_core", "ui", "wiring.py")
 
 
+def _function_body(src, name):
+    start = src.index("def %s(" % name)
+    return src[start:src.index("\ndef ", start + 1)]
+
+
+def test_layout_panel_sits_in_the_browser_column_after_the_category_filter():
+    layout = read("pb_core", "ui", "layout.py")
+    browser_col = _function_body(layout, "_browser_column")
+    i_filter = browser_col.index('c.add("cat_filter"')
+    i_panel = browser_col.index("_couple_panel(c)")
+    i_gallery = browser_col.index('c.add("gallery"')
+    assert i_filter < i_panel < i_gallery
+    # Exactly one call, and none left in the form column.
+    assert layout.count("        _couple_panel(c)\n") == 1
+    assert "_couple_panel(" not in _function_body(layout, "_form_column")
+
+
+def test_js_save_marker_and_panel_sync_listen_on_the_panel_too():
+    js = read("javascript", "promptblocks_30_tab.js")
+    dirty = js[js.index("function setupDirtyMarker"):js.index("function syncSubRows")]
+    assert 'querySelector("#pb_couple_acc")' in dirty
+    assert "[left, couple]" in dirty
+    # Never the whole browser column (search / filter / gallery are not form edits).
+    assert "#pb_browser" not in dirty
+    setup = js[js.index("function setupCouplePanel"):]
+    setup = setup[:setup.index("\n    }\n")]
+    assert "for (const root of [left, acc])" in setup
+    assert "#pb_browser" not in setup
+
+
 def test_js_and_css_follow_the_panel_rule():
     js = read("javascript", "promptblocks_30_tab.js")
     for s in ("#pb_couple_acc", "couple_categories", "pb-couple-shown", "pb-couple-not-on", "#pb_couple_mode",

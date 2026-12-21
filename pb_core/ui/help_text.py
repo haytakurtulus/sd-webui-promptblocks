@@ -50,7 +50,7 @@ banned block is left out of `%Category` picks (another block of the category is 
 by its own bans. The preview lists what a ban changed (⛔ lines). A banned block adds no LoRA and no
 ADetailer text.
 
-**Forge Couple** (in the form; only for the categories listed in *Settings → PromptBlocks* → *Categories with
+**Forge Couple** (under Search in the left column; only for the categories listed in *Settings → PromptBlocks* → *Categories with
 Forge Couple settings*, or a block that already has a setting; needs *Forge Couple integration* on): **On** = when
 this block is used, Forge Couple is switched on for that Generate (Basic mode, with this Tile Direction, Global
 Effect and Global Effect Weight); **Off** = switched off; **Leave** = the Forge Couple panel decides. One decision

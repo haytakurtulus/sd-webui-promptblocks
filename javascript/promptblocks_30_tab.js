@@ -121,10 +121,11 @@
 
     // ---------- Management tab: "modified" marker on the Save buttons (design notes sections 20, 26) ----------
     // Cosmetic only; the server decides "modified" itself when a block switch auto-saves. Set by user edits
-    // inside the form column (#pb_left) and by "dirty N" signals; cleared by "clean N" signals. The signal
-    // element #pb_form_epoch is rewritten by the server whenever a block is loaded, saved, reloaded or the
-    // form blanked ("clean N"), or when a handler changed the form itself, e.g. Duplicate or a thumbnail
-    // ("dirty N"). A refused switch sends no signal: the form keeps its changes, and the marker stays.
+    // inside the form column (#pb_left) or the form's Forge Couple panel (#pb_couple_acc, in the block browser
+    // column) and by "dirty N" signals; cleared by "clean N" signals. The signal element #pb_form_epoch is
+    // rewritten by the server whenever a block is loaded, saved, reloaded or the form blanked ("clean N"), or
+    // when a handler changed the form itself, e.g. Duplicate or a thumbnail ("dirty N"). A refused switch sends
+    // no signal: the form keeps its changes, and the marker stays.
 
     // Calls onChange(text) whenever the form signal element gets a new non-empty data-pb-form value ("clean N" /
     // "dirty N"). Reads only the data attribute: the element's text also contains Gradio's loading indicator
@@ -160,16 +161,22 @@
             return;
         }
         // Gradio sets field values from the server without DOM events, so every input / change event in
-        // the form comes from the user (typed, pasted, or dispatched by a script / automation).
-        left.addEventListener("input", () => setSaveDirty(true), true);
-        left.addEventListener("change", () => setSaveDirty(true), true);
-        left.addEventListener("mousedown", e => {
-            // Choosing an option of a dropdown (Category, Mode, Slot) fires no DOM input event.
-            if (e.target instanceof Element && e.target.closest("ul.options li")) setSaveDirty(true);
-        }, true);
-        left.addEventListener("click", e => {
-            if (e.target instanceof Element && e.target.closest(".pb-move-btn")) setSaveDirty(true);
-        }, true);
+        // the form comes from the user (typed, pasted, or dispatched by a script / automation). The form's
+        // Forge Couple panel (#pb_couple_acc) sits in the block browser column, outside #pb_left: it gets the
+        // same listeners (never the whole browser column: search / filter / gallery are not form edits).
+        const couple = gradioApp().querySelector("#pb_couple_acc");
+        if (!couple) console.warn("[PromptBlocks] Forge Couple panel not found; its edits set no Save marker");
+        for (const root of couple ? [left, couple] : [left]) {
+            root.addEventListener("input", () => setSaveDirty(true), true);
+            root.addEventListener("change", () => setSaveDirty(true), true);
+            root.addEventListener("mousedown", e => {
+                // Choosing an option of a dropdown (Category, Mode, Slot) fires no DOM input event.
+                if (e.target instanceof Element && e.target.closest("ul.options li")) setSaveDirty(true);
+            }, true);
+            root.addEventListener("click", e => {
+                if (e.target instanceof Element && e.target.closest(".pb-move-btn")) setSaveDirty(true);
+            }, true);
+        }
 
         watchFormSignal(signal, text => {
             const kind = text.split(/\s+/)[0];
@@ -620,7 +627,7 @@
     // Category is one of /promptblocks/blocks "couple_categories" (the Settings list, read per request), OR the
     // loaded block (data-pb-loaded of the Editing line) has a stored "couple" setting in the block data, OR the
     // Mode radio is not Leave. pb-couple-not-on dims the On-only fields while Mode is not On. Re-evaluated on
-    // typing / clicks in the form, form signals, Editing line changes, new block data, and a slow poll.
+    // typing / clicks in the form or the panel, form signals, Editing line changes, new block data, and a slow poll.
     const COUPLE_MODE_LEAVE = "Leave";
     const COUPLE_MODE_ON = "On";
 
@@ -664,10 +671,13 @@
             clearTimeout(timer);
             timer = setTimeout(syncCouplePanel, 60);
         };
-        for (const type of ["input", "change", "focusout", "click"]) left.addEventListener(type, schedule, true);
-        left.addEventListener("mousedown", e => {
-            if (e.target instanceof Element && e.target.closest("ul.options li")) schedule();
-        }, true);
+        // #pb_left for the Category field, the panel itself (it sits in the block browser column) for its Mode radio.
+        for (const root of [left, acc]) {
+            for (const type of ["input", "change", "focusout", "click"]) root.addEventListener(type, schedule, true);
+            root.addEventListener("mousedown", e => {
+                if (e.target instanceof Element && e.target.closest("ul.options li")) schedule();
+            }, true);
+        }
         for (const id of ["pb_form_epoch", "pb_status", "pb_editing"]) {
             const el = gradioApp().querySelector(`#${id}`);
             if (el) new MutationObserver(schedule).observe(el, {
@@ -675,7 +685,9 @@
             });
         }
         if (PB.core && typeof PB.core.onData === "function") PB.core.onData(schedule);
-        // Safety net for programmatic changes (a loaded Category / Mode sets values without DOM events).
+        // Safety net for programmatic changes (a loaded Category / Mode sets values without DOM events). Gated on
+        // the form column (#pb_left) being rendered, i.e. the tab is shown: the hidden panel's own offsetParent is
+        // null by design, so it cannot serve as the gate.
         setInterval(() => {
             if (left.offsetParent !== null) syncCouplePanel();
         }, 500);
