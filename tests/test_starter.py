@@ -24,7 +24,8 @@ STARTER_NAMES = ["Quality", "NegBase", "AnimeGirl", "Knight", "Witch", "Samurai"
                  "Adventure", "ShrineVisit"] + COUPLE_BLOCKS
 STARTER_CATEGORIES = ["PQuality", "PNegative", "PCharacter", "PCharacterMale", "POutfit", "PEmotion", "PPose",
                       "PCamera", "PBackground", "PAmbiance", "PCouple", "PPreset"]
-STARTER_THUMBS = ["AnimeGirl", "RunScene", "Samurai"]
+STARTER_THUMBS = ["AnimeGirl", "DarkAssas", "DarkKnightOfTwoRealms", "DarkKnightVsDragon", "IceFire", "OneQueen",
+                  "Palace", "RunScene", "Samurai", "TitanAboveFallenKnight"]
 FIRST_START_LINE = "[PromptBlocks] first start: added 47 example blocks from examples/starter_blocks.json"
 # Keys a starter block may carry (all optional ones are shown somewhere; no LoRA: new users do not have them).
 ALLOWED_KEYS = {"category", "text", "weight", "active", "slot", "subs", "bans", "adetailer", "couple"}
@@ -236,7 +237,7 @@ def test_missing_data_file_is_written_from_starter(paths, capsys):
     assert not list(paths.parent.glob("*.tmp"))
     assert not (paths.parent / "backups").exists()
     out = capsys.readouterr().out
-    assert out.strip() == FIRST_START_LINE + " (3 thumbnails)"
+    assert out.strip() == FIRST_START_LINE + " (10 thumbnails)"
     out.encode("ascii")
     # A second call is a no-op: the file exists now.
     assert storage.seed_starter_blocks() is False
@@ -309,7 +310,7 @@ def test_existing_thumb_is_not_overwritten(paths, tmp_path, capsys):
     assert storage.seed_starter_blocks() is True
     assert (thumbs / "Samurai.webp").read_bytes() == b"mine"
     assert (thumbs / "AnimeGirl.webp").exists() and (thumbs / "RunScene.webp").exists()
-    assert capsys.readouterr().out.strip() == FIRST_START_LINE + " (2 thumbnails)"
+    assert capsys.readouterr().out.strip() == FIRST_START_LINE + " (9 thumbnails)"
 
 
 def test_no_thumbs_copied_when_data_file_existed(paths, tmp_path):
