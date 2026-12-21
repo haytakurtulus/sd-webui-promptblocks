@@ -30,6 +30,21 @@ hand-edited wildcard `.txt` files.
 </p>
 <p align="center"><em>Example images made with PromptBlocks prompts.</em></p>
 
+### New: Forge Couple scenes
+
+One block can hold a whole scene: a background line and one line per region. The block switches
+[Forge Couple](https://github.com/Haoming02/sd-forge-couple) on by itself.
+
+![A scene block in the PromptBlocks tab with its Forge Couple panel](assets/couple-panel.webp)
+*A scene block: three lines in the Text box (background, left, right) and its own Forge Couple settings on the left.*
+
+<p align="center">
+  <img src="assets/couple-fire-ice.webp" width="32%" alt="Example image: one queen, left half fire, right half ice">
+  <img src="assets/couple-dark-knight.webp" width="32%" alt="Example image: a dark knight between a burning castle and a moonlit graveyard">
+  <img src="assets/couple-sea-sky.webp" width="32%" alt="Example image: a crystal castle at sunset above glowing underwater ruins">
+</p>
+<p align="center"><em>Made with Forge Couple scene blocks. 18 scenes like these come with the first start, in the <code>PCouple</code> category.</em></p>
+
 ## Features
 
 - **Prompt syntax**
